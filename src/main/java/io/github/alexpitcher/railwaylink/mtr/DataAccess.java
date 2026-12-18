@@ -40,4 +40,20 @@ final class DataAccess {
             throw new IllegalStateException("MTR 4.0.5 Siding.departures not as pinned: " + e, e);
         }
     }
+
+    private static Field vehiclesField;
+
+    /** The vehicles currently owned by a siding (private in MTR 4.0.5). Call on the simulator thread. */
+    @SuppressWarnings("unchecked")
+    static synchronized java.util.Collection<org.mtr.core.data.Vehicle> vehiclesOf(Siding siding) {
+        try {
+            if (vehiclesField == null) {
+                vehiclesField = Siding.class.getDeclaredField("vehicles");
+                vehiclesField.setAccessible(true);
+            }
+            return (java.util.Collection<org.mtr.core.data.Vehicle>) vehiclesField.get(siding);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("MTR 4.0.5 Siding.vehicles not as pinned: " + e, e);
+        }
+    }
 }
