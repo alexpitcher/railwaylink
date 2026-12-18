@@ -1,0 +1,47 @@
+plugins {
+    id 'net.minecraftforge.gradle' version '6.0.24'
+}
+group = 'io.github.alexpitcher.railwaylink'
+version = '0.1.0-alpha1'
+base { archivesName = 'railwaylink' }
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+minecraft {
+    mappings channel: 'official', version: minecraft_version
+    copyIdeResources = true
+    runs {
+        configureEach {
+            workingDirectory project.file('run')
+            property 'mixin.env.remapRefMap', 'true'
+            property 'mixin.env.refMapRemappingFile', "${projectDir}/build/createSrgToMcp/output.srg"
+            mods { railwaylink { source sourceSets.main } }
+        }
+        client {}
+        server { args '--nogui' }
+        gameTestServer { property 'forge.enabledGameTestNamespaces', 'railwaylink' }
+    }
+}
+def mtrJar = layout.buildDirectory.file("mtr-lib/mtr-${mtr_version}.jar").get().asFile
+def digest = { File f -> java.security.MessageDigest.getInstance('SHA-1').digest(f.bytes).encodeHex().toString() }
+if (!mtrJar.exists()) {
+    mtrJar.parentFile.mkdirs()
+    def tmp = new File(mtrJar.parentFile, mtrJar.name + '.part')
+    new URL(mtr_url).withInputStream { i -> tmp.withOutputStream { o -> o << i } }
+    if (digest(tmp) != mtr_sha1) { tmp.delete(); throw new GradleException('MTR checksum mismatch') }
+    java.nio.file.Files.move(tmp.toPath(), mtrJar.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+}
+if (digest(mtrJar) != mtr_sha1) throw new GradleException('Cached MTR checksum mismatch')
+repositories { flatDir { dirs mtrJar.parentFile } }
+dependencies {
+    minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
+    compileOnly fg.deobf("local:mtr:${mtr_version}")
+    runtimeOnly fg.deobf("local:mtr:${mtr_version}")
+    testImplementation platform('org.junit:junit-bom:5.10.2')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.10.2'
+}
+tasks.named('test', Test) { useJUnitPlatform() }
+tasks.named('jar', Jar) {
+    from('LICENSE') { into 'META-INF' }
+    finalizedBy 'reobfJar'
+}
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
