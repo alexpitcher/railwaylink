@@ -1,8 +1,10 @@
 package io.github.alexpitcher.railwaylink;
 
 import com.mojang.logging.LogUtils;
+import io.github.alexpitcher.railwaylink.core.cancel.CancellationStore;
 import io.github.alexpitcher.railwaylink.core.operator.OperatorRegistry;
 import io.github.alexpitcher.railwaylink.core.operator.OperatorStore;
+import io.github.alexpitcher.railwaylink.mtr.Cancellations;
 import java.io.IOException;
 import java.nio.file.Path;
 import net.minecraft.server.MinecraftServer;
@@ -22,26 +24,30 @@ public final class ServerState {
 
     private static volatile OperatorRegistry registry = new OperatorRegistry();
     private static Path file;
+    private static Path cancelFile;
 
     private ServerState() {}
 
     /** The registry for the running server. Only meaningful between server start and stop. */
     public static OperatorRegistry operators() { return registry; }
 
-    static Path fileFor(MinecraftServer server) {
-        return server.getWorldPath(LevelResource.ROOT).resolve("railwaylink").resolve("operators.json");
+    static Path dirFor(MinecraftServer server) {
+        return server.getWorldPath(LevelResource.ROOT).resolve("railwaylink");
     }
 
     @SubscribeEvent
     public static void onStarted(ServerStartedEvent e) {
-        file = fileFor(e.getServer());
+        file = dirFor(e.getServer()).resolve("operators.json");
+        cancelFile = dirFor(e.getServer()).resolve("cancellations.json");
         registry = OperatorStore.load(file);
-        LOGGER.info("RailwayLink: loaded {} operator(s) from {}", registry.all().size(), file);
+        var pending = CancellationStore.load(cancelFile);
+        Cancellations.book().restorePending(pending);
+        LOGGER.info("RailwayLink: loaded {} operator(s) and {} pending cancellation(s) from {}", registry.all().size(), pending.size(), dirFor(e.getServer()));
     }
 
     @SubscribeEvent
     public static void onTick(TickEvent.ServerTickEvent e) {
-        if (e.phase != TickEvent.Phase.END || file == null) return;
+        if (e.phase != TickEvent.Phase.END || (file == null && cancelFile == null)) return;
         if (e.getServer().getTickCount() % SAVE_CHECK_TICKS == 0) saveIfDirty();
     }
 
@@ -49,15 +55,25 @@ public final class ServerState {
     public static void onStopping(ServerStoppingEvent e) {
         saveIfDirty();
         file = null;
+        cancelFile = null;
     }
 
     private static void saveIfDirty() {
-        if (file == null || !registry.takeDirty()) return;
-        try {
-            OperatorStore.save(file, registry);
-        } catch (IOException ex) {
-            LOGGER.error("RailwayLink: could not save operators to {}; will retry", file, ex);
-            registry.markDirty();
+        if (file != null && registry.takeDirty()) {
+            try {
+                OperatorStore.save(file, registry);
+            } catch (IOException ex) {
+                LOGGER.error("RailwayLink: could not save operators to {}; will retry", file, ex);
+                registry.markDirty();
+            }
+        }
+        if (cancelFile != null && Cancellations.book().takeDirty()) {
+            try {
+                CancellationStore.save(cancelFile, Cancellations.book());
+            } catch (IOException ex) {
+                LOGGER.error("RailwayLink: could not save cancellations to {}; will retry", cancelFile, ex);
+                Cancellations.book().markDirty();
+            }
         }
     }
 }

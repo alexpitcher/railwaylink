@@ -42,6 +42,7 @@ public final class CancellationBook {
     private final Map<String, Key> inProgressBySiding = new HashMap<>();
     private final Deque<Applied> history = new ArrayDeque<>();
     private long sequence;
+    private boolean dirty;
 
     private static String sidingKey(String dimension, long sidingId) { return dimension + "#" + sidingId; }
 
@@ -51,6 +52,7 @@ public final class CancellationBook {
         if (s == State.IN_PROGRESS) return Outcome.REJECTED_IN_PROGRESS;
         if (s == State.PENDING) return Outcome.ALREADY_PENDING;
         active.put(key, State.PENDING);
+        dirty = true;
         return Outcome.ACCEPTED;
     }
 
@@ -59,6 +61,7 @@ public final class CancellationBook {
         if (s == null) return Outcome.NOT_CANCELLED;
         if (s == State.IN_PROGRESS) return Outcome.REJECTED_IN_PROGRESS;
         active.remove(key);
+        dirty = true;
         return Outcome.REINSTATED;
     }
 
@@ -72,6 +75,7 @@ public final class CancellationBook {
         if (running != null && running.departureIndex() != dueIndex) {
             inProgressBySiding.remove(sk);
             active.remove(running);
+            dirty = true;
             history.addLast(new Applied(running, ++sequence));
             while (history.size() > HISTORY_LIMIT) history.removeFirst();
         }
@@ -81,6 +85,7 @@ public final class CancellationBook {
         if (s == null) return false;
         if (s == State.PENDING) {
             active.put(key, State.IN_PROGRESS);
+            dirty = true;
             inProgressBySiding.put(sk, key);
         }
         return true;
@@ -102,4 +107,23 @@ public final class CancellationBook {
     public synchronized List<Applied> applied() { return new ArrayList<>(history); }
 
     public synchronized int activeCount() { return active.size(); }
+
+    /**
+     * Cancellations still waiting for their departure. An in-progress one is deliberately not included: after a restart
+     * its vehicle is gone, so that occurrence is over and the next cycle's occurrence must run normally.
+     */
+    public synchronized List<Key> pending() {
+        List<Key> out = new ArrayList<>();
+        active.forEach((k, st) -> { if (st == State.PENDING) out.add(k); });
+        return out;
+    }
+
+    /** Load pending cancellations at start-up. Does not mark the book dirty. */
+    public synchronized void restorePending(java.util.Collection<Key> keys) {
+        for (Key k : keys) active.putIfAbsent(k, State.PENDING);
+    }
+
+    public synchronized boolean takeDirty() { boolean d = dirty; dirty = false; return d; }
+
+    public synchronized void markDirty() { dirty = true; }
 }
