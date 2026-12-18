@@ -1,23 +1,42 @@
 plugins {
     id 'net.minecraftforge.gradle' version '6.0.24'
 }
-group = 'io.github.alexpitcher.railwaylink'
-version = '0.1.0-alpha1'
-base { archivesName = 'railwaylink' }
+group = mod_group_id
+version = mod_version
+base { archivesName = mod_id }
 java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+sourceSets {
+    // In-world GameTests (headless server). Kept out of the shipped jar.
+    gametest {
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
+}
+configurations {
+    gametestImplementation.extendsFrom implementation
+    gametestRuntimeOnly.extendsFrom runtimeOnly
+    gametestCompileOnly.extendsFrom compileOnly
+}
+
 minecraft {
-    mappings channel: 'official', version: minecraft_version
+    mappings channel: mapping_channel, version: mapping_version
     copyIdeResources = true
     runs {
         configureEach {
             workingDirectory project.file('run')
             property 'mixin.env.remapRefMap', 'true'
             property 'mixin.env.refMapRemappingFile', "${projectDir}/build/createSrgToMcp/output.srg"
-            mods { railwaylink { source sourceSets.main } }
+            mods { "${mod_id}" { source sourceSets.main; source sourceSets.gametest } }
         }
         client {}
-        server { args '--nogui' }
-        gameTestServer { property 'forge.enabledGameTestNamespaces', 'railwaylink' }
+        server {
+            property 'forge.enabledGameTestNamespaces', mod_id
+            args '--nogui'
+        }
+        gameTestServer {
+            workingDirectory project.file('run-gametest')
+            property 'forge.enabledGameTestNamespaces', mod_id
+        }
     }
 }
 def mtrJar = layout.buildDirectory.file("mtr-lib/mtr-${mtr_version}.jar").get().asFile
@@ -35,13 +54,28 @@ dependencies {
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
     compileOnly fg.deobf("local:mtr:${mtr_version}")
     runtimeOnly fg.deobf("local:mtr:${mtr_version}")
-    testImplementation platform('org.junit:junit-bom:5.10.2')
+    testImplementation files(mtrJar)
+    testImplementation platform("org.junit:junit-bom:${junit_version}")
     testImplementation 'org.junit.jupiter:junit-jupiter'
-    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.10.2'
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher:${junit_platform_version}"
 }
-tasks.named('test', Test) { useJUnitPlatform() }
+tasks.named('test', Test) {
+    useJUnitPlatform()
+    testLogging { events 'passed', 'skipped', 'failed'; exceptionFormat 'full' }
+}
+tasks.named('processResources', ProcessResources) {
+    var props = [minecraft_version: minecraft_version, minecraft_version_range: minecraft_version_range,
+                 forge_version: forge_version, forge_version_range: forge_version_range,
+                 loader_version_range: loader_version_range, mod_id: mod_id, mod_name: mod_name,
+                 mod_license: mod_license, mod_version: mod_version, mod_authors: mod_authors,
+                 mod_description: mod_description]
+    inputs.properties props
+    filesMatching(['META-INF/mods.toml']) { expand props + [project: project] }
+}
 tasks.named('jar', Jar) {
+    manifest { attributes('Implementation-Title': project.name, 'Implementation-Version': project.jar.archiveVersion) }
     from('LICENSE') { into 'META-INF' }
+    from('NOTICE') { into 'META-INF' }
     finalizedBy 'reobfJar'
 }
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
