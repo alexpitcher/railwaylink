@@ -98,6 +98,9 @@ public final class OperatorRegistry {
         return op != null && op.members.get(player) != null && op.members.get(player).canManage();
     }
 
+    /** Record an action taken elsewhere (e.g. a service control) in the same audit trail. */
+    public synchronized void log(String actor, String action, String detail, long now) { record(now, actor, action, detail); }
+
     public synchronized List<AuditEntry> audit() { return List.copyOf(audit); }
 
     public synchronized boolean takeDirty() { boolean d = dirty; dirty = false; return d; }

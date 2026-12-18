@@ -1,0 +1,273 @@
+package io.github.alexpitcher.railwaylink.command;
+
+import com.mojang.authlib.GameProfile;
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
+import io.github.alexpitcher.railwaylink.RailwayLink;
+import io.github.alexpitcher.railwaylink.ServerState;
+import io.github.alexpitcher.railwaylink.core.cancel.CancellationBook;
+import io.github.alexpitcher.railwaylink.core.control.ServiceControls;
+import io.github.alexpitcher.railwaylink.core.operator.AssetRef;
+import io.github.alexpitcher.railwaylink.core.operator.Operator;
+import io.github.alexpitcher.railwaylink.core.operator.OperatorRegistry;
+import io.github.alexpitcher.railwaylink.core.operator.Role;
+import io.github.alexpitcher.railwaylink.mtr.Cancellations;
+import io.github.alexpitcher.railwaylink.mtr.MtrNetwork;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.commands.arguments.GameProfileArgument;
+import net.minecraft.network.chat.Component;
+import net.minecraftforge.event.RegisterCommandsEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+
+/**
+ * {@code /railwaylink ...}. Everything is resolved in the dimension the command is run from. Server operators
+ * (permission level 2, including the console) manage operators and may control any depot; everyone else may only
+ * control depots owned by an operator they belong to.
+ */
+@Mod.EventBusSubscriber(modid = RailwayLink.MOD_ID)
+public final class RailwayCommands {
+    private static final SimpleCommandExceptionType FAIL = new SimpleCommandExceptionType(Component.literal("failed"));
+
+    private RailwayCommands() {}
+
+    @SubscribeEvent
+    public static void register(RegisterCommandsEvent e) { register(e.getDispatcher()); }
+
+    public static void register(CommandDispatcher<CommandSourceStack> d) {
+        LiteralArgumentBuilder<CommandSourceStack> admin = Commands.literal("operator").requires(s -> s.hasPermission(2));
+        admin.then(Commands.literal("create").then(Commands.argument("id", StringArgumentType.word())
+                .then(Commands.argument("name", StringArgumentType.greedyString()).executes(c -> create(c)))));
+        admin.then(Commands.literal("delete").then(Commands.argument("id", StringArgumentType.word()).executes(c -> delete(c))));
+        admin.then(Commands.literal("list").executes(c -> list(c)));
+        admin.then(Commands.literal("info").then(Commands.argument("id", StringArgumentType.word()).executes(c -> info(c))));
+        admin.then(Commands.literal("member").then(Commands.argument("id", StringArgumentType.word())
+                .then(Commands.literal("add").then(Commands.argument("player", GameProfileArgument.gameProfile())
+                        .then(Commands.literal("admin").executes(c -> member(c, Role.ADMIN)))
+                        .then(Commands.literal("dispatcher").executes(c -> member(c, Role.DISPATCHER)))))
+                .then(Commands.literal("remove").then(Commands.argument("player", GameProfileArgument.gameProfile()).executes(c -> unmember(c))))));
+        for (AssetRef.Kind kind : AssetRef.Kind.values()) {
+            String word = kind.name().toLowerCase(Locale.ROOT);
+            admin.then(Commands.literal("assign").then(Commands.argument("id", StringArgumentType.word())
+                    .then(Commands.literal(word).then(Commands.argument("name", StringArgumentType.string()).executes(c -> assign(c, kind, true))))));
+            admin.then(Commands.literal("unassign").then(Commands.argument("id", StringArgumentType.word())
+                    .then(Commands.literal(word).then(Commands.argument("name", StringArgumentType.string()).executes(c -> assign(c, kind, false))))));
+        }
+
+        d.register(Commands.literal("railwaylink")
+                .then(admin)
+                .then(Commands.literal("depots").executes(c -> depots(c)))
+                .then(Commands.literal("routes").executes(c -> routes(c)))
+                .then(Commands.literal("services").then(Commands.argument("depot", StringArgumentType.string()).executes(c -> services(c))))
+                .then(Commands.literal("cancel").then(Commands.argument("depot", StringArgumentType.string())
+                        .then(Commands.argument("siding", IntegerArgumentType.integer(1))
+                                .then(Commands.argument("index", IntegerArgumentType.integer(0)).executes(c -> control(c, true))))))
+                .then(Commands.literal("reinstate").then(Commands.argument("depot", StringArgumentType.string())
+                        .then(Commands.argument("siding", IntegerArgumentType.integer(1))
+                                .then(Commands.argument("index", IntegerArgumentType.integer(0)).executes(c -> control(c, false))))))
+                .then(Commands.literal("audit").requires(s -> s.hasPermission(2)).executes(c -> audit(c))));
+    }
+
+    // ---- helpers -------------------------------------------------------------------------------------------------
+
+    private static OperatorRegistry reg() { return ServerState.operators(); }
+
+    private static String dim(CommandContext<CommandSourceStack> c) {
+        return MtrNetwork.dimensionId(c.getSource().getLevel().dimension().location().toString());
+    }
+
+    private static UUID actorId(CommandSourceStack s) {
+        return s.getEntity() != null ? s.getEntity().getUUID() : new UUID(0, 0);
+    }
+
+    private static String actorLabel(CommandSourceStack s) {
+        return s.getEntity() != null ? s.getEntity().getUUID().toString() : "console";
+    }
+
+    private static int say(CommandContext<CommandSourceStack> c, String msg) {
+        c.getSource().sendSuccess(() -> Component.literal(msg), false);
+        return 1;
+    }
+
+    private static int fail(CommandContext<CommandSourceStack> c, String msg) throws CommandSyntaxException {
+        c.getSource().sendFailure(Component.literal(msg));
+        throw FAIL.create();
+    }
+
+    private static long now() { return System.currentTimeMillis(); }
+
+    private static <T> List<T> matching(List<T> all, String name, java.util.function.Function<T, String> nameOf, java.util.function.Function<T, String> hexOf) {
+        String want = name.startsWith("#") ? name.substring(1) : name;
+        List<T> byHex = all.stream().filter(t -> hexOf.apply(t).equalsIgnoreCase(want)).toList();
+        if (name.startsWith("#")) return byHex;
+        return all.stream().filter(t -> nameOf.apply(t).equalsIgnoreCase(name)).toList();
+    }
+
+    private static MtrNetwork.DepotInfo oneDepot(CommandContext<CommandSourceStack> c, String name) throws CommandSyntaxException {
+        if (!MtrNetwork.isAvailable(dim(c))) fail(c, "MTR has no data for this dimension yet.");
+        var hits = matching(MtrNetwork.depots(dim(c)), name, MtrNetwork.DepotInfo::name, MtrNetwork.DepotInfo::hexId);
+        if (hits.isEmpty()) fail(c, "No depot named \"" + name + "\" in this dimension. Use /railwaylink depots.");
+        if (hits.size() > 1) fail(c, hits.size() + " depots are called \"" + name + "\"; use its id, e.g. #" + hits.get(0).hexId());
+        return hits.get(0);
+    }
+
+    private static String ownerLabel(AssetRef ref) { return reg().ownerOf(ref).map(Operator::id).orElse("unassigned"); }
+
+    // ---- operator management (permission level 2) ----------------------------------------------------------------
+
+    private static int create(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+        var r = reg().create(actorLabel(c.getSource()), StringArgumentType.getString(c, "id"), StringArgumentType.getString(c, "name").trim(), now());
+        if (r != OperatorRegistry.Result.OK) fail(c, "Could not create operator: " + r + " (ids are 1-32 of a-z 0-9 _ -)");
+        return say(c, "Created operator " + StringArgumentType.getString(c, "id") + ".");
+    }
+
+    private static int delete(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+        var r = reg().delete(actorLabel(c.getSource()), StringArgumentType.getString(c, "id"), now());
+        if (r != OperatorRegistry.Result.OK) fail(c, "Could not delete: " + r);
+        return say(c, "Deleted operator. Its depots and routes are now unassigned.");
+    }
+
+    private static int list(CommandContext<CommandSourceStack> c) {
+        var all = reg().all();
+        if (all.isEmpty()) return say(c, "No operators yet. /railwaylink operator create <id> <name>");
+        for (Operator o : all) say(c, o.id() + ": " + o.name() + " (" + o.members().size() + " members, " + o.assets().size() + " assets)");
+        return all.size();
+    }
+
+    private static int info(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+        var op = reg().get(StringArgumentType.getString(c, "id")).orElse(null);
+        if (op == null) fail(c, "Unknown operator.");
+        say(c, op.id() + ": " + op.name());
+        op.members().forEach((u, r) -> say(c, "  " + r.name().toLowerCase(Locale.ROOT) + " " + name(c, u)));
+        op.assets().forEach(a -> say(c, "  " + a.kind().name().toLowerCase(Locale.ROOT) + " " + assetName(a)));
+        return 1;
+    }
+
+    private static String name(CommandContext<CommandSourceStack> c, UUID u) {
+        return c.getSource().getServer().getProfileCache().get(u).map(GameProfile::getName).orElse(u.toString());
+    }
+
+    private static String assetName(AssetRef a) {
+        if (a.kind() == AssetRef.Kind.DEPOT) {
+            for (var d : MtrNetwork.depots(a.dimension())) if (d.ref().equals(a)) return d.name() + " #" + d.hexId();
+        } else {
+            for (var r : MtrNetwork.routes(a.dimension())) if (r.ref().equals(a)) return r.name() + " #" + r.hexId();
+        }
+        return a.dimension() + " id " + a.mtrId();
+    }
+
+    private static int member(CommandContext<CommandSourceStack> c, Role role) throws CommandSyntaxException {
+        int n = 0;
+        for (GameProfile p : GameProfileArgument.getGameProfiles(c, "player")) {
+            var r = reg().setMember(actorLabel(c.getSource()), StringArgumentType.getString(c, "id"), p.getId(), role, now());
+            if (r != OperatorRegistry.Result.OK) fail(c, "Could not set " + p.getName() + ": " + r);
+            n++;
+            say(c, p.getName() + " is now " + role.name().toLowerCase(Locale.ROOT) + " of " + StringArgumentType.getString(c, "id") + ".");
+        }
+        return n;
+    }
+
+    private static int unmember(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+        int n = 0;
+        for (GameProfile p : GameProfileArgument.getGameProfiles(c, "player")) {
+            var r = reg().removeMember(actorLabel(c.getSource()), StringArgumentType.getString(c, "id"), p.getId(), now());
+            if (r != OperatorRegistry.Result.OK) fail(c, "Could not remove " + p.getName() + ": " + r);
+            n++;
+            say(c, "Removed " + p.getName() + ".");
+        }
+        return n;
+    }
+
+    private static int assign(CommandContext<CommandSourceStack> c, AssetRef.Kind kind, boolean add) throws CommandSyntaxException {
+        String name = StringArgumentType.getString(c, "name");
+        String id = StringArgumentType.getString(c, "id");
+        if (!MtrNetwork.isAvailable(dim(c))) fail(c, "MTR has no data for this dimension yet.");
+        AssetRef ref;
+        if (kind == AssetRef.Kind.DEPOT) ref = oneDepot(c, name).ref();
+        else {
+            var hits = matching(MtrNetwork.routes(dim(c)), name, MtrNetwork.RouteInfo::name, MtrNetwork.RouteInfo::hexId);
+            if (hits.isEmpty()) fail(c, "No route named \"" + name + "\" in this dimension.");
+            if (hits.size() > 1) fail(c, hits.size() + " routes are called \"" + name + "\"; use its id, e.g. #" + hits.get(0).hexId());
+            ref = hits.get(0).ref();
+        }
+        var r = add ? reg().assign(actorLabel(c.getSource()), id, ref, now()) : reg().unassign(actorLabel(c.getSource()), id, ref, now());
+        if (r != OperatorRegistry.Result.OK) fail(c, (add ? "Could not assign: " : "Could not unassign: ") + r);
+        return say(c, (add ? "Assigned " : "Unassigned ") + kind.name().toLowerCase(Locale.ROOT) + " " + name + (add ? " to " : " from ") + id + ".");
+    }
+
+    private static int audit(CommandContext<CommandSourceStack> c) {
+        var all = reg().audit();
+        for (var e : all.subList(Math.max(0, all.size() - 15), all.size())) {
+            say(c, java.time.Instant.ofEpochMilli(e.timeMillis()) + " " + e.actor() + " " + e.action() + " " + e.detail());
+        }
+        return all.size();
+    }
+
+    // ---- inventory and controls ----------------------------------------------------------------------------------
+
+    private static int depots(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+        if (!MtrNetwork.isAvailable(dim(c))) fail(c, "MTR has no data for this dimension yet.");
+        var all = MtrNetwork.depots(dim(c));
+        for (var d : all) say(c, d.name() + " #" + d.hexId() + " - " + d.sidings().size() + " siding(s), operator: " + ownerLabel(d.ref()));
+        if (all.isEmpty()) say(c, "No depots in this dimension.");
+        return all.size();
+    }
+
+    private static int routes(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+        if (!MtrNetwork.isAvailable(dim(c))) fail(c, "MTR has no data for this dimension yet.");
+        var all = MtrNetwork.routes(dim(c));
+        for (var r : all) say(c, r.name() + " #" + r.hexId() + " - operator: " + ownerLabel(r.ref()));
+        if (all.isEmpty()) say(c, "No routes in this dimension.");
+        return all.size();
+    }
+
+    private static int services(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+        var depot = oneDepot(c, StringArgumentType.getString(c, "depot"));
+        var ups = MtrNetwork.upcoming(dim(c), depot.ref().mtrId(), 12);
+        say(c, depot.name() + " (operator: " + ownerLabel(depot.ref()) + ") - next departures:");
+        for (var u : ups) {
+            var st = Cancellations.book().stateOf(new CancellationBook.Key(dim(c), u.sidingId(), u.index()));
+            say(c, "  siding " + u.sidingOrdinal() + " #" + u.index() + " in " + (u.inMillis() / 1000) + "s" + (st == null ? "" : "  [CANCELLED, " + st.name().toLowerCase(Locale.ROOT).replace('_', ' ') + "]"));
+        }
+        if (ups.isEmpty()) say(c, "  none scheduled (has the depot generated its timetable?)");
+        return ups.size();
+    }
+
+    private static int control(CommandContext<CommandSourceStack> c, boolean cancel) throws CommandSyntaxException {
+        var s = c.getSource();
+        var depot = oneDepot(c, StringArgumentType.getString(c, "depot"));
+        int ordinal = IntegerArgumentType.getInteger(c, "siding");
+        int index = IntegerArgumentType.getInteger(c, "index");
+        var siding = depot.sidings().stream().filter(x -> x.ordinal() == ordinal).findFirst().orElse(null);
+        // Authorisation first, so a stranger learns nothing about the depot's sidings or departures.
+        boolean admin = s.hasPermission(2);
+        if (!reg().canControl(actorId(s), admin, depot.ref())) {
+            ServiceControls.cancel(reg(), Cancellations.book(), actorLabel(s), actorId(s), admin, depot.ref(), dim(c), -1, -1, now()); // records the refusal
+            fail(c, "You may not control " + depot.name() + ": it belongs to " + ownerLabel(depot.ref()) + ".");
+        }
+        if (siding == null) fail(c, depot.name() + " has no siding " + ordinal + " (1-" + depot.sidings().size() + ").");
+        if (index >= siding.departures().length) fail(c, "Siding " + ordinal + " has departures #0-#" + (siding.departures().length - 1) + ".");
+        var res = cancel
+                ? ServiceControls.cancel(reg(), Cancellations.book(), actorLabel(s), actorId(s), admin, depot.ref(), dim(c), siding.id(), index, now())
+                : ServiceControls.reinstate(reg(), Cancellations.book(), actorLabel(s), actorId(s), admin, depot.ref(), dim(c), siding.id(), index, now());
+        String where = depot.name() + " siding " + ordinal + " #" + index;
+        return switch (res) {
+            case PENDING -> say(c, "Cancelled " + where + ". It will not run the next time it is due (pending until then).");
+            case ALREADY_PENDING -> say(c, where + " is already cancelled.");
+            case REINSTATED -> say(c, "Reinstated " + where + ".");
+            case NOT_CANCELLED -> say(c, where + " was not cancelled.");
+            case TOO_LATE_IN_PROGRESS -> fail(c, where + " is being applied right now; try again in a moment.");
+            case DENIED -> fail(c, "Not permitted.");
+        };
+    }
+}

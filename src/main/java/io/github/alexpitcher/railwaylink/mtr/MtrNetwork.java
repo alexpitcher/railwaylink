@@ -1,0 +1,104 @@
+package io.github.alexpitcher.railwaylink.mtr;
+
+import io.github.alexpitcher.railwaylink.core.operator.AssetRef;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import org.mtr.core.data.Depot;
+import org.mtr.core.data.Route;
+import org.mtr.core.data.Siding;
+import org.mtr.core.simulation.Simulator;
+
+/**
+ * Read-only view of MTR's network. MTR's data belongs to the thread that ticks its simulator (in MTR 4.0.5 observed to
+ * be the Minecraft server thread, which is also where commands run, so reads are then direct). From any other thread a
+ * read is queued with {@link Simulator#run} and the caller waits briefly for an immutable snapshot. Never block the
+ * simulator's own thread waiting for itself.
+ */
+public final class MtrNetwork {
+    private static final Map<String, Simulator> SIMULATORS = new ConcurrentHashMap<>();
+    private static final Map<String, Thread> SIM_THREADS = new ConcurrentHashMap<>();
+    private static final long TIMEOUT_MS = 3_000;
+
+    private MtrNetwork() {}
+
+    public record DepotInfo(AssetRef ref, String hexId, String name, List<SidingInfo> sidings) {}
+    public record RouteInfo(AssetRef ref, String hexId, String name) {}
+    public record SidingInfo(long id, int ordinal, long[] departures) {}
+    /** A scheduled departure with its next occurrence relative to the MTR clock. */
+    public record Upcoming(long sidingId, int sidingOrdinal, int index, long inMillis) {}
+
+    /** Called from the simulator's own thread. */
+    public static void capture(Simulator sim) {
+        SIMULATORS.put(sim.dimension, sim);
+        SIM_THREADS.put(sim.dimension, Thread.currentThread());
+    }
+
+    /** Minecraft dimension id ("minecraft:overworld") as MTR names it ("minecraft/overworld"). */
+    public static String dimensionId(String minecraftId) { return minecraftId.replace(':', '/'); }
+
+    public static boolean isAvailable(String dimension) { return SIMULATORS.containsKey(dimension); }
+
+    public static List<DepotInfo> depots(String dimension) { return query(dimension, sim -> {
+        List<DepotInfo> out = new ArrayList<>();
+        for (Depot d : sim.depots) out.add(depotInfo(sim, d));
+        out.sort(Comparator.comparing(DepotInfo::name).thenComparing(DepotInfo::hexId));
+        return out;
+    }).orElse(List.of()); }
+
+    public static List<RouteInfo> routes(String dimension) { return query(dimension, sim -> {
+        List<RouteInfo> out = new ArrayList<>();
+        for (Route r : sim.routes) out.add(new RouteInfo(new AssetRef(AssetRef.Kind.ROUTE, dimension, r.getId()), r.getHexId(), r.getName()));
+        out.sort(Comparator.comparing(RouteInfo::name).thenComparing(RouteInfo::hexId));
+        return out;
+    }).orElse(List.of()); }
+
+    /** Next departures across a depot's sidings, soonest first. */
+    public static List<Upcoming> upcoming(String dimension, long depotId, int limit) { return query(dimension, sim -> {
+        for (Depot d : sim.depots) {
+            if (d.getId() != depotId) continue;
+            long perDay = sim.getGameMillisPerDay();
+            long now = sim.getCurrentMillis();
+            List<Upcoming> out = new ArrayList<>();
+            for (SidingInfo s : depotInfo(sim, d).sidings()) {
+                for (int i = 0; i < s.departures().length; i++) {
+                    out.add(new Upcoming(s.id(), s.ordinal(), i, Math.floorMod(s.departures()[i] - now, perDay)));
+                }
+            }
+            out.sort(Comparator.comparingLong(Upcoming::inMillis));
+            return out.size() > limit ? List.copyOf(out.subList(0, limit)) : List.copyOf(out);
+        }
+        return List.<Upcoming>of();
+    }).orElse(List.of()); }
+
+    private static DepotInfo depotInfo(Simulator sim, Depot d) {
+        List<Siding> sidings = new ArrayList<>(d.savedRails);
+        sidings.sort(Comparator.comparingLong(Siding::getId));
+        List<SidingInfo> infos = new ArrayList<>();
+        for (int i = 0; i < sidings.size(); i++) infos.add(new SidingInfo(sidings.get(i).getId(), i + 1, DataAccess.departuresOf(sidings.get(i))));
+        return new DepotInfo(new AssetRef(AssetRef.Kind.DEPOT, sim.dimension, d.getId()), d.getHexId(), d.getName(), List.copyOf(infos));
+    }
+
+    private static <T> Optional<T> query(String dimension, java.util.function.Function<Simulator, T> read) {
+        Simulator sim = SIMULATORS.get(dimension);
+        if (sim == null) return Optional.empty();
+        if (Thread.currentThread() == SIM_THREADS.get(dimension)) return Optional.ofNullable(read.apply(sim));
+        CompletableFuture<T> f = new CompletableFuture<>();
+        sim.run(() -> { try { f.complete(read.apply(sim)); } catch (Throwable t) { f.completeExceptionally(t); } });
+        try {
+            return Optional.ofNullable(f.get(TIMEOUT_MS, TimeUnit.MILLISECONDS));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return Optional.empty();
+        } catch (TimeoutException | java.util.concurrent.ExecutionException e) {
+            org.apache.logging.log4j.LogManager.getLogger("RailwayLink").error("MTR query for {} failed", dimension, e);
+            return Optional.empty();
+        }
+    }
+}
