@@ -42,7 +42,7 @@ unassigned depot stays editable, and exactly two refusals are audited. Disabling
 - **Rail, signal, tunnel and other tool items** change rails and signals, which are not operator-owned in this model
   (station and infrastructure authority is issue #8).
 - **Rails, lifts and signal modifications** are never refused by the guard (not operator-owned in this model).
-- **Creating** a depot or route is allowed and leaves it unassigned; nothing assigns it to the creator's operator yet.
+- **Creating** a depot, route or station in the dashboard assigns it to the creator's operator when they belong to exactly one; with none or several it stays unassigned for an administrator.
 - **Other mods** that call MTR's data classes directly, and anything with server access.
 - **MTR's HTTP server (default port 8888)** mounts only `/` (static map site), `/mtr/api/map/*` and `/oba/api/where/*`.
   By code inspection these are read-only and the mutation operations (`update_data`, `delete_data`,

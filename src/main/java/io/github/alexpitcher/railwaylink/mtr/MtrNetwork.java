@@ -53,6 +53,15 @@ public final class MtrNetwork {
             return null;
         }).orElse(null);
     }
+
+    /** Does MTR already know this depot, route or station? */
+    public static boolean exists(AssetRef asset) {
+        return query(asset.dimension(), sim -> switch (asset.kind()) {
+            case DEPOT -> sim.depots.stream().anyMatch(d -> d.getId() == asset.mtrId());
+            case ROUTE -> sim.routes.stream().anyMatch(r -> r.getId() == asset.mtrId());
+            case STATION -> sim.stations.stream().anyMatch(s -> s.getId() == asset.mtrId());
+        }).orElse(true);
+    }
     /** The id of the depot whose sidings include {@code sidingId}, or null (unknown dimension, or a siding with no depot). */
     public static Long depotOfSiding(String dimension, long sidingId) {
         return query(dimension, sim -> {
