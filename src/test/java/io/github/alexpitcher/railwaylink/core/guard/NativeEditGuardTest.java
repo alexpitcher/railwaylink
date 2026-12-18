@@ -1,0 +1,98 @@
+package io.github.alexpitcher.railwaylink.core.guard;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import io.github.alexpitcher.railwaylink.core.guard.NativeEditGuard.Touched;
+import io.github.alexpitcher.railwaylink.core.operator.AssetRef;
+import io.github.alexpitcher.railwaylink.core.operator.OperatorRegistry;
+import io.github.alexpitcher.railwaylink.core.operator.Role;
+import java.util.Set;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+
+class NativeEditGuardTest {
+    static final String DIM = "minecraft/overworld";
+    final UUID alice = UUID.randomUUID(), bob = UUID.randomUUID();
+    final OperatorRegistry reg = new OperatorRegistry();
+
+    NativeEditGuardTest() {
+        reg.create("c", "alpha", "Alpha", 0);
+        reg.create("c", "beta", "Beta", 0);
+        reg.setMember("c", "alpha", alice, Role.DISPATCHER, 0);
+        reg.setMember("c", "beta", bob, Role.DISPATCHER, 0);
+        reg.assign("c", "alpha", new AssetRef(AssetRef.Kind.DEPOT, DIM, 100), 0);
+        reg.assign("c", "alpha", new AssetRef(AssetRef.Kind.ROUTE, DIM, 200), 0);
+    }
+
+    // Shapes captured from MTR 4.0.5's own serialisation of UpdateDataRequest / DeleteDataRequest / DepotOperationByIds.
+    static final String UPDATE_DEPOT = "{\"stations\":[],\"platforms\":[],\"sidings\":[],\"routes\":[],\"depots\":[{\"id\":100,\"name\":\"D\",\"routeIds\":[200]}],\"lifts\":[],\"rails\":[],\"signalModifications\":[]}";
+    static final String DELETE = "{\"stationIds\":[8],\"platformIds\":[9],\"sidingIds\":[7],\"routeIds\":[200],\"depotIds\":[100],\"liftFloorPositions\":[],\"railIds\":[\"x\"],\"railNodePositions\":[]}";
+    static final String DEPOT_OP = "{\"depotIds\":[100]}";
+
+    @Test void parsesTheThreeNativeRequestShapes() {
+        var u = NativeEditGuard.parse(UPDATE_DEPOT);
+        assertEquals(Set.of(100L), u.depots());
+        assertEquals(Set.of(200L), u.routes(), "a depot's routeIds are routes it would run");
+        var d = NativeEditGuard.parse(DELETE);
+        assertEquals(Set.of(100L), d.depots());
+        assertEquals(Set.of(200L), d.routes());
+        assertEquals(Set.of(7L), d.sidings());
+        assertEquals(Set.of(100L), NativeEditGuard.parse(DEPOT_OP).depots());
+    }
+
+    @Test void garbageNamesNothingAndIsLeftForMtrToReject() {
+        assertTrue(NativeEditGuard.parse("not json").isEmpty());
+        assertTrue(NativeEditGuard.parse("[1,2]").isEmpty());
+        assertTrue(NativeEditGuard.parse("{\"depots\":[{\"id\":\"x\"}]}").isEmpty());
+    }
+
+    private boolean allowed(UUID who, boolean admin, String json) {
+        return NativeEditGuard.decide(reg, who, admin, DIM, NativeEditGuard.parse(json), s -> s == 7 ? 100L : null).allowed();
+    }
+
+    @Test void ownerMayEditOwnAssetsButAnotherOperatorMayNot() {
+        assertTrue(allowed(alice, false, UPDATE_DEPOT));
+        assertTrue(allowed(alice, false, DELETE));
+        assertFalse(allowed(bob, false, UPDATE_DEPOT));
+        assertFalse(allowed(bob, false, DELETE));
+        assertFalse(allowed(bob, false, DEPOT_OP));
+    }
+
+    @Test void aSidingBelongsToItsDepot() {
+        String sidingOnly = "{\"sidingIds\":[7]}";
+        assertTrue(allowed(alice, false, sidingOnly));
+        assertFalse(allowed(bob, false, sidingOnly));
+        assertTrue(allowed(bob, false, "{\"sidingIds\":[999]}"), "a siding with no depot is not owned by anyone");
+    }
+
+    @Test void serverAdminsOverrideEverything() {
+        assertTrue(allowed(bob, true, UPDATE_DEPOT));
+        assertTrue(allowed(UUID.randomUUID(), true, DELETE));
+    }
+
+    @Test void unassignedLegacyAssetsStayEditableByAnyone() {
+        assertTrue(allowed(bob, false, "{\"depotIds\":[555],\"routeIds\":[556]}"));
+        assertTrue(allowed(bob, false, "{\"depots\":[{\"id\":557,\"routeIds\":[558]}]}"));
+    }
+
+    @Test void stationsPlatformsAndRailsAreNeverRefused() {
+        assertTrue(allowed(bob, false, "{\"stationIds\":[1],\"platformIds\":[2],\"railIds\":[\"r\"]}"));
+    }
+
+    @Test void aDepotCannotBeSplicedOntoAnotherOperatorsRoute() {
+        String attach = "{\"depots\":[{\"id\":555,\"routeIds\":[200]}]}";
+        assertFalse(allowed(bob, false, attach), "bob's new depot may not run alice's route");
+        assertTrue(allowed(alice, false, attach));
+    }
+
+    @Test void theVerdictNamesWhoOwnsWhatWasRefused() {
+        var v = NativeEditGuard.decide(reg, bob, false, DIM, NativeEditGuard.parse(DELETE), s -> 100L);
+        assertFalse(v.allowed());
+        assertEquals(java.util.List.of("alpha"), v.owners());
+        assertEquals(2, v.blocked().size());
+    }
+
+    @Test void sameIdInAnotherDimensionIsADifferentAsset() {
+        assertTrue(NativeEditGuard.decide(reg, bob, false, "minecraft/the_nether", NativeEditGuard.parse(UPDATE_DEPOT), s -> null).allowed());
+    }
+}

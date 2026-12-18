@@ -45,6 +45,14 @@ public final class MtrNetwork {
 
     public static boolean isAvailable(String dimension) { return SIMULATORS.containsKey(dimension); }
 
+    /** The id of the depot whose sidings include {@code sidingId}, or null (unknown dimension, or a siding with no depot). */
+    public static Long depotOfSiding(String dimension, long sidingId) {
+        return query(dimension, sim -> {
+            for (Depot d : sim.depots) for (Siding s : d.savedRails) if (s.getId() == sidingId) return d.getId();
+            return null;
+        }).orElse(null);
+    }
+
     /**
      * Runs {@code task} on MTR's simulator thread for a dimension without waiting for it: immediately if the caller already is
      * that thread, otherwise queued. Quietly does nothing while MTR has no simulator for the dimension.
