@@ -1,0 +1,39 @@
+{
+  "name": "railway_admin",
+  "note": "Original design for RailwayLink. Single source of truth: tools/build_admin_block.ps1 turns this into the Forge block model, the 16x16 palette texture and the preview page. Units are 1/16 block, front (the face players use) is north (low z). The square map deck (x 3.375-12.625, z 3.375-12.625, surface y 9.6) is symmetric about the block centre: a client renderer draws the live map there, north up, whichever way the block faces.",
+  "palette": [
+    ["charcoal", "#3a414c"], ["slate", "#56606f"], ["steel", "#9aa5b4"], ["cream", "#e8e1cf"],
+    ["rail_blue", "#1f5f99"], ["signal_red", "#c8372d"], ["amber", "#e8a317"], ["signal_green", "#2fa05a"],
+    ["map_base", "#13222c"], ["screen_teal", "#35d0c0"], ["sleeper", "#6b4a2f"], ["brass", "#b08d3c"],
+    ["white", "#f3f5f7"], ["black", "#1a1d22"], ["ballast", "#6c6f73"], ["teal_dim", "#1b6f68"]
+  ],
+  "elements": [
+    {"n": "plinth",            "c": 0,  "from": [1, 0, 1],        "to": [15, 1, 15.5]},
+    {"n": "cabinet",           "c": 1,  "from": [2, 1, 3],        "to": [14, 8, 15]},
+    {"n": "ballast_panel",     "c": 14, "from": [2.6, 2.2, 2.6],  "to": [13.4, 6.4, 3]},
+    {"n": "sleeper_1",         "c": 10, "from": [3.4, 2.7, 2.3],  "to": [4.6, 5.9, 2.6]},
+    {"n": "sleeper_2",         "c": 10, "from": [6.1, 2.7, 2.3],  "to": [7.3, 5.9, 2.6]},
+    {"n": "sleeper_3",         "c": 10, "from": [8.7, 2.7, 2.3],  "to": [9.9, 5.9, 2.6]},
+    {"n": "sleeper_4",         "c": 10, "from": [11.4, 2.7, 2.3], "to": [12.6, 5.9, 2.6]},
+    {"n": "rail_lower",        "c": 2,  "from": [2.8, 3.4, 2],    "to": [13.2, 4, 2.3]},
+    {"n": "rail_upper",        "c": 2,  "from": [2.8, 4.6, 2],    "to": [13.2, 5.2, 2.3]},
+    {"n": "desk_top",          "c": 0,  "from": [1, 8, 2],        "to": [15, 9, 15.5]},
+    {"n": "desk_trim_cream",   "c": 3,  "from": [1, 8, 1.6],      "to": [15, 8.5, 2]},
+    {"n": "desk_trim_blue",    "c": 4,  "from": [1, 8.5, 1.6],    "to": [15, 9, 2]},
+    {"n": "map_base",          "c": 8,  "from": [3.375, 9, 3.375], "to": [12.625, 9.6, 12.625]},
+    {"n": "bezel_front",       "c": 13, "from": [2.5, 9, 2.5],    "to": [13.5, 9.9, 3.375]},
+    {"n": "bezel_back",        "c": 13, "from": [2.5, 9, 12.625], "to": [13.5, 9.9, 13.5]},
+    {"n": "bezel_left",        "c": 13, "from": [2.5, 9, 3.375],  "to": [3.375, 9.9, 12.625]},
+    {"n": "bezel_right",       "c": 13, "from": [12.625, 9, 3.375], "to": [13.5, 9.9, 12.625]},
+    {"n": "bezel_corner_nw",   "c": 11, "from": [2.5, 9.9, 2.5],  "to": [3.5, 10.1, 3.5]},
+    {"n": "bezel_corner_ne",   "c": 11, "from": [12.5, 9.9, 2.5], "to": [13.5, 10.1, 3.5]},
+    {"n": "bezel_corner_sw",   "c": 11, "from": [2.5, 9.9, 12.5], "to": [3.5, 10.1, 13.5]},
+    {"n": "bezel_corner_se",   "c": 11, "from": [12.5, 9.9, 12.5], "to": [13.5, 10.1, 13.5]},
+    {"n": "rack",              "c": 1,  "from": [2, 9, 13.5],     "to": [14, 13, 15.5]},
+    {"n": "rack_cap",          "c": 0,  "from": [1.5, 13, 13.3],  "to": [14.5, 13.8, 15.7]},
+    {"n": "lamp_red",          "c": 5,  "from": [3.5, 11, 13.1],   "to": [5.5, 12.4, 13.5]},
+    {"n": "lamp_amber",        "c": 6,  "from": [7, 11, 13.1],     "to": [9, 12.4, 13.5]},
+    {"n": "lamp_green",        "c": 7,  "from": [10.5, 11, 13.1],  "to": [12.5, 12.4, 13.5]},
+    {"n": "rack_vent",         "c": 13, "from": [3.5, 10.2, 13.1], "to": [12.5, 10.6, 13.5]}
+  ]
+}
