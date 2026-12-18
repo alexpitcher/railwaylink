@@ -31,11 +31,11 @@ import net.minecraftforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public class CommandGameTests {
 
-    private record Out(boolean ok, List<String> lines) {
+    record Out(boolean ok, List<String> lines) {
         String text() { return String.join(" | ", lines); }
     }
 
-    private static Out run(GameTestHelper h, CommandSourceStack base, String command) {
+    static Out run(GameTestHelper h, CommandSourceStack base, String command) {
         List<String> lines = new ArrayList<>();
         CommandSource sink = new CommandSource() {
             @Override public void sendSystemMessage(Component c) { lines.add(c.getString()); }

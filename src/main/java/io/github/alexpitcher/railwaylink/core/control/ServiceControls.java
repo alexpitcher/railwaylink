@@ -56,7 +56,13 @@ public final class ServiceControls {
     /** Delay one departure until released. Refused for an already cancelled departure (it would never start anyway). */
     public static Result hold(OperatorRegistry reg, CancellationBook cancels, HoldBook holds, String actor, UUID player, boolean serverAdmin,
                               AssetRef depot, String dimension, long sidingId, int index, long now) {
-        if (!reg.canControl(player, serverAdmin, depot)) {
+        return hold(reg, cancels, holds, actor, player, serverAdmin, depot, dimension, sidingId, index, now, null);
+    }
+
+    /** @param via the station agreement that authorises this player instead of ownership, or null */
+    public static Result hold(OperatorRegistry reg, CancellationBook cancels, HoldBook holds, String actor, UUID player, boolean serverAdmin,
+                              AssetRef depot, String dimension, long sidingId, int index, long now, io.github.alexpitcher.railwaylink.core.operator.Agreement via) {
+        if (via == null && !reg.canControl(player, serverAdmin, depot)) {
             reg.log(actor, "denied", "hold " + depot + " siding " + sidingId + " #" + index, now);
             return Result.DENIED;
         }
@@ -64,14 +70,19 @@ public final class ServiceControls {
         Result r;
         if (cancels.stateOf(key) != null) r = Result.IS_CANCELLED;
         else r = holds.hold(key) == HoldBook.Outcome.ACCEPTED ? Result.HOLD_PENDING : Result.ALREADY_HELD;
-        reg.log(actor, "hold", depot + " siding " + sidingId + " #" + index + " -> " + r, now);
+        reg.log(actor, "hold", depot + " siding " + sidingId + " #" + index + " -> " + r + (via == null ? "" : " (agreement " + via.id() + " at " + via.station() + ")"), now);
         return r;
     }
 
     /** Let a held departure go (it starts late), or withdraw a hold whose departure has not fallen due yet. */
     public static Result release(OperatorRegistry reg, HoldBook holds, String actor, UUID player, boolean serverAdmin,
                                  AssetRef depot, String dimension, long sidingId, int index, long now) {
-        if (!reg.canControl(player, serverAdmin, depot)) {
+        return release(reg, holds, actor, player, serverAdmin, depot, dimension, sidingId, index, now, null);
+    }
+
+    public static Result release(OperatorRegistry reg, HoldBook holds, String actor, UUID player, boolean serverAdmin,
+                                 AssetRef depot, String dimension, long sidingId, int index, long now, io.github.alexpitcher.railwaylink.core.operator.Agreement via) {
+        if (via == null && !reg.canControl(player, serverAdmin, depot)) {
             reg.log(actor, "denied", "release " + depot + " siding " + sidingId + " #" + index, now);
             return Result.DENIED;
         }
@@ -82,7 +93,7 @@ public final class ServiceControls {
             case NOT_HELD -> Result.NOT_HELD;
             default -> throw new IllegalStateException("unexpected release outcome");
         };
-        reg.log(actor, "release", depot + " siding " + sidingId + " #" + index + " -> " + r, now);
+        reg.log(actor, "release", depot + " siding " + sidingId + " #" + index + " -> " + r + (via == null ? "" : " (agreement " + via.id() + " at " + via.station() + ")"), now);
         return r;
     }
 }

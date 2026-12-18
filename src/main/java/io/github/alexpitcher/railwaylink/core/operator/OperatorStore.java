@@ -45,6 +45,22 @@ public final class OperatorStore {
             ops.add(o);
         }
         root.add("operators", ops);
+        JsonArray agreements = new JsonArray();
+        for (Agreement a : registry.agreements()) {
+            JsonObject j = new JsonObject();
+            j.addProperty("id", a.id());
+            j.addProperty("grantor", a.grantor());
+            j.addProperty("grantee", a.grantee());
+            j.addProperty("kind", a.station().kind().name());
+            j.addProperty("dimension", a.station().dimension());
+            j.addProperty("mtrId", a.station().mtrId());
+            j.addProperty("expires", a.expiresMillis());
+            j.addProperty("revoked", a.revoked());
+            j.addProperty("created", a.createdMillis());
+            agreements.add(j);
+        }
+        root.add("agreements", agreements);
+        root.addProperty("agreementCounter", registry.agreementCounter());
         JsonArray audit = new JsonArray();
         for (AuditEntry e : registry.audit()) {
             JsonObject j = new JsonObject();
@@ -83,6 +99,14 @@ public final class OperatorStore {
             audit.add(new AuditEntry(j.get("t").getAsLong(), j.get("actor").getAsString(), j.get("action").getAsString(), j.get("detail").getAsString()));
         }
         reg.restoreAudit(audit);
+        List<Agreement> agreements = new ArrayList<>();
+        if (root.has("agreements")) for (var el : root.getAsJsonArray("agreements")) {
+            JsonObject j = el.getAsJsonObject();
+            agreements.add(new Agreement(j.get("id").getAsString(), j.get("grantor").getAsString(), j.get("grantee").getAsString(),
+                    new AssetRef(AssetRef.Kind.valueOf(j.get("kind").getAsString()), j.get("dimension").getAsString(), j.get("mtrId").getAsLong()),
+                    j.get("expires").getAsLong(), j.get("revoked").getAsBoolean(), j.get("created").getAsLong()));
+        }
+        reg.restoreAgreements(agreements, root.has("agreementCounter") ? root.get("agreementCounter").getAsInt() : agreements.size());
         return reg;
     }
 

@@ -73,6 +73,32 @@ public final class MtrNetwork {
         return out;
     }).orElse(List.of()); }
 
+    public record StationInfo(AssetRef ref, String hexId, String name) {}
+
+    public static List<StationInfo> stations(String dimension) { return query(dimension, sim -> {
+        List<StationInfo> out = new ArrayList<>();
+        for (org.mtr.core.data.Station s : sim.stations) out.add(new StationInfo(new AssetRef(AssetRef.Kind.STATION, dimension, s.getId()), s.getHexId(), s.getName()));
+        out.sort(Comparator.comparing(StationInfo::name).thenComparing(StationInfo::hexId));
+        return out;
+    }).orElse(List.of()); }
+
+    /** True when a route of this depot has a platform of this station in its stopping pattern (read from live MTR data). */
+    public static boolean depotServesStation(String dimension, long depotId, long stationId) {
+        return query(dimension, sim -> {
+            for (Depot d : sim.depots) {
+                if (d.getId() != depotId) continue;
+                for (long routeId : d.getRouteIds()) for (Route r : sim.routes) {
+                    if (r.getId() != routeId) continue;
+                    for (var rp : r.getRoutePlatforms()) {
+                        var p = rp.platform;
+                        if (p != null && p.area != null && p.area.getId() == stationId) return true;
+                    }
+                }
+            }
+            return false;
+        }).orElse(false);
+    }
+
     public static List<RouteInfo> routes(String dimension) { return query(dimension, sim -> {
         List<RouteInfo> out = new ArrayList<>();
         for (Route r : sim.routes) out.add(new RouteInfo(new AssetRef(AssetRef.Kind.ROUTE, dimension, r.getId()), r.getHexId(), r.getName()));

@@ -64,9 +64,17 @@ public final class RailwayCommands {
             admin.then(Commands.literal("unassign").then(Commands.argument("id", StringArgumentType.word())
                     .then(Commands.literal(word).then(Commands.argument("name", StringArgumentType.string()).executes(c -> assign(c, kind, false))))));
         }
+        LiteralArgumentBuilder<CommandSourceStack> agreement = Commands.literal("agreement");
+        agreement.then(Commands.literal("list").executes(c -> agreementList(c)));
+        agreement.then(Commands.literal("revoke").then(Commands.argument("id", StringArgumentType.word()).executes(c -> agreementRevoke(c))));
+        agreement.then(Commands.literal("grant").then(Commands.argument("grantor", StringArgumentType.word())
+                .then(Commands.argument("grantee", StringArgumentType.word())
+                        .then(Commands.argument("station", StringArgumentType.string()).executes(c -> agreementGrant(c, 0))
+                                .then(Commands.argument("hours", IntegerArgumentType.integer(1, 24 * 365)).executes(c -> agreementGrant(c, IntegerArgumentType.getInteger(c, "hours"))))))));
 
         d.register(Commands.literal("railwaylink")
                 .then(admin)
+                .then(agreement)
                 .then(Commands.literal("depots").executes(c -> depots(c)))
                 .then(Commands.literal("routes").executes(c -> routes(c)))
                 .then(Commands.literal("services").then(Commands.argument("depot", StringArgumentType.string()).executes(c -> services(c))))
@@ -167,6 +175,8 @@ public final class RailwayCommands {
     private static String assetName(AssetRef a) {
         if (a.kind() == AssetRef.Kind.DEPOT) {
             for (var d : MtrNetwork.depots(a.dimension())) if (d.ref().equals(a)) return d.name() + " #" + d.hexId();
+        } else if (a.kind() == AssetRef.Kind.STATION) {
+            return stationName(a);
         } else {
             for (var r : MtrNetwork.routes(a.dimension())) if (r.ref().equals(a)) return r.name() + " #" + r.hexId();
         }
@@ -201,6 +211,7 @@ public final class RailwayCommands {
         if (!MtrNetwork.isAvailable(dim(c))) fail(c, "MTR has no data for this dimension yet.");
         AssetRef ref;
         if (kind == AssetRef.Kind.DEPOT) ref = oneDepot(c, name).ref();
+        else if (kind == AssetRef.Kind.STATION) ref = oneStation(c, name).ref();
         else {
             var hits = matching(MtrNetwork.routes(dim(c)), name, MtrNetwork.RouteInfo::name, MtrNetwork.RouteInfo::hexId);
             if (hits.isEmpty()) fail(c, "No route named \"" + name + "\" in this dimension.");
@@ -212,6 +223,57 @@ public final class RailwayCommands {
         return say(c, (add ? "Assigned " : "Unassigned ") + kind.name().toLowerCase(Locale.ROOT) + " " + name + (add ? " to " : " from ") + id + ".");
     }
 
+
+    private static MtrNetwork.StationInfo oneStation(CommandContext<CommandSourceStack> c, String name) throws CommandSyntaxException {
+        if (!MtrNetwork.isAvailable(dim(c))) fail(c, "MTR has no data for this dimension yet.");
+        var hits = matching(MtrNetwork.stations(dim(c)), name, MtrNetwork.StationInfo::name, MtrNetwork.StationInfo::hexId);
+        if (hits.isEmpty()) fail(c, "No station named \"" + name + "\" in this dimension.");
+        if (hits.size() > 1) fail(c, hits.size() + " stations are called \"" + name + "\"; use its id, e.g. #" + hits.get(0).hexId());
+        return hits.get(0);
+    }
+
+    private static String stationName(AssetRef a) {
+        for (var s : MtrNetwork.stations(a.dimension())) if (s.ref().equals(a)) return s.name();
+        return a.dimension() + " id " + a.mtrId();
+    }
+
+    private static int agreementGrant(CommandContext<CommandSourceStack> c, int hours) throws CommandSyntaxException {
+        String grantor = StringArgumentType.getString(c, "grantor"), grantee = StringArgumentType.getString(c, "grantee");
+        var s = c.getSource();
+        if (!reg().canManageAgreement(actorId(s), s.hasPermission(2), grantor)) fail(c, "Only an administrator of " + grantor + " (or a server admin) can grant rights over its services.");
+        var station = oneStation(c, StringArgumentType.getString(c, "station"));
+        long expires = hours == 0 ? 0 : now() + hours * 3_600_000L;
+        var g = reg().grantHold(actorLabel(s), grantor, grantee, station.ref(), expires, now());
+        switch (g.result()) {
+            case OK -> { return say(c, "Agreement " + g.id() + ": staff of " + grantee + " may hold and release " + grantor + "'s departures that serve " + station.name()
+                    + (hours == 0 ? ", until revoked." : " for " + hours + " hours.")); }
+            case STATION_NOT_OWNED_BY_GRANTEE -> fail(c, station.name() + " is not owned by " + grantee + ". Assign it first: /railwaylink operator assign " + grantee + " station \"" + station.name() + "\"");
+            default -> fail(c, "Could not create the agreement: " + g.result());
+        }
+        return 0;
+    }
+
+    private static int agreementRevoke(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+        String id = StringArgumentType.getString(c, "id");
+        var s = c.getSource();
+        var ag = reg().agreements().stream().filter(a -> a.id().equals(id)).findFirst().orElse(null);
+        if (ag == null) fail(c, "No agreement " + id + ".");
+        boolean allowed = s.hasPermission(2) || reg().canManageAgreement(actorId(s), false, ag.grantor()) || reg().canManageAgreement(actorId(s), false, ag.grantee());
+        if (!allowed) fail(c, "Only an administrator of " + ag.grantor() + " or " + ag.grantee() + " can revoke it.");
+        var r = reg().revokeAgreement(actorLabel(s), id, now());
+        if (r != OperatorRegistry.GrantResult.OK) fail(c, "Could not revoke " + id + ": " + r);
+        return say(c, "Revoked " + id + ". It takes effect immediately; holds already placed stay until released.");
+    }
+
+    private static int agreementList(CommandContext<CommandSourceStack> c) {
+        var list = reg().agreements();
+        if (list.isEmpty()) return say(c, "No agreements.");
+        for (var a : list) {
+            String state = a.revoked() ? "revoked" : a.activeAt(now()) ? "active" : "expired";
+            say(c, a.id() + " [" + state + "] " + a.grantor() + " -> " + a.grantee() + ": hold/release at " + stationName(a.station()));
+        }
+        return list.size();
+    }
     private static int audit(CommandContext<CommandSourceStack> c) {
         var all = reg().audit();
         for (var e : all.subList(Math.max(0, all.size() - 15), all.size())) {
@@ -256,7 +318,7 @@ public final class RailwayCommands {
 
     private enum Action { CANCEL, REINSTATE, HOLD, RELEASE }
 
-    private static ServiceControls.Result apply(Action act, CommandSourceStack s, AssetRef depot, String dim, long sidingId, int index) {
+    private static ServiceControls.Result apply(Action act, CommandSourceStack s, AssetRef depot, String dim, long sidingId, int index, io.github.alexpitcher.railwaylink.core.operator.Agreement via) {
         var reg = reg();
         String actor = actorLabel(s);
         UUID who = actorId(s);
@@ -264,8 +326,8 @@ public final class RailwayCommands {
         return switch (act) {
             case CANCEL -> ServiceControls.cancel(reg, Cancellations.book(), actor, who, admin, depot, dim, sidingId, index, now());
             case REINSTATE -> ServiceControls.reinstate(reg, Cancellations.book(), actor, who, admin, depot, dim, sidingId, index, now());
-            case HOLD -> ServiceControls.hold(reg, Cancellations.book(), Holds.book(), actor, who, admin, depot, dim, sidingId, index, now());
-            case RELEASE -> ServiceControls.release(reg, Holds.book(), actor, who, admin, depot, dim, sidingId, index, now());
+            case HOLD -> ServiceControls.hold(reg, Cancellations.book(), Holds.book(), actor, who, admin, depot, dim, sidingId, index, now(), via);
+            case RELEASE -> ServiceControls.release(reg, Holds.book(), actor, who, admin, depot, dim, sidingId, index, now(), via);
         };
     }
 
@@ -277,13 +339,15 @@ public final class RailwayCommands {
         var siding = depot.sidings().stream().filter(x -> x.ordinal() == ordinal).findFirst().orElse(null);
         // Authorisation first, so a stranger learns nothing about the depot's sidings or departures.
         boolean admin = s.hasPermission(2);
-        if (!reg().canControl(actorId(s), admin, depot.ref())) {
-            apply(act, s, depot.ref(), dim(c), -1, -1); // records the refusal
+        var via = (!reg().canControl(actorId(s), admin, depot.ref()) && (act == Action.HOLD || act == Action.RELEASE))
+                ? reg().holdAuthority(actorId(s), depot.ref(), now(), st -> MtrNetwork.depotServesStation(dim(c), depot.ref().mtrId(), st.mtrId())).orElse(null) : null;
+        if (via == null && !reg().canControl(actorId(s), admin, depot.ref())) {
+            apply(act, s, depot.ref(), dim(c), -1, -1, null); // records the refusal
             fail(c, "You may not control " + depot.name() + ": it belongs to " + ownerLabel(depot.ref()) + ".");
         }
         if (siding == null) fail(c, depot.name() + " has no siding " + ordinal + " (1-" + depot.sidings().size() + ").");
         if (index >= siding.departures().length) fail(c, "Siding " + ordinal + " has departures #0-#" + (siding.departures().length - 1) + ".");
-        var res = apply(act, s, depot.ref(), dim(c), siding.id(), index);
+        var res = apply(act, s, depot.ref(), dim(c), siding.id(), index, via);
         String where = depot.name() + " siding " + ordinal + " #" + index;
         return switch (res) {
             case PENDING -> say(c, "Cancelled " + where + ". It will not run the next time it is due (pending until then).");

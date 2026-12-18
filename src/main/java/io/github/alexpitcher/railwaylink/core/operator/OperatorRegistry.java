@@ -23,6 +23,8 @@ public final class OperatorRegistry {
 
     private final Map<String, Operator> operators = new TreeMap<>();
     private final List<AuditEntry> audit = new ArrayList<>();
+    private final List<Agreement> agreements = new ArrayList<>();
+    private int agreementCounter;
     private boolean dirty;
 
     public synchronized Result create(String actor, String id, String name, long now) {
@@ -98,6 +100,64 @@ public final class OperatorRegistry {
         return op != null && op.members.get(player) != null && op.members.get(player).canManage();
     }
 
+
+    // ---- agreements between operators (Phase 3: station authority) ----
+
+    public enum GrantResult { OK, UNKNOWN_OPERATOR, SAME_OPERATOR, NOT_A_STATION, STATION_NOT_OWNED_BY_GRANTEE, UNKNOWN_AGREEMENT, ALREADY_REVOKED }
+
+    public record Granted(GrantResult result, String id) {}
+
+    /** The grantee must own the station: a station operator decides who may use it, nobody grants themselves rights over another's. */
+    public synchronized Granted grantHold(String actor, String grantor, String grantee, AssetRef station, long expiresMillis, long now) {
+        if (!operators.containsKey(grantor) || !operators.containsKey(grantee)) return new Granted(GrantResult.UNKNOWN_OPERATOR, null);
+        if (grantor.equals(grantee)) return new Granted(GrantResult.SAME_OPERATOR, null);
+        if (station.kind() != AssetRef.Kind.STATION) return new Granted(GrantResult.NOT_A_STATION, null);
+        if (ownerOf(station).map(o -> !o.id().equals(grantee)).orElse(true)) return new Granted(GrantResult.STATION_NOT_OWNED_BY_GRANTEE, null);
+        String id = "ag" + (++agreementCounter);
+        agreements.add(new Agreement(id, grantor, grantee, station, expiresMillis, false, now));
+        record(now, actor, "agree", id + " " + grantor + " lets " + grantee + " hold services at " + station
+                + (expiresMillis == 0 ? "" : " until " + expiresMillis));
+        return new Granted(GrantResult.OK, id);
+    }
+
+    public synchronized GrantResult revokeAgreement(String actor, String id, long now) {
+        for (int i = 0; i < agreements.size(); i++) {
+            Agreement a = agreements.get(i);
+            if (!a.id().equals(id)) continue;
+            if (a.revoked()) return GrantResult.ALREADY_REVOKED;
+            agreements.set(i, a.withRevoked());
+            record(now, actor, "revoke", id);
+            return GrantResult.OK;
+        }
+        return GrantResult.UNKNOWN_AGREEMENT;
+    }
+
+    public synchronized List<Agreement> agreements() { return List.copyOf(agreements); }
+
+    /** May this operator's side of an agreement be exercised: the grantor must be the depot's owner, the grantee's member must be the player. */
+    public synchronized boolean canManageAgreement(UUID player, boolean serverAdmin, String grantor) { return canManage(player, serverAdmin, grantor); }
+
+    /**
+     * The agreement, if any, that lets {@code player} hold or release departures of {@code depot}: the depot's owner is the
+     * grantor, the player belongs to the grantee, the station is still owned by the grantee, the agreement is active, and
+     * the depot's routes really serve that station ({@code servesStation}, answered from live MTR data by the caller).
+     */
+    public synchronized Optional<Agreement> holdAuthority(UUID player, AssetRef depot, long now, java.util.function.Predicate<AssetRef> servesStation) {
+        Optional<Operator> owner = ownerOf(depot);
+        if (owner.isEmpty()) return Optional.empty();
+        for (Agreement a : agreements) {
+            if (!a.activeAt(now) || !a.grantor().equals(owner.get().id())) continue;
+            Operator grantee = operators.get(a.grantee());
+            if (grantee == null || !grantee.members.containsKey(player) || !grantee.assets.contains(a.station())) continue;
+            if (servesStation.test(a.station())) return Optional.of(a);
+        }
+        return Optional.empty();
+    }
+
+    /** Used by the store when loading. */
+    public synchronized void restoreAgreements(List<Agreement> list, int counter) { agreements.clear(); agreements.addAll(list); agreementCounter = counter; }
+
+    public synchronized int agreementCounter() { return agreementCounter; }
     /** Record an action taken elsewhere (e.g. a service control) in the same audit trail. */
     public synchronized void log(String actor, String action, String detail, long now) { record(now, actor, action, detail); }
 
