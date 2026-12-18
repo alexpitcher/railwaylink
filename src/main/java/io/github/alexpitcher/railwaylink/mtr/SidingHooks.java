@@ -20,7 +20,8 @@ public final class SidingHooks {
         String dim = dimensionOf(siding);
         if (dim == null) return due;
         boolean sup = book.onDue(dim, siding.getId(), due);
-        return sup ? -1 : due;
+        int afterCancel = sup ? -1 : due;
+        return Holds.book().onDue(dim, siding.getId(), afterCancel);
     }
 
     private static java.lang.reflect.Method iterate;

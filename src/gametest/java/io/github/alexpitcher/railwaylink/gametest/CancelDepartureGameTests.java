@@ -20,21 +20,21 @@ import org.mtr.core.data.Route;
 @GameTestHolder(RailwayLink.MOD_ID)
 @PrefixGameTestTemplate(false)
 public class CancelDepartureGameTests {
-    private static final Logger LOG = LogManager.getLogger("RailwayLinkCancel");
+    static final Logger LOG = LogManager.getLogger("RailwayLinkCancel");
 
-    private static String describe(Siding sd) {
+    static String describe(Siding sd) {
         StringBuilder sb = new StringBuilder();
         for (Vehicle v : MtrAccess.vehicles(sd)) sb.append("[idx=").append(v.getDepartureIndex()).append(" onRoute=").append(v.getIsOnRoute()).append("]");
         return sb.toString();
     }
 
-    private static long timeOfDay(org.mtr.core.simulation.Simulator sim) {
+    static long timeOfDay(org.mtr.core.simulation.Simulator sim) {
         long per = sim.getGameMillisPerDay();
         return Math.floorMod(sim.getCurrentMillis() - sim.getMillisOfGameMidnight(), per);
     }
 
     /** Predictions MTR would publish for a siding: platform id -> departure millis of its route's first stop. */
-    private static java.util.Set<Long> predictions(Siding sd, long now) {
+    static java.util.Set<Long> predictions(Siding sd, long now) {
         Long2ObjectOpenHashMap<ObjectObjectImmutablePair<Route, LongArrayList>> map = new Long2ObjectOpenHashMap<>();
         sd.getDeparturesForDirections(now, map);
         java.util.Set<Long> all = new java.util.TreeSet<>();
@@ -42,32 +42,32 @@ public class CancelDepartureGameTests {
         return all;
     }
 
-    private static boolean started(Siding sd, long index) {
+    static boolean started(Siding sd, long index) {
         for (Vehicle v : MtrAccess.vehicles(sd)) if (v.getIsOnRoute() && v.getDepartureIndex() == index) return true;
         return false;
     }
 
     /** Absolute time (MTR millis) of departure {@code index} in the current cycle, by MTR's own rule in Siding.matchDeparture. */
-    private static long instantOf(org.mtr.core.simulation.Simulator sim, LongArrayList dep, int index) {
+    static long instantOf(org.mtr.core.simulation.Simulator sim, LongArrayList dep, int index) {
         long cycle = sim.getGameMillisPerDay();
         long offset = (sim.getCurrentMillis() - dep.getLong(0)) / cycle * cycle;
         return dep.getLong(index) + offset;
     }
 
-    private static java.util.Set<Integer> onRoute(Siding sd) {
+    static java.util.Set<Integer> onRoute(Siding sd) {
         java.util.Set<Integer> out = new java.util.TreeSet<>();
         for (Vehicle v : MtrAccess.vehicles(sd)) if (v.getIsOnRoute()) out.add((int) v.getDepartureIndex());
         return out;
     }
 
-    private static void sample(GameTestHelper h, TwoOperatorFixture f, java.util.Set<Integer> alpha, java.util.Set<Integer> beta, int tick, Runnable done) {
+    static void sample(GameTestHelper h, TwoOperatorFixture f, java.util.Set<Integer> alpha, java.util.Set<Integer> beta, int tick, Runnable done) {
         h.runAfterDelay(1, () -> {
             f.sim.run(() -> { alpha.addAll(onRoute(f.alphaSiding)); beta.addAll(onRoute(f.betaSiding)); });
             if (tick < 4000) sample(h, f, alpha, beta, tick + 1, done); else done.run();
         });
     }
 
-    private static void setCurrentMillis(org.mtr.core.simulation.Simulator sim, long value) {
+    static void setCurrentMillis(org.mtr.core.simulation.Simulator sim, long value) {
         try {
             var m = org.mtr.core.data.Data.class.getDeclaredMethod("setCurrentMillis", long.class);
             m.setAccessible(true);

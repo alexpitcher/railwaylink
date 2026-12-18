@@ -1,0 +1,8 @@
+{
+  "variants": {
+    "facing=north": { "model": "railwaylink:block/railway_admin" },
+    "facing=east":  { "model": "railwaylink:block/railway_admin", "y": 90 },
+    "facing=south": { "model": "railwaylink:block/railway_admin", "y": 180 },
+    "facing=west":  { "model": "railwaylink:block/railway_admin", "y": 270 }
+  }
+}

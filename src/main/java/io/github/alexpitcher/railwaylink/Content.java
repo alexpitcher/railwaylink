@@ -1,0 +1,38 @@
+package io.github.alexpitcher.railwaylink;
+
+import io.github.alexpitcher.railwaylink.block.RailwayAdminBlock;
+import io.github.alexpitcher.railwaylink.block.RailwayAdminBlockEntity;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.material.MapColor;
+import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.registries.DeferredRegister;
+import net.minecraftforge.registries.ForgeRegistries;
+import net.minecraftforge.registries.RegistryObject;
+
+/** Blocks, items and block entities. */
+public final class Content {
+    private static final DeferredRegister<Block> BLOCKS = DeferredRegister.create(ForgeRegistries.BLOCKS, RailwayLink.MOD_ID);
+    private static final DeferredRegister<Item> ITEMS = DeferredRegister.create(ForgeRegistries.ITEMS, RailwayLink.MOD_ID);
+    private static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITIES = DeferredRegister.create(ForgeRegistries.BLOCK_ENTITY_TYPES, RailwayLink.MOD_ID);
+
+    public static final RegistryObject<Block> RAILWAY_ADMIN = BLOCKS.register("railway_admin", () -> new RailwayAdminBlock(
+            BlockBehaviour.Properties.of().mapColor(MapColor.METAL).strength(3.0f, 6.0f).requiresCorrectToolForDrops()
+                    .sound(SoundType.METAL).noOcclusion()));
+    public static final RegistryObject<Item> RAILWAY_ADMIN_ITEM = ITEMS.register("railway_admin",
+            () -> new BlockItem(RAILWAY_ADMIN.get(), new Item.Properties()));
+    public static final RegistryObject<BlockEntityType<RailwayAdminBlockEntity>> RAILWAY_ADMIN_ENTITY = BLOCK_ENTITIES.register("railway_admin",
+            () -> BlockEntityType.Builder.of(RailwayAdminBlockEntity::new, RAILWAY_ADMIN.get()).build(null));
+
+    private Content() {}
+
+    static void register(IEventBus bus) {
+        BLOCKS.register(bus);
+        ITEMS.register(bus);
+        BLOCK_ENTITIES.register(bus);
+    }
+}

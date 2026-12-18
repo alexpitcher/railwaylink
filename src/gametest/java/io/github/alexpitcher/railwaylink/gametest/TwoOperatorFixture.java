@@ -137,7 +137,7 @@ final class TwoOperatorFixture {
                     ObjectArrayList<VehicleCar> cars = new ObjectArrayList<>();
                     cars.add(new VehicleCar("fixture_car", 20, 3, 4, 16, 0, 0));
                     sd.setVehicleCars(cars);
-                    sd.setMaxVehicles(2);
+                    sd.setMaxVehicles(12);
                 }
                 Depot.generateDepotsByName(sim, alphaDepot);
                 Depot.generateDepotsByName(sim, betaDepot);

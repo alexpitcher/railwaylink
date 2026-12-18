@@ -53,6 +53,19 @@ public final class MtrNetwork {
         }).orElse(null);
     }
 
+    /**
+     * Runs {@code task} on MTR's simulator thread for a dimension without waiting for it: immediately if the caller already is
+     * that thread, otherwise queued. Quietly does nothing while MTR has no simulator for the dimension.
+     */
+    public static void runOnSimulator(String dimension, java.util.function.Consumer<Simulator> task) {
+        Simulator sim = SIMULATORS.get(dimension);
+        if (sim == null) return;
+        Runnable job = () -> {
+            try { task.accept(sim); } catch (Throwable t) { org.apache.logging.log4j.LogManager.getLogger("RailwayLink").error("MTR task for {} failed", dimension, t); }
+        };
+        if (Thread.currentThread() == SIM_THREADS.get(dimension)) job.run(); else sim.run(job);
+    }
+
     public static List<DepotInfo> depots(String dimension) { return query(dimension, sim -> {
         List<DepotInfo> out = new ArrayList<>();
         for (Depot d : sim.depots) out.add(depotInfo(sim, d));
