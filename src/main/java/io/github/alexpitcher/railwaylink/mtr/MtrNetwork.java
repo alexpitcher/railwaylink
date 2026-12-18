@@ -235,6 +235,32 @@ public final class MtrNetwork {
         });
     }
 
+    /**
+     * Removes one running vehicle (identified as {@code trains} lists it: siding ordinal and departure index) from MTR's siding on the
+     * simulator thread. The departure is not re-run; the next scheduled one starts normally. The number removed goes to {@code done}.
+     */
+    public static void withdrawVehicle(String dimension, long depotId, int sidingOrdinal, long departureIndex, String actor, java.util.function.IntConsumer done) {
+        runOnSimulator(dimension, sim -> {
+            int removed = 0;
+            for (Depot d : sim.depots) {
+                if (d.getId() != depotId) continue;
+                List<Siding> sidings = new ArrayList<>(d.savedRails);
+                sidings.sort(Comparator.comparingLong(Siding::getId));
+                if (sidingOrdinal < 1 || sidingOrdinal > sidings.size()) break;
+                var vehicles = DataAccess.vehiclesOf(sidings.get(sidingOrdinal - 1));
+                var it = vehicles.iterator();
+                while (it.hasNext()) {
+                    var v = it.next();
+                    if (v.getDepartureIndex() == departureIndex && v.getIsOnRoute()) { it.remove(); removed++; }
+                }
+            }
+            if (removed > 0) Events.publish(io.github.alexpitcher.railwaylink.core.event.ServiceEvent.of(io.github.alexpitcher.railwaylink.core.event.ServiceEvent.Type.TRAIN_WITHDRAWN,
+                    io.github.alexpitcher.railwaylink.core.event.ServiceEvent.Status.CONFIRMED, dimension, "depot:" + Long.toHexString(depotId), -1, (int) departureIndex,
+                    Events.ownerOf(new AssetRef(AssetRef.Kind.DEPOT, dimension, depotId)), actor, "vehicle removed from service"));
+            done.accept(removed);
+        });
+    }
+
     /** Dwell time (ms) of the first platform of a station, or -1 when the station or its platforms are unknown. */
     public static long stationDwellMillis(String dimension, long stationId) {
         return query(dimension, sim -> {

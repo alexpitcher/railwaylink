@@ -86,4 +86,42 @@ public class OperationsGameTests {
             });
         });
     }
+
+    /** One running train can be withdrawn by its depot's operator, and only that one; others are refused. */
+    @GameTest(template = "empty", timeoutTicks = 800_000)
+    public static void aSingleRunningTrainCanBeWithdrawnByItsOperator(GameTestHelper h) {
+        TwoOperatorFixture.build(h, f -> {
+            var level = h.getLevel();
+            var admin = level.getServer().createCommandSourceStack();
+            var alice = FakePlayerFactory.get(level, new GameProfile(UUID.nameUUIDFromBytes("wd-alice".getBytes()), "wd_alice"));
+            var bob = FakePlayerFactory.get(level, new GameProfile(UUID.nameUUIDFromBytes("wd-bob".getBytes()), "wd_bob"));
+            var reg = ServerState.operators();
+            String dim = f.sim.dimension, opa = "wda" + f.suffixDigits(), opb = "wdb" + f.suffixDigits();
+            String depot = "\"" + f.alphaDepot + "\"";
+            for (String cmd : new String[] {"railwaylink operator create " + opa + " Alpha Rail", "railwaylink operator create " + opb + " Other Rail",
+                    "railwaylink operator assign " + opa + " depot " + depot}) {
+                if (!run(h, admin, cmd).ok()) { h.fail("setup failed: " + cmd); return; }
+            }
+            reg.setMember("test", opa, alice.getUUID(), Role.DISPATCHER, 0);
+            reg.setMember("test", opb, bob.getUUID(), Role.DISPATCHER, 0);
+            long did = depotId(f);
+            if (!run(h, admin, "railwaylink depot deploy " + depot).ok()) { h.fail("deploy refused"); return; }
+            h.runAfterDelay(60, () -> {
+            var running = MtrNetwork.trains(dim, did).stream().filter(t -> t.onRoute()).findFirst().orElse(null);
+            if (running == null) { h.fail("after deploy the depot should have a running train"); return; }
+            String cmd = "railwaylink train withdraw " + depot + " " + running.sidingOrdinal() + " " + running.departureIndex();
+            if (run(h, bob.createCommandSourceStack(), cmd).ok()) { h.fail("another operator must not withdraw Alpha's train"); return; }
+            if (MtrNetwork.trains(dim, did).stream().noneMatch(t -> t.sidingOrdinal() == running.sidingOrdinal() && t.departureIndex() == running.departureIndex() && t.onRoute())) { h.fail("a refused withdraw must leave the train running"); return; }
+            if (!run(h, alice.createCommandSourceStack(), cmd).ok()) { h.fail("Alpha's operator should withdraw its running train"); return; }
+            h.runAfterDelay(40, () -> {
+                boolean still = MtrNetwork.trains(dim, did).stream().anyMatch(t -> t.sidingOrdinal() == running.sidingOrdinal() && t.departureIndex() == running.departureIndex() && t.onRoute());
+                if (still) { h.fail("the withdrawn train must be gone from MTR"); return; }
+                boolean event = io.github.alexpitcher.railwaylink.mtr.Events.log().recent(256).stream().anyMatch(e -> e.type() == io.github.alexpitcher.railwaylink.core.event.ServiceEvent.Type.TRAIN_WITHDRAWN && e.subject().equals("depot:" + Long.toHexString(did)));
+                if (!event) { h.fail("a confirmed TRAIN_WITHDRAWN event is expected"); return; }
+                if (run(h, alice.createCommandSourceStack(), cmd).ok()) { h.fail("withdrawing a train that is no longer running must be refused"); return; }
+                h.succeed();
+            });
+            });
+        });
+    }
 }
