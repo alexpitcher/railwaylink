@@ -25,3 +25,11 @@ the clear call makes the test fail.
 ## Not done
 Clearing or withdrawing a single running train, scheduled (not just instant) deployment, route regeneration per route, the dashboard
 UI, restart reconciliation of holds. Fake players only; no real client.
+
+## Withdrawing one train
+`/railwaylink train withdraw "<depot>" <siding> <index>` (the depot's operator, or a server admin) removes a single **running** train, named
+as `/railwaylink trains` lists it (siding number and departure index), from MTR's siding on the simulator thread. The departure is not
+re-run; the next scheduled one starts normally. Passengers aboard are not carried. Refused for others (audited as `denied`), and for a
+train that is parked or no longer running. A CONFIRMED `TRAIN_WITHDRAWN` event is published. Evidence: GameTest
+`aSingleRunningTrainCanBeWithdrawnByItsOperator` (deploy, refused for another operator and train still running, accepted for the owner, gone from MTR,
+event published, repeat refused).

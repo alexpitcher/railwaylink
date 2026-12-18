@@ -29,6 +29,17 @@ public final class OperationControls {
         return Result.ACCEPTED;
     }
 
+    /** Taking one running train out of service: the depot's operator (or a server admin). */
+    public static Result withdraw(OperatorRegistry reg, String actor, UUID player, boolean serverAdmin, AssetRef depot, int siding, long departureIndex, long now) {
+        if (depot.kind() != AssetRef.Kind.DEPOT) return Result.INVALID;
+        if (!reg.canControl(player, serverAdmin, depot)) {
+            reg.log(actor, "denied", "withdraw " + depot + " s" + siding + " #" + departureIndex, now);
+            return Result.DENIED;
+        }
+        reg.log(actor, "withdraw", depot + " s" + siding + " #" + departureIndex, now);
+        return Result.ACCEPTED;
+    }
+
     /** Dwell time is a station operation: only the operator that owns the station (or a server admin) may change it. */
     public static Result dwell(OperatorRegistry reg, String actor, UUID player, boolean serverAdmin, AssetRef station, int seconds, long now) {
         if (station.kind() != AssetRef.Kind.STATION || seconds < MIN_DWELL_SECONDS || seconds > MAX_DWELL_SECONDS) return Result.INVALID;

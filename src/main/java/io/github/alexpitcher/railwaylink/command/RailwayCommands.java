@@ -99,6 +99,8 @@ public final class RailwayCommands {
                         .then(Commands.literal("on").executes(c -> announce(c, true)))
                         .then(Commands.literal("off").executes(c -> announce(c, false))))
                 .then(Commands.literal("events").executes(c -> events(c)).then(Commands.argument("count", IntegerArgumentType.integer(1, 100)).executes(c -> events(c))))
+                .then(Commands.literal("train").then(Commands.literal("withdraw").then(Commands.argument("depot", StringArgumentType.string())
+                        .then(Commands.argument("siding", IntegerArgumentType.integer(1, 64)).then(Commands.argument("index", IntegerArgumentType.integer(0)).executes(c -> withdraw(c)))))))
                 .then(Commands.literal("trains").then(Commands.argument("depot", StringArgumentType.string()).executes(c -> trains(c))))
                 .then(Commands.literal("dwell").then(Commands.argument("station", StringArgumentType.string())
                         .then(Commands.argument("seconds", IntegerArgumentType.integer(1, 600)).executes(c -> dwell(c)))))
@@ -361,6 +363,19 @@ public final class RailwayCommands {
         say(c, depot.name() + " (operator: " + ownerLabel(depot.ref()) + "), " + list.size() + " vehicle(s):");
         for (var t : list) say(c, "  siding " + t.sidingOrdinal() + " #" + t.departureIndex() + (t.onRoute() ? (t.moving() ? " running " : " stopped ") + t.route() + ": " + t.at() + " -> " + t.next() : " parked in depot"));
         return list.size();
+    }
+
+    private static int withdraw(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+        var s = c.getSource();
+        var depot = oneDepot(c, StringArgumentType.getString(c, "depot"));
+        int siding = IntegerArgumentType.getInteger(c, "siding"), index = IntegerArgumentType.getInteger(c, "index");
+        var r = io.github.alexpitcher.railwaylink.core.control.OperationControls.withdraw(reg(), actorLabel(s), actorId(s), s.hasPermission(2), depot.ref(), siding, index, now());
+        if (r != io.github.alexpitcher.railwaylink.core.control.OperationControls.Result.ACCEPTED)
+            fail(c, "You may not withdraw trains of " + depot.name() + ": it belongs to " + ownerLabel(depot.ref()) + ".");
+        boolean running = MtrNetwork.trains(dim(c), depot.ref().mtrId()).stream().anyMatch(t -> t.sidingOrdinal() == siding && t.departureIndex() == index && t.onRoute());
+        if (!running) fail(c, "No running train at siding " + siding + " #" + index + " of " + depot.name() + " (see /railwaylink trains).");
+        MtrNetwork.withdrawVehicle(dim(c), depot.ref().mtrId(), siding, index, actorLabel(s), n -> {});
+        return say(c, "Withdrawing siding " + siding + " #" + index + " of " + depot.name() + " from service. Passengers aboard are not carried.");
     }
 
     private static int depotOp(CommandContext<CommandSourceStack> c, io.github.alexpitcher.railwaylink.core.control.OperationControls.DepotOp op) throws CommandSyntaxException {
