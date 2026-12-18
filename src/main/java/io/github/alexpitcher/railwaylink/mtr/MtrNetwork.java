@@ -142,6 +142,13 @@ public final class MtrNetwork {
         }).orElse(null);
     }
 
+    private static void confirm(Simulator sim, long depotId, io.github.alexpitcher.railwaylink.core.event.ServiceEvent.Type type, String detail) {
+        int vehicles = 0;
+        for (Depot d : sim.depots) if (d.getId() == depotId) for (Siding s : d.savedRails) vehicles += DataAccess.vehiclesOf(s).size();
+        Events.publish(io.github.alexpitcher.railwaylink.core.event.ServiceEvent.of(type, io.github.alexpitcher.railwaylink.core.event.ServiceEvent.Status.CONFIRMED,
+                sim.dimension, "depot:" + Long.toHexString(depotId), -1, -1, Events.ownerOf(new AssetRef(AssetRef.Kind.DEPOT, sim.dimension, depotId)), null, detail + " (" + vehicles + " vehicle(s) now)"));
+    }
+
     /**
      * MTR's own depot operation (the one its dashboard buttons and web API run), queued on the simulator thread. Returns
      * immediately; generation in particular continues in MTR in the background, so read {@link #generationStatus} for the result.
@@ -152,8 +159,8 @@ public final class MtrNetwork {
             req.addDepotId(depotId);
             switch (op) {
                 case GENERATE -> req.generate(sim);
-                case CLEAR -> req.clear(sim);
-                case DEPLOY -> req.instantDeploy(sim);
+                case CLEAR -> { req.clear(sim); confirm(sim, depotId, io.github.alexpitcher.railwaylink.core.event.ServiceEvent.Type.DEPOT_CLEARED, "all vehicles removed"); }
+                case DEPLOY -> { req.instantDeploy(sim); confirm(sim, depotId, io.github.alexpitcher.railwaylink.core.event.ServiceEvent.Type.DEPOT_DEPLOYED, "vehicles placed on route"); }
             }
         });
     }
@@ -181,7 +188,12 @@ public final class MtrNetwork {
                 req.addPlatform(copy);
                 n++;
             }
-            if (n > 0) req.update();
+            if (n > 0) {
+                req.update();
+                Events.publish(io.github.alexpitcher.railwaylink.core.event.ServiceEvent.of(io.github.alexpitcher.railwaylink.core.event.ServiceEvent.Type.STATION_DWELL_CHANGED,
+                        io.github.alexpitcher.railwaylink.core.event.ServiceEvent.Status.CONFIRMED, dimension, "station:" + Long.toHexString(stationId), -1, -1,
+                        Events.ownerOf(new AssetRef(AssetRef.Kind.STATION, dimension, stationId)), null, n + " platform(s) now " + millis / 1000 + " s"));
+            }
             done.accept(n);
         });
     }

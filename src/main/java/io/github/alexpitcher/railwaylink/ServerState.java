@@ -3,6 +3,7 @@ package io.github.alexpitcher.railwaylink;
 import com.mojang.logging.LogUtils;
 import io.github.alexpitcher.railwaylink.core.cancel.CancellationStore;
 import io.github.alexpitcher.railwaylink.core.cancel.HoldStore;
+import io.github.alexpitcher.railwaylink.mtr.Events;
 import io.github.alexpitcher.railwaylink.mtr.Holds;
 import io.github.alexpitcher.railwaylink.core.operator.OperatorRegistry;
 import io.github.alexpitcher.railwaylink.core.operator.OperatorStore;
@@ -55,6 +56,7 @@ public final class ServerState {
     @SubscribeEvent
     public static void onTick(TickEvent.ServerTickEvent e) {
         if (e.phase != TickEvent.Phase.END || (file == null && cancelFile == null && holdFile == null)) return;
+        Events.deliver();
         if (e.getServer().getTickCount() % SAVE_CHECK_TICKS == 0) saveIfDirty();
     }
 

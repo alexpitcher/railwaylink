@@ -1,6 +1,9 @@
 package io.github.alexpitcher.railwaylink.mtr;
 
 import io.github.alexpitcher.railwaylink.core.cancel.CancellationBook;
+import io.github.alexpitcher.railwaylink.core.cancel.HoldBook;
+import io.github.alexpitcher.railwaylink.core.event.ServiceEvent;
+import io.github.alexpitcher.railwaylink.core.operator.AssetRef;
 import java.lang.reflect.Proxy;
 import org.mtr.core.data.Siding;
 import org.mtr.core.simulation.Simulator;
@@ -14,14 +17,32 @@ public final class SidingHooks {
         return DataAccess.dimensionOf(siding);
     }
 
-    /** MTR says departure {@code due} (or -1) is due for this siding: return -1 instead if it has been cancelled. */
+    /** MTR says departure {@code due} (or -1) is due for this siding: return -1 instead if it has been cancelled or held, or a released index. */
     public static int filterDue(Siding siding, int due) {
         CancellationBook book = Cancellations.book();
+        var holds = Holds.book();
+        if (book.activeCount() == 0 && holds.activeCount() == 0) return due;
         String dim = dimensionOf(siding);
         if (dim == null) return due;
-        boolean sup = book.onDue(dim, siding.getId(), due);
+        long id = siding.getId();
+        var key = due >= 0 ? new CancellationBook.Key(dim, id, due) : null;
+        var cancelBefore = key == null ? null : book.stateOf(key);
+        var holdBefore = key == null ? null : holds.stateOf(key);
+        boolean sup = book.onDue(dim, id, due);
         int afterCancel = sup ? -1 : due;
-        return Holds.book().onDue(dim, siding.getId(), afterCancel);
+        int result = holds.onDue(dim, id, afterCancel);
+        // Confirmed transitions: MTR's own scheduler tick has now actually suppressed, parked or started the departure.
+        if (sup && cancelBefore == CancellationBook.State.PENDING) confirm(siding, dim, ServiceEvent.Type.DEPARTURE_CANCELLED, due, "MTR skipped the departure");
+        if (holdBefore == HoldBook.State.PENDING && key != null && holds.stateOf(key) == HoldBook.State.HELD) confirm(siding, dim, ServiceEvent.Type.DEPARTURE_HELD, due, "vehicle held parked past its scheduled time");
+        if (result >= 0 && (holdBefore == HoldBook.State.RELEASED && result == due || result != due)) confirm(siding, dim, ServiceEvent.Type.DEPARTURE_RELEASED, result, "vehicle started late");
+        return result;
+    }
+
+    private static void confirm(Siding siding, String dim, ServiceEvent.Type type, int index, String detail) {
+        Long depot = MtrNetwork.depotOfSiding(dim, siding.getId());
+        var asset = depot == null ? null : new AssetRef(AssetRef.Kind.DEPOT, dim, depot);
+        Events.publish(ServiceEvent.of(type, ServiceEvent.Status.CONFIRMED, dim, depot == null ? "siding:" + Long.toHexString(siding.getId()) : "depot:" + Long.toHexString(depot),
+                siding.getId(), index, asset == null ? null : Events.ownerOf(asset), null, detail));
     }
 
     private static java.lang.reflect.Method iterate;

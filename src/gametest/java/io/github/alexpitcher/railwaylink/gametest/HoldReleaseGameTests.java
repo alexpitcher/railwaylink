@@ -68,6 +68,9 @@ public class HoldReleaseGameTests {
                 if (!betaRan.contains(controlIdx)) { h.fail("Beta's next departure " + controlIdx + " must run: " + betaRan); return; }
                 if (!alphaRan.contains(alphaIdx)) { h.fail("Alpha's adjacent departure " + alphaIdx + " must run: " + alphaRan); return; }
                 if (holds.stateOf(key) != HoldBook.State.HELD) { h.fail("hold must be HELD after its time passed, was " + holds.stateOf(key)); return; }
+                var evs = io.github.alexpitcher.railwaylink.mtr.Events.log().recent(100);
+                var held1 = evs.stream().filter(e -> e.type() == io.github.alexpitcher.railwaylink.core.event.ServiceEvent.Type.DEPARTURE_HELD && e.sidingId() == f.betaSiding.getId()).toList();
+                if (held1.size() != 1 || held1.get(0).departureIndex() != holdIdx || held1.get(0).status() != io.github.alexpitcher.railwaylink.core.event.ServiceEvent.Status.CONFIRMED) { h.fail("expected one CONFIRMED held event for #" + holdIdx + ": " + held1); return; }
                 if (holds.release(key) != HoldBook.Outcome.RELEASING) { h.fail("release not accepted"); return; }
                 var betaLate = new java.util.TreeSet<Integer>();
                 var alphaLate = new java.util.TreeSet<Integer>();
@@ -75,6 +78,8 @@ public class HoldReleaseGameTests {
                     LOG.info("phase 2 (released): beta started {} history={} state={} vehicles={}", betaLate, holds.started(), holds.stateOf(key), CancelDepartureGameTests.describe(f.betaSiding));
                     if (!betaLate.contains(holdIdx)) { h.fail("released departure " + holdIdx + " never started: " + betaLate); return; }
                     if (holds.stateOf(key) != null || holds.started().size() != 1) { h.fail("hold must be consumed exactly once: " + holds.started()); return; }
+                    var rel = io.github.alexpitcher.railwaylink.mtr.Events.log().recent(100).stream().filter(e -> e.type() == io.github.alexpitcher.railwaylink.core.event.ServiceEvent.Type.DEPARTURE_RELEASED && e.sidingId() == f.betaSiding.getId()).toList();
+                    if (rel.size() != 1 || rel.get(0).departureIndex() != holdIdx || rel.get(0).status() != io.github.alexpitcher.railwaylink.core.event.ServiceEvent.Status.CONFIRMED) { h.fail("expected one CONFIRMED started-late event for #" + holdIdx + ": " + rel); return; }
                     h.succeed();
                 });
             });
