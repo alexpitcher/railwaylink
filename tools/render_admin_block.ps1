@@ -15,6 +15,8 @@ function Rot($p, $yaw, $pitch) {
     $x1 = $x * $cy - $z * $sy; $z1 = $x * $sy + $z * $cy
     , @($x1, ($y * $cp + $z1 * $sp), (-$y * $sp + $z1 * $cp))
 }
+$mapPng = Join-Path $root "design/railway_admin/sample_map.png"
+$script:mapImg = if (Test-Path $mapPng) { [System.Drawing.Image]::FromFile($mapPng) } else { $null }
 function Render($name, $yawDeg, $pitchDeg) {
     $yaw = $yawDeg * [math]::PI / 180; $pitch = $pitchDeg * [math]::PI / 180
     $W = 900; $H = 900; $S = $H / 24
@@ -37,12 +39,23 @@ function Render($name, $yawDeg, $pitchDeg) {
             $light = 0.55 + 0.45 * [math]::Max(0, -$nv[0] * 0.35 + $nv[1] * 0.8 - $nv[2] * 0.5)
             [void]$polys.Add([pscustomobject]@{ o = $ord; d = $cen[2]; l = $light; c = $pal[$e.c]; p = $pts })
         }
+        if ($e.n -eq 'map_base' -and $script:mapImg -and $pitch -gt 0.05) {
+            $lo = 3.375; $hi = 12.625; $y = 9.65   # the live map's quad (see AdminMapRenderer)
+            $d3 = @((Rot @($lo, $y, $lo) $yaw $pitch), (Rot @($hi, $y, $lo) $yaw $pitch), (Rot @($lo, $y, $hi) $yaw $pitch))
+            [void]$polys.Add([pscustomobject]@{ o = $ord + 0.5; d = $cen[2]; decal = $d3 })
+        }
     }
     # The spec lists parts parent-before-child (plinth, cabinet, desk, keys...), so for views from the front or side that
     # authored order is the correct painter's order. From behind it is not, so sort by depth there (the back is a plain slab).
     $fromBehind = [math]::Abs($yawDeg) -gt 100
     $sorted = if ($fromBehind) { $polys | Sort-Object d -Descending } else { $polys | Sort-Object o }
     foreach ($p in $sorted) {
+        if ($p.decal) {
+            $dest = $p.decal | ForEach-Object { New-Object System.Drawing.PointF ([single]($W / 2 + $_[0] * $S)), ([single]($H * 0.54 - $_[1] * $S)) }
+            $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::NearestNeighbor; $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::Half
+            $g.DrawImage($script:mapImg, [System.Drawing.PointF[]]$dest)
+            continue
+        }
         $pp = $p.p | ForEach-Object { New-Object System.Drawing.PointF ([single]($W / 2 + $_[0] * $S)), ([single]($H * 0.54 - $_[1] * $S)) }
         $col = [System.Drawing.Color]::FromArgb([math]::Min(255, [int]($p.c[0] * $p.l)), [math]::Min(255, [int]($p.c[1] * $p.l)), [math]::Min(255, [int]($p.c[2] * $p.l)))
         $g.FillPolygon((New-Object System.Drawing.SolidBrush $col), [System.Drawing.PointF[]]$pp)
