@@ -19,7 +19,7 @@ import java.util.Map;
  * it falls due is simply withdrawn. Identity is the same (dimension, siding id, departure index) as a cancellation.
  *
  * <p>Known limits (documented in the PR): arrival predictions keep showing the original time while a departure is held;
- * holds are in memory only, so a restart drops them and the services run as scheduled; there is no automatic release.
+ * holds are saved ({@link HoldStore}) and restored on start; there is no automatic release.
  */
 public final class HoldBook {
 
@@ -32,9 +32,11 @@ public final class HoldBook {
     private final Map<CancellationBook.Key, State> active = new HashMap<>();
     private final List<Released> history = new ArrayList<>();
     private long sequence;
+    private boolean dirty;
 
     public synchronized Outcome hold(CancellationBook.Key key) {
         State s = active.get(key);
+        dirty = true;
         if (s == State.RELEASED) { active.put(key, State.PENDING); return Outcome.ACCEPTED; }
         if (s != null) return Outcome.ALREADY_HELD;
         active.put(key, State.PENDING);
@@ -46,6 +48,7 @@ public final class HoldBook {
         State s = active.get(key);
         if (s == null) return Outcome.NOT_HELD;
         if (s == State.RELEASED) return Outcome.ALREADY_RELEASING;
+        dirty = true;
         if (s == State.PENDING) { active.remove(key); return Outcome.WITHDRAWN; }
         active.put(key, State.RELEASED);
         return Outcome.RELEASING;
@@ -62,7 +65,7 @@ public final class HoldBook {
         if (due >= 0) {
             var key = new CancellationBook.Key(dimension, sidingId, due);
             State s = active.get(key);
-            if (s == State.PENDING) { active.put(key, State.HELD); result = -1; }
+            if (s == State.PENDING) { active.put(key, State.HELD); dirty = true; result = -1; }
             else if (s == State.HELD) result = -1;
             else if (s == State.RELEASED) { finish(key); return due; }
         }
@@ -79,11 +82,21 @@ public final class HoldBook {
     }
 
     private void finish(CancellationBook.Key key) {
+        dirty = true;
         active.remove(key);
         history.add(new Released(key, ++sequence));
         if (history.size() > 64) history.remove(0);
     }
 
+
+    /** Everything that must survive a restart. A held vehicle stays held and a released one still starts late. */
+    public synchronized Map<CancellationBook.Key, State> snapshot() { return new HashMap<>(active); }
+
+    public synchronized void restore(Map<CancellationBook.Key, State> saved) { active.clear(); active.putAll(saved); dirty = false; }
+
+    public synchronized boolean takeDirty() { boolean d = dirty; dirty = false; return d; }
+
+    public synchronized void markDirty() { dirty = true; }
     public synchronized State stateOf(CancellationBook.Key key) { return active.get(key); }
 
     public synchronized List<Released> started() { return new ArrayList<>(history); }
