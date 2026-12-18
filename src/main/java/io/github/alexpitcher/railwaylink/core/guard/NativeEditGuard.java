@@ -20,15 +20,16 @@ import java.util.function.LongFunction;
  *
  * <p>Policy: a server administrator (permission 2) may do anything; a member of the operator that owns an asset may edit
  * it; an asset nobody owns (legacy data, or not yet assigned) stays editable by anyone who could already edit it in MTR;
- * an asset owned by another operator is refused. Sidings belong to their depot. Stations, platforms, rails, lifts and
- * signals are not operator-owned here (station authority is a separate issue) and are never refused by this guard.
+ * an asset owned by another operator is refused. Sidings belong to their depot. Rails, lifts and
+ * signals are not operator-owned in this model and are never refused by this guard. Stations are owned by their station operator; a platform belongs to its station.
  */
 public final class NativeEditGuard {
     private NativeEditGuard() {}
 
     /** The ids a request names. */
-    public record Touched(Set<Long> depots, Set<Long> routes, Set<Long> sidings) {
-        public boolean isEmpty() { return depots.isEmpty() && routes.isEmpty() && sidings.isEmpty(); }
+    public record Touched(Set<Long> depots, Set<Long> routes, Set<Long> sidings, Set<Long> stations, Set<Long> platforms) {
+        public Touched(Set<Long> depots, Set<Long> routes, Set<Long> sidings) { this(depots, routes, sidings, new LinkedHashSet<>(), new LinkedHashSet<>()); }
+        public boolean isEmpty() { return depots.isEmpty() && routes.isEmpty() && sidings.isEmpty() && stations.isEmpty() && platforms.isEmpty(); }
     }
 
     public record Verdict(boolean allowed, List<AssetRef> blocked, List<String> owners) {
@@ -41,21 +42,25 @@ public final class NativeEditGuard {
      * (MTR will reject it itself).
      */
     public static Touched parse(String json) {
-        Set<Long> depots = new LinkedHashSet<>(), routes = new LinkedHashSet<>(), sidings = new LinkedHashSet<>();
+        Set<Long> depots = new LinkedHashSet<>(), routes = new LinkedHashSet<>(), sidings = new LinkedHashSet<>(), stations = new LinkedHashSet<>(), platforms = new LinkedHashSet<>();
         try {
             JsonElement root = JsonParser.parseString(json);
-            if (!root.isJsonObject()) return new Touched(depots, routes, sidings);
+            if (!root.isJsonObject()) return new Touched(depots, routes, sidings, stations, platforms);
             JsonObject o = root.getAsJsonObject();
             objectIds(o, "depots", depots, routes);
             objectIds(o, "routes", routes, null);
             objectIds(o, "sidings", sidings, null);
+            objectIds(o, "stations", stations, null);
+            objectIds(o, "platforms", platforms, null);
             longs(o, "depotIds", depots);
             longs(o, "routeIds", routes);
             longs(o, "sidingIds", sidings);
+            longs(o, "stationIds", stations);
+            longs(o, "platformIds", platforms);
         } catch (RuntimeException e) {
             return new Touched(new LinkedHashSet<>(), new LinkedHashSet<>(), new LinkedHashSet<>());
         }
-        return new Touched(depots, routes, sidings);
+        return new Touched(depots, routes, sidings, stations, platforms);
     }
 
     private static void objectIds(JsonObject o, String key, Set<Long> ids, Set<Long> referencedRoutes) {
@@ -76,12 +81,21 @@ public final class NativeEditGuard {
         for (JsonElement e : a) out.add(e.getAsLong());
     }
 
-    /** @param depotOfSiding the depot id a siding belongs to, or null if unknown/unassigned */
     public static Verdict decide(OperatorRegistry reg, UUID player, boolean serverAdmin, String dimension, Touched t, LongFunction<Long> depotOfSiding) {
+        return decide(reg, player, serverAdmin, dimension, t, depotOfSiding, p -> null);
+    }
+
+    /** @param depotOfSiding the depot id a siding belongs to, or null if unknown/unassigned; @param stationOfPlatform likewise for a platform and its station */
+    public static Verdict decide(OperatorRegistry reg, UUID player, boolean serverAdmin, String dimension, Touched t, LongFunction<Long> depotOfSiding, LongFunction<Long> stationOfPlatform) {
         if (serverAdmin || t.isEmpty()) return Verdict.allow();
         Set<AssetRef> assets = new LinkedHashSet<>();
         for (long id : t.depots()) assets.add(new AssetRef(AssetRef.Kind.DEPOT, dimension, id));
         for (long id : t.routes()) assets.add(new AssetRef(AssetRef.Kind.ROUTE, dimension, id));
+        for (long id : t.stations()) assets.add(new AssetRef(AssetRef.Kind.STATION, dimension, id));
+        for (long id : t.platforms()) {
+            Long station = stationOfPlatform.apply(id);
+            if (station != null) assets.add(new AssetRef(AssetRef.Kind.STATION, dimension, station));
+        }
         for (long id : t.sidings()) {
             Long depot = depotOfSiding.apply(id);
             if (depot != null) assets.add(new AssetRef(AssetRef.Kind.DEPOT, dimension, depot));

@@ -28,6 +28,7 @@ ServerPlayerEntity)`. Server-originated sends (e.g. MTR calling its own `sendDir
 - an asset **nobody owns** stays editable by anyone who could already edit it (legacy data is preserved);
 - a depot or route **owned by another operator** is refused for update, delete and generate/clear/deploy; a siding is
   checked against the depot that owns it; a depot update that lists another operator's route in `routeIds` is refused.
+- a **station** owned by another operator is refused for update and delete, and a **platform** is checked against its station (owner: that station's operator); unowned stations stay editable.
   The player is told, and the refusal is written to the audit log.
 
 Evidence: `NativeEditGuardTest` (10 unit tests on the real JSON shapes) and `NativeEditGuardGameTests`, which sends real
@@ -40,7 +41,7 @@ unassigned depot stays editable, and exactly two refusals are audited. Disabling
 - **Depot driver key (`ItemDepotDriverKey`, `PacketDriveTrain`)**: lets a player take manual control of vehicles; not checked.
 - **Rail, signal, tunnel and other tool items** change rails and signals, which are not operator-owned in this model
   (station and infrastructure authority is issue #8).
-- **Stations, platforms, rails, lifts and signal modifications** are never refused by the guard.
+- **Rails, lifts and signal modifications** are never refused by the guard (not operator-owned in this model).
 - **Creating** a depot or route is allowed and leaves it unassigned; nothing assigns it to the creator's operator yet.
 - **Other mods** that call MTR's data classes directly, and anything with server access.
 - **MTR's HTTP server (default port 8888)** mounts only `/` (static map site), `/mtr/api/map/*` and `/oba/api/where/*`.
