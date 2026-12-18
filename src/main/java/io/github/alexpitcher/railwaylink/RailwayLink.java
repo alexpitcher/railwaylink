@@ -12,6 +12,7 @@ public final class RailwayLink {
     public RailwayLink() {
         var bus = FMLJavaModLoadingContext.get().getModEventBus();
         Content.register(bus);
+        io.github.alexpitcher.railwaylink.network.DashboardNet.register();
         bus.addListener((BuildCreativeModeTabContentsEvent e) -> {
             if (e.getTabKey() == CreativeModeTabs.FUNCTIONAL_BLOCKS) e.accept(Content.RAILWAY_ADMIN_ITEM);
         });

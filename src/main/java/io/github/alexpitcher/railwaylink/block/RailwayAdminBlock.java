@@ -69,8 +69,7 @@ public final class RailwayAdminBlock extends BaseEntityBlock {
     @SuppressWarnings("deprecation")
     public InteractionResult use(BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
         if (!level.isClientSide) {
-            int operators = ServerState.operators().all().size();
-            player.displayClientMessage(Component.translatable("railwaylink.admin.status", operators), true);
+            if (player instanceof net.minecraft.server.level.ServerPlayer sp) io.github.alexpitcher.railwaylink.network.DashboardNet.open(sp, pos);
         }
         return InteractionResult.sidedSuccess(level.isClientSide);
     }
