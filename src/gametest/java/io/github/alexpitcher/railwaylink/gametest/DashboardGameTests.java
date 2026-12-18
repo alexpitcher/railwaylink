@@ -84,7 +84,7 @@ public class DashboardGameTests {
 
             String clear = "{\"type\":\"depot\",\"op\":\"clear\",\"depot\":\"" + hex + "\"}";
             if (DashboardService.act(vb, req(clear)).get("ok").getAsBoolean()) { h.fail("the station operator may not clear the visiting depot"); return; }
-            String dwellReq = "{\"type\":\"dwell\",\"station\":\"" + Long.toHexString(station.getId()) + "\",\"seconds\":%d}";
+            String dwellReq = "{\"type\":\"dwell\",\"station\":\"" + station.getHexId() + "\",\"seconds\":%d}";
             if (DashboardService.act(va, req(String.format(dwellReq, 33))).get("ok").getAsBoolean()) { h.fail("a train operator may not set a station's dwell"); return; }
             if (DashboardService.act(vb, req(String.format(dwellReq, 0))).get("ok").getAsBoolean()) { h.fail("dwell outside 1-600 s must be refused"); return; }
             var dwellRes = DashboardService.act(vb, req(String.format(dwellReq, 33)));
