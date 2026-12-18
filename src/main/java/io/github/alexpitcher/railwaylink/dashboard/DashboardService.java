@@ -1,0 +1,243 @@
+package io.github.alexpitcher.railwaylink.dashboard;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import io.github.alexpitcher.railwaylink.ServerState;
+import io.github.alexpitcher.railwaylink.core.cancel.CancellationBook;
+import io.github.alexpitcher.railwaylink.core.control.OperationControls;
+import io.github.alexpitcher.railwaylink.core.control.ServiceControls;
+import io.github.alexpitcher.railwaylink.core.event.ServiceEvent;
+import io.github.alexpitcher.railwaylink.core.operator.Agreement;
+import io.github.alexpitcher.railwaylink.core.operator.AssetRef;
+import io.github.alexpitcher.railwaylink.core.operator.Operator;
+import io.github.alexpitcher.railwaylink.mtr.Cancellations;
+import io.github.alexpitcher.railwaylink.mtr.Events;
+import io.github.alexpitcher.railwaylink.mtr.Holds;
+import io.github.alexpitcher.railwaylink.mtr.MtrNetwork;
+import io.github.alexpitcher.railwaylink.mtr.ServiceActions;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+
+/**
+ * What the Railway Administration block shows and does, with no Minecraft UI types so it can be tested directly. The server builds
+ * a snapshot scoped to what the viewer may see, and every action goes through the same checks, controls, audit trail and service
+ * events as the commands. Nothing here is cached or invented: services, vehicles and dwell come from MTR at the moment of the call.
+ */
+public final class DashboardService {
+    public static final int SCHEMA = 1;
+    private static final int SERVICES_PER_DEPOT = 8;
+
+    /** @param dimension the MTR dimension id the viewer is in; the dashboard shows that dimension's network */
+    public record Viewer(UUID id, String label, boolean serverAdmin, String dimension) {
+        ServiceActions.Actor actor() { return new ServiceActions.Actor(id, label, serverAdmin); }
+    }
+
+    private DashboardService() {}
+
+    // ---- snapshot ------------------------------------------------------------------------------------------------
+
+    public static JsonObject snapshot(Viewer v) {
+        var reg = ServerState.operators();
+        JsonObject root = new JsonObject();
+        root.addProperty("schema", SCHEMA);
+        root.addProperty("dimension", v.dimension());
+        root.addProperty("serverAdmin", v.serverAdmin());
+        root.addProperty("mtrAvailable", MtrNetwork.isAvailable(v.dimension()));
+        List<Operator> visible = reg.all().stream().filter(o -> v.serverAdmin() || o.members().containsKey(v.id())).toList();
+        var depots = MtrNetwork.depots(v.dimension());
+        var stations = MtrNetwork.stations(v.dimension());
+        JsonArray ops = new JsonArray();
+        for (Operator o : visible) {
+            JsonObject j = new JsonObject();
+            j.addProperty("id", o.id());
+            j.addProperty("name", o.name());
+            var role = o.members().get(v.id());
+            j.addProperty("role", role == null ? "SERVER_ADMIN" : role.name());
+            j.addProperty("canManage", reg.canManage(v.id(), v.serverAdmin(), o.id()));
+            j.addProperty("members", o.members().size());
+            JsonArray ds = new JsonArray();
+            for (var d : depots) if (o.assets().contains(d.ref())) ds.add(depot(v, d, null));
+            j.add("depots", ds);
+            JsonArray ss = new JsonArray();
+            for (var s : stations) if (o.assets().contains(s.ref())) ss.add(station(v, s));
+            j.add("stations", ss);
+            ops.add(j);
+        }
+        root.add("operators", ops);
+        // Visiting services a station operator may hold or release under an agreement.
+        JsonArray visiting = new JsonArray();
+        for (Agreement a : reg.agreements()) {
+            if (a.kind() != Agreement.Kind.HOLD || !a.activeAt(System.currentTimeMillis())) continue;
+            Operator grantee = reg.get(a.grantee()).orElse(null);
+            Operator grantor = reg.get(a.grantor()).orElse(null);
+            if (grantee == null || grantor == null || !(v.serverAdmin() || grantee.members().containsKey(v.id()))) continue;
+            for (var d : depots) {
+                if (grantor.assets().contains(d.ref()) && MtrNetwork.depotServesStation(v.dimension(), d.ref().mtrId(), a.station().mtrId())) visiting.add(depot(v, d, a));
+            }
+        }
+        root.add("visiting", visiting);
+        JsonArray ags = new JsonArray();
+        for (Agreement a : reg.agreements()) {
+            boolean mine = v.serverAdmin() || visible.stream().anyMatch(o -> o.id().equals(a.grantor()) || o.id().equals(a.grantee()));
+            if (!mine) continue;
+            JsonObject j = new JsonObject();
+            j.addProperty("id", a.id());
+            j.addProperty("kind", a.kind().name());
+            j.addProperty("grantor", a.grantor());
+            j.addProperty("grantee", a.grantee());
+            j.addProperty("station", stationName(stations, a.station()));
+            j.addProperty("state", a.revoked() ? "revoked" : a.activeAt(System.currentTimeMillis()) ? "active" : "expired");
+            ags.add(j);
+        }
+        root.add("agreements", ags);
+        JsonArray evs = new JsonArray();
+        for (ServiceEvent e : Events.log().recent(8)) evs.add(com.google.gson.JsonParser.parseString(e.toJson()));
+        root.add("events", evs);
+        return root;
+    }
+
+    private static String stationName(List<MtrNetwork.StationInfo> stations, AssetRef ref) {
+        for (var s : stations) if (s.ref().equals(ref)) return s.name();
+        return "station " + Long.toHexString(ref.mtrId());
+    }
+
+    private static JsonObject depot(Viewer v, MtrNetwork.DepotInfo d, Agreement via) {
+        JsonObject j = new JsonObject();
+        j.addProperty("hex", d.hexId());
+        j.addProperty("name", d.name());
+        j.addProperty("vehicles", MtrNetwork.vehicleCount(v.dimension(), d.ref().mtrId()));
+        j.addProperty("generation", String.valueOf(MtrNetwork.generationStatus(v.dimension(), d.ref().mtrId())));
+        j.addProperty("operator", Events.ownerOf(d.ref()));
+        if (via != null) j.addProperty("via", via.id());
+        JsonArray services = new JsonArray();
+        for (var u : MtrNetwork.upcoming(v.dimension(), d.ref().mtrId(), SERVICES_PER_DEPOT)) {
+            JsonObject s = new JsonObject();
+            s.addProperty("siding", u.sidingOrdinal());
+            s.addProperty("index", u.index());
+            s.addProperty("inSeconds", u.inMillis() / 1000);
+            var key = new CancellationBook.Key(v.dimension(), u.sidingId(), u.index());
+            var c = Cancellations.book().stateOf(key);
+            var h = Holds.book().stateOf(key);
+            s.addProperty("state", c != null ? "cancelled" : h != null ? "hold-" + h.name().toLowerCase(Locale.ROOT) : "scheduled");
+            services.add(s);
+        }
+        j.add("services", services);
+        JsonArray trains = new JsonArray();
+        for (var t : MtrNetwork.trains(v.dimension(), d.ref().mtrId())) {
+            JsonObject x = new JsonObject();
+            x.addProperty("siding", t.sidingOrdinal());
+            x.addProperty("index", t.departureIndex());
+            x.addProperty("state", !t.onRoute() ? "parked" : t.moving() ? "running" : "stopped");
+            x.addProperty("route", t.route());
+            x.addProperty("at", t.at());
+            x.addProperty("next", t.next());
+            trains.add(x);
+        }
+        j.add("trains", trains);
+        return j;
+    }
+
+    private static JsonObject station(Viewer v, MtrNetwork.StationInfo s) {
+        JsonObject j = new JsonObject();
+        j.addProperty("hex", s.hexId());
+        j.addProperty("name", s.name());
+        long dwell = MtrNetwork.stationDwellMillis(v.dimension(), s.ref().mtrId());
+        j.addProperty("dwellSeconds", dwell < 0 ? -1 : dwell / 1000);
+        return j;
+    }
+
+    // ---- actions -------------------------------------------------------------------------------------------------
+
+    public static JsonObject act(Viewer v, JsonObject req) {
+        try {
+            String type = req.get("type").getAsString();
+            return switch (type) {
+                case "service" -> service(v, req);
+                case "depot" -> depotOp(v, req);
+                case "dwell" -> dwell(v, req);
+                default -> result(false, "Unknown action " + type);
+            };
+        } catch (RuntimeException e) {
+            return result(false, "Malformed request");
+        }
+    }
+
+    private static JsonObject result(boolean ok, String message) {
+        JsonObject j = new JsonObject();
+        j.addProperty("ok", ok);
+        j.addProperty("message", message);
+        return j;
+    }
+
+    private static MtrNetwork.DepotInfo depotByHex(Viewer v, String hex) {
+        for (var d : MtrNetwork.depots(v.dimension())) if (d.hexId().equalsIgnoreCase(hex)) return d;
+        return null;
+    }
+
+    private static JsonObject service(Viewer v, JsonObject req) {
+        ServiceActions.Action act = ServiceActions.Action.valueOf(req.get("action").getAsString().toUpperCase(Locale.ROOT));
+        var depot = depotByHex(v, req.get("depot").getAsString());
+        if (depot == null) return result(false, "No such depot in this dimension.");
+        var who = v.actor();
+        var via = ServiceActions.authority(act, who, depot.ref(), v.dimension());
+        if (via == null && !ServerState.operators().canControl(v.id(), v.serverAdmin(), depot.ref())) {
+            ServiceActions.apply(act, who, depot.ref(), v.dimension(), -1, -1, null); // records the refusal
+            return result(false, "You may not control " + depot.name() + ".");
+        }
+        int ordinal = req.get("siding").getAsInt(), index = req.get("index").getAsInt();
+        var siding = depot.sidings().stream().filter(s -> s.ordinal() == ordinal).findFirst().orElse(null);
+        if (siding == null || index < 0 || index >= siding.departures().length) return result(false, "No such departure.");
+        var res = ServiceActions.apply(act, who, depot.ref(), v.dimension(), siding.id(), index, via);
+        boolean ok = switch (res) {
+            case PENDING, REINSTATED, HOLD_PENDING, RELEASING, HOLD_WITHDRAWN -> true;
+            default -> false;
+        };
+        return result(ok, describe(res));
+    }
+
+    private static String describe(ServiceControls.Result r) {
+        return switch (r) {
+            case PENDING -> "Cancelled: it will not run when it falls due.";
+            case ALREADY_PENDING -> "Already cancelled.";
+            case REINSTATED -> "Reinstated.";
+            case NOT_CANCELLED -> "It was not cancelled.";
+            case TOO_LATE_IN_PROGRESS -> "Too late: that departure is already being applied.";
+            case HOLD_PENDING -> "Held: it waits when it falls due, until you release it.";
+            case ALREADY_HELD -> "Already held.";
+            case RELEASING -> "Released: it leaves late.";
+            case HOLD_WITHDRAWN -> "Hold withdrawn before it fell due.";
+            case ALREADY_RELEASING -> "Already released.";
+            case NOT_HELD -> "It is not held.";
+            case IS_CANCELLED -> "It is cancelled; reinstate it first.";
+            case DENIED -> "Not permitted.";
+        };
+    }
+
+    private static JsonObject depotOp(Viewer v, JsonObject req) {
+        var op = OperationControls.DepotOp.valueOf(req.get("op").getAsString().toUpperCase(Locale.ROOT));
+        var depot = depotByHex(v, req.get("depot").getAsString());
+        if (depot == null) return result(false, "No such depot in this dimension.");
+        var r = OperationControls.depot(ServerState.operators(), v.label(), v.id(), v.serverAdmin(), depot.ref(), op, System.currentTimeMillis());
+        if (r != OperationControls.Result.ACCEPTED) return result(false, "You may not " + op.name().toLowerCase(Locale.ROOT) + " " + depot.name() + ".");
+        Events.publish(ServiceEvent.of(switch (op) {
+            case GENERATE -> ServiceEvent.Type.DEPOT_GENERATED;
+            case CLEAR -> ServiceEvent.Type.DEPOT_CLEARED;
+            case DEPLOY -> ServiceEvent.Type.DEPOT_DEPLOYED;
+        }, ServiceEvent.Status.REQUESTED, v.dimension(), "depot:" + depot.hexId(), -1, -1, Events.ownerOf(depot.ref()), v.label(), "requested"));
+        MtrNetwork.depotOperation(v.dimension(), depot.ref().mtrId(), op);
+        return result(true, op.name().charAt(0) + op.name().substring(1).toLowerCase(Locale.ROOT) + " requested for " + depot.name() + ".");
+    }
+
+    private static JsonObject dwell(Viewer v, JsonObject req) {
+        String hex = req.get("station").getAsString();
+        int seconds = req.get("seconds").getAsInt();
+        var station = MtrNetwork.stations(v.dimension()).stream().filter(s -> s.hexId().equalsIgnoreCase(hex)).findFirst().orElse(null);
+        if (station == null) return result(false, "No such station in this dimension.");
+        var r = OperationControls.dwell(ServerState.operators(), v.label(), v.id(), v.serverAdmin(), station.ref(), seconds, System.currentTimeMillis());
+        if (r == OperationControls.Result.INVALID) return result(false, "Dwell time must be " + OperationControls.MIN_DWELL_SECONDS + " to " + OperationControls.MAX_DWELL_SECONDS + " seconds.");
+        if (r != OperationControls.Result.ACCEPTED) return result(false, "You may not change " + station.name() + ".");
+        MtrNetwork.setStationDwell(v.dimension(), station.ref().mtrId(), seconds * 1000L, n -> {});
+        return result(true, "Dwell time at " + station.name() + " set to " + seconds + " s.");
+    }
+}

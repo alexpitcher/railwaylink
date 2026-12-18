@@ -59,7 +59,7 @@ public class StationAuthorityGameTests {
             if (Cancellations.book().stateOf(new io.github.alexpitcher.railwaylink.core.cancel.CancellationBook.Key(f.sim.dimension, f.alphaSiding.getId(), 1)) != null) { h.fail("a refused cancel must change nothing"); return; }
             if (!run(h, bobSrc, release).ok()) { h.fail("Bob should release what he held"); return; }
 
-            String id = reg.agreements().get(0).id();
+            String id = reg.agreements().stream().filter(a -> a.grantor().equals(opa)).findFirst().orElseThrow().id();
             if (!run(h, admin, "railwaylink agreement revoke " + id).ok()) { h.fail("revoke failed"); return; }
             if (run(h, bobSrc, hold).ok()) { h.fail("after revocation Bob may no longer hold"); return; }
             boolean audited = reg.audit().stream().anyMatch(e -> e.action().equals("hold") && e.detail().contains("agreement " + id));

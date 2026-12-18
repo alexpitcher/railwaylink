@@ -21,6 +21,8 @@ import io.github.alexpitcher.railwaylink.mtr.Holds;
 import io.github.alexpitcher.railwaylink.core.event.ServiceEvent;
 import io.github.alexpitcher.railwaylink.mtr.Events;
 import io.github.alexpitcher.railwaylink.mtr.MtrNetwork;
+import io.github.alexpitcher.railwaylink.mtr.ServiceActions;
+import io.github.alexpitcher.railwaylink.mtr.ServiceActions.Action;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -341,24 +343,6 @@ public final class RailwayCommands {
         return say(c, "Setting dwell time at " + station.name() + " to " + seconds + " s.");
     }
 
-    /** Publishes what an accepted control means for other systems. Refusals and no-ops publish nothing. */
-    private static void emitControl(Action act, ServiceControls.Result res, AssetRef depot, String dim, long sidingId, int index, String actor, io.github.alexpitcher.railwaylink.core.operator.Agreement via) {
-        ServiceEvent.Type type;
-        ServiceEvent.Status status = ServiceEvent.Status.REQUESTED;
-        String detail = via == null ? "requested" : "requested under agreement " + via.id();
-        switch (act) {
-            case CANCEL -> { if (res != ServiceControls.Result.PENDING) return; type = ServiceEvent.Type.DEPARTURE_CANCELLED; }
-            case REINSTATE -> { if (res != ServiceControls.Result.REINSTATED) return; type = ServiceEvent.Type.DEPARTURE_REINSTATED; status = ServiceEvent.Status.CONFIRMED; detail = "cancellation removed"; }
-            case HOLD -> { if (res != ServiceControls.Result.HOLD_PENDING) return; type = ServiceEvent.Type.DEPARTURE_HELD; }
-            case RELEASE -> {
-                if (res == ServiceControls.Result.HOLD_WITHDRAWN) { status = ServiceEvent.Status.CONFIRMED; detail = "withdrawn before it fell due"; }
-                else if (res != ServiceControls.Result.RELEASING) return;
-                type = ServiceEvent.Type.DEPARTURE_RELEASED;
-            }
-            default -> { return; }
-        }
-        Events.publish(ServiceEvent.of(type, status, dim, "depot:" + Long.toHexString(depot.mtrId()), sidingId, index, Events.ownerOf(depot), actor, detail));
-    }
 
     private static int events(CommandContext<CommandSourceStack> c) {
         int count; try { count = IntegerArgumentType.getInteger(c, "count"); } catch (IllegalArgumentException ex) { count = 10; }
@@ -410,21 +394,6 @@ public final class RailwayCommands {
         return ups.size();
     }
 
-    private enum Action { CANCEL, REINSTATE, HOLD, RELEASE }
-
-    private static ServiceControls.Result apply(Action act, CommandSourceStack s, AssetRef depot, String dim, long sidingId, int index, io.github.alexpitcher.railwaylink.core.operator.Agreement via) {
-        var reg = reg();
-        String actor = actorLabel(s);
-        UUID who = actorId(s);
-        boolean admin = s.hasPermission(2);
-        return switch (act) {
-            case CANCEL -> ServiceControls.cancel(reg, Cancellations.book(), actor, who, admin, depot, dim, sidingId, index, now());
-            case REINSTATE -> ServiceControls.reinstate(reg, Cancellations.book(), actor, who, admin, depot, dim, sidingId, index, now());
-            case HOLD -> ServiceControls.hold(reg, Cancellations.book(), Holds.book(), actor, who, admin, depot, dim, sidingId, index, now(), via);
-            case RELEASE -> ServiceControls.release(reg, Holds.book(), actor, who, admin, depot, dim, sidingId, index, now(), via);
-        };
-    }
-
     private static int control(CommandContext<CommandSourceStack> c, Action act) throws CommandSyntaxException {
         var s = c.getSource();
         var depot = oneDepot(c, StringArgumentType.getString(c, "depot"));
@@ -433,16 +402,15 @@ public final class RailwayCommands {
         var siding = depot.sidings().stream().filter(x -> x.ordinal() == ordinal).findFirst().orElse(null);
         // Authorisation first, so a stranger learns nothing about the depot's sidings or departures.
         boolean admin = s.hasPermission(2);
-        var via = (!reg().canControl(actorId(s), admin, depot.ref()) && (act == Action.HOLD || act == Action.RELEASE))
-                ? reg().holdAuthority(actorId(s), depot.ref(), now(), st -> MtrNetwork.depotServesStation(dim(c), depot.ref().mtrId(), st.mtrId())).orElse(null) : null;
+        var who = new ServiceActions.Actor(actorId(s), actorLabel(s), admin);
+        var via = ServiceActions.authority(act, who, depot.ref(), dim(c));
         if (via == null && !reg().canControl(actorId(s), admin, depot.ref())) {
-            apply(act, s, depot.ref(), dim(c), -1, -1, null); // records the refusal
+            ServiceActions.apply(act, who, depot.ref(), dim(c), -1, -1, null); // records the refusal
             fail(c, "You may not control " + depot.name() + ": it belongs to " + ownerLabel(depot.ref()) + ".");
         }
         if (siding == null) fail(c, depot.name() + " has no siding " + ordinal + " (1-" + depot.sidings().size() + ").");
         if (index >= siding.departures().length) fail(c, "Siding " + ordinal + " has departures #0-#" + (siding.departures().length - 1) + ".");
-        var res = apply(act, s, depot.ref(), dim(c), siding.id(), index, via);
-        emitControl(act, res, depot.ref(), dim(c), siding.id(), index, actorLabel(s), via);
+        var res = ServiceActions.apply(act, who, depot.ref(), dim(c), siding.id(), index, via);
         String where = depot.name() + " siding " + ordinal + " #" + index;
         return switch (res) {
             case PENDING -> say(c, "Cancelled " + where + ". It will not run the next time it is due (pending until then).");
