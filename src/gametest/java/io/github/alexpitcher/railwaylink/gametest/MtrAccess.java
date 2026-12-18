@@ -55,4 +55,27 @@ final class MtrAccess {
             throw new IllegalStateException("MTR 4.0.5 internals not as pinned: " + e, e);
         }
     }
+
+    /** Vehicles MTR currently holds for a siding (private set in 4.0.5; test only). */
+    @SuppressWarnings("unchecked")
+    static java.util.Collection<org.mtr.core.data.Vehicle> vehicles(org.mtr.core.data.Siding siding) {
+        try {
+            return (java.util.Collection<org.mtr.core.data.Vehicle>) get(org.mtr.core.data.Siding.class, siding, "vehicles");
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("MTR 4.0.5 internals not as pinned: " + e, e);
+        }
+    }
+
+    /** Sizes of a siding's three generated paths (siding->route, route, route->siding); vehicles only depart when the first is non-empty. */
+    static String pathSizes(org.mtr.core.data.Siding siding) {
+        try {
+            StringBuilder sb = new StringBuilder();
+            for (String n : new String[] {"pathSidingToMainRoute", "pathMainRoute", "pathMainRouteToSiding"}) {
+                sb.append(n).append('=').append(((java.util.Collection<?>) get(org.mtr.core.data.Siding.class, siding, n)).size()).append(' ');
+            }
+            return sb.toString();
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("MTR 4.0.5 internals not as pinned: " + e, e);
+        }
+    }
 }
