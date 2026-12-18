@@ -41,6 +41,25 @@ class ServiceControlsTest {
         assertEquals(Result.PENDING, ServiceControls.cancel(reg, book, "console", new UUID(0, 0), true, other, DIM, 1, 0, 1));
     }
 
+    final io.github.alexpitcher.railwaylink.core.cancel.HoldBook holds = new io.github.alexpitcher.railwaylink.core.cancel.HoldBook();
+
+    @Test void strangerCannotHoldOrReleaseAndNothingChanges() {
+        assertEquals(Result.DENIED, ServiceControls.hold(reg, book, holds, "s", stranger, false, depot, DIM, 9, 3, 1));
+        assertEquals(0, holds.activeCount());
+        ServiceControls.hold(reg, book, holds, "o", owner, false, depot, DIM, 9, 3, 2);
+        assertEquals(Result.DENIED, ServiceControls.release(reg, holds, "s", stranger, false, depot, DIM, 9, 3, 3));
+        assertEquals(1, holds.activeCount());
+    }
+
+    @Test void ownerHoldsAndReleasesAndCannotHoldACancelledDeparture() {
+        assertEquals(Result.HOLD_PENDING, ServiceControls.hold(reg, book, holds, "o", owner, false, depot, DIM, 9, 3, 1));
+        assertEquals(Result.ALREADY_HELD, ServiceControls.hold(reg, book, holds, "o", owner, false, depot, DIM, 9, 3, 2));
+        assertEquals(Result.HOLD_WITHDRAWN, ServiceControls.release(reg, holds, "o", owner, false, depot, DIM, 9, 3, 3));
+        assertEquals(Result.NOT_HELD, ServiceControls.release(reg, holds, "o", owner, false, depot, DIM, 9, 3, 4));
+        ServiceControls.cancel(reg, book, "o", owner, false, depot, DIM, 9, 4, 5);
+        assertEquals(Result.IS_CANCELLED, ServiceControls.hold(reg, book, holds, "o", owner, false, depot, DIM, 9, 4, 6));
+    }
+
     @Test void everyAttemptIsAudited() {
         ServiceControls.cancel(reg, book, "o", owner, false, depot, DIM, 9, 3, 1);
         ServiceControls.cancel(reg, book, "s", stranger, false, depot, DIM, 9, 4, 2);
