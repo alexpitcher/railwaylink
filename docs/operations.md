@@ -1,0 +1,27 @@
+# Operational controls (Phase 2)
+
+MTR stays authoritative; each control calls MTR's own operation, scoped to who owns the asset, audited, and verified against
+live MTR data.
+
+| Command | Authority | What MTR does |
+|---|---|---|
+| `/railwaylink cancel / reinstate / hold / release "<depot>" <siding#> <index>` | depot's operator (hold/release also via a station [agreement](station-authority.md)) | skips or delays one scheduled departure |
+| `/railwaylink depot generate "<depot>"` | depot's operator | `DepotOperationByIds.generate`: rebuilds paths and timetable; status via `depots` |
+| `/railwaylink depot clear "<depot>"` | depot's operator | `DepotOperationByIds.clear`: removes all vehicles |
+| `/railwaylink depot deploy "<depot>"` | depot's operator | `DepotOperationByIds.instantDeploy`: places vehicles on route as if running |
+| `/railwaylink dwell "<station>" <seconds 1-600>` | **station's** operator | sets every platform's dwell via `UpdateDataRequest` (same path as the dashboard, so MTR persists and syncs it) |
+| `/railwaylink trains "<depot>"` | anyone | lists live vehicles (route, where, where next) |
+
+Server admins override; unowned assets are server-admin only. Every attempt, accepted or refused, is in the audit trail.
+Dwell time is deliberately a *station* operation, not a train operator's: a visiting operator does not control the platform.
+
+## Evidence
+`OperationControlsTest` (5 unit tests) and `OperationsGameTests` on real MTR data: the trains listing matches MTR's live vehicles;
+a station operator cannot clear another operator's depot and a train operator cannot change a station it does not own; the
+station operator's dwell change shows up on MTR's platform (41 000 ms); clear removes every vehicle that existed (checked by
+vehicle id, since MTR can spawn a fresh one at once); deploy brings vehicles back; MTR reports generation `SUCCESSFUL`. Disabling
+the clear call makes the test fail.
+
+## Not done
+Clearing or withdrawing a single running train, scheduled (not just instant) deployment, route regeneration per route, the dashboard
+UI, restart reconciliation of holds. Fake players only; no real client.

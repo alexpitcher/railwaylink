@@ -99,6 +99,93 @@ public final class MtrNetwork {
         }).orElse(false);
     }
 
+    public record TrainInfo(int sidingOrdinal, long departureIndex, boolean onRoute, boolean moving, String route, String at, String next) {}
+
+    /** Live vehicles of a depot, straight from MTR's simulation (nothing is cached or invented). */
+    public static List<TrainInfo> trains(String dimension, long depotId) { return query(dimension, sim -> {
+        List<TrainInfo> out = new ArrayList<>();
+        for (Depot d : sim.depots) {
+            if (d.getId() != depotId) continue;
+            List<Siding> sidings = new ArrayList<>(d.savedRails);
+            sidings.sort(Comparator.comparingLong(Siding::getId));
+            for (int i = 0; i < sidings.size(); i++) for (var v : DataAccess.vehiclesOf(sidings.get(i))) {
+                var x = v.vehicleExtraData;
+                out.add(new TrainInfo(i + 1, v.getDepartureIndex(), v.getIsOnRoute(), v.isMoving(), x.getThisRouteName(), x.getThisStationName(), x.getNextStationName()));
+            }
+        }
+        return out;
+    }).orElse(List.of()); }
+
+    /** Number of live vehicles in a depot's sidings, or -1 if MTR has no data for the dimension. */
+    public static int vehicleCount(String dimension, long depotId) {
+        return query(dimension, sim -> {
+            int n = 0;
+            for (Depot d : sim.depots) if (d.getId() == depotId) for (Siding s : d.savedRails) n += DataAccess.vehiclesOf(s).size();
+            return n;
+        }).orElse(-1);
+    }
+
+    /** Ids of the live vehicles of a depot; used to tell "the vehicles I cleared are gone" from "a new one has since spawned". */
+    public static java.util.Set<Long> vehicleIds(String dimension, long depotId) {
+        return query(dimension, sim -> {
+            java.util.Set<Long> ids = new java.util.TreeSet<>();
+            for (Depot d : sim.depots) if (d.getId() == depotId) for (Siding s : d.savedRails) for (var v : DataAccess.vehiclesOf(s)) ids.add(v.getId());
+            return ids;
+        }).orElse(java.util.Set.of());
+    }
+
+    /** MTR's own generation status for a depot (NONE, SUCCESSFUL, NO_SIDINGS, TWO_PLATFORMS_REQUIRED, PATH_NOT_FOUND), or null. */
+    public static String generationStatus(String dimension, long depotId) {
+        return query(dimension, sim -> {
+            for (Depot d : sim.depots) if (d.getId() == depotId) return d.getLastGeneratedStatus().name();
+            return null;
+        }).orElse(null);
+    }
+
+    /**
+     * MTR's own depot operation (the one its dashboard buttons and web API run), queued on the simulator thread. Returns
+     * immediately; generation in particular continues in MTR in the background, so read {@link #generationStatus} for the result.
+     */
+    public static void depotOperation(String dimension, long depotId, io.github.alexpitcher.railwaylink.core.control.OperationControls.DepotOp op) {
+        runOnSimulator(dimension, sim -> {
+            var req = new org.mtr.core.operation.DepotOperationByIds();
+            req.addDepotId(depotId);
+            switch (op) {
+                case GENERATE -> req.generate(sim);
+                case CLEAR -> req.clear(sim);
+                case DEPLOY -> req.instantDeploy(sim);
+            }
+        });
+    }
+
+    /** Dwell time (ms) of the first platform of a station, or -1 when the station or its platforms are unknown. */
+    public static long stationDwellMillis(String dimension, long stationId) {
+        return query(dimension, sim -> {
+            for (var p : sim.platforms) if (p.area != null && p.area.getId() == stationId) return p.getDwellTime();
+            return -1L;
+        }).orElse(-1L);
+    }
+
+    /**
+     * Sets the dwell time of every platform of a station through MTR's own update path (the same one the dashboard uses), so
+     * MTR persists it and tells clients. Queued on the simulator thread; the count of platforms is passed to {@code done}.
+     */
+    public static void setStationDwell(String dimension, long stationId, long millis, java.util.function.IntConsumer done) {
+        runOnSimulator(dimension, sim -> {
+            var req = new org.mtr.core.operation.UpdateDataRequest(sim);
+            int n = 0;
+            for (var p : new ArrayList<>(sim.platforms)) {
+                if (p.area == null || p.area.getId() != stationId) continue;
+                var copy = new org.mtr.core.data.Platform(new org.mtr.core.serializer.JsonReader(org.mtr.core.tool.Utilities.getJsonObjectFromData(p)), sim);
+                copy.setDwellTime(millis);
+                req.addPlatform(copy);
+                n++;
+            }
+            if (n > 0) req.update();
+            done.accept(n);
+        });
+    }
+
     public static List<RouteInfo> routes(String dimension) { return query(dimension, sim -> {
         List<RouteInfo> out = new ArrayList<>();
         for (Route r : sim.routes) out.add(new RouteInfo(new AssetRef(AssetRef.Kind.ROUTE, dimension, r.getId()), r.getHexId(), r.getName()));

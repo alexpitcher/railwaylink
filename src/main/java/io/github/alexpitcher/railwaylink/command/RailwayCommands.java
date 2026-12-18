@@ -72,9 +72,17 @@ public final class RailwayCommands {
                         .then(Commands.argument("station", StringArgumentType.string()).executes(c -> agreementGrant(c, 0))
                                 .then(Commands.argument("hours", IntegerArgumentType.integer(1, 24 * 365)).executes(c -> agreementGrant(c, IntegerArgumentType.getInteger(c, "hours"))))))));
 
+        LiteralArgumentBuilder<CommandSourceStack> depot = Commands.literal("depot");
+        for (var op : io.github.alexpitcher.railwaylink.core.control.OperationControls.DepotOp.values())
+            depot.then(Commands.literal(op.name().toLowerCase(Locale.ROOT)).then(Commands.argument("depot", StringArgumentType.string()).executes(c -> depotOp(c, op))));
+
         d.register(Commands.literal("railwaylink")
                 .then(admin)
                 .then(agreement)
+                .then(depot)
+                .then(Commands.literal("trains").then(Commands.argument("depot", StringArgumentType.string()).executes(c -> trains(c))))
+                .then(Commands.literal("dwell").then(Commands.argument("station", StringArgumentType.string())
+                        .then(Commands.argument("seconds", IntegerArgumentType.integer(1, 600)).executes(c -> dwell(c)))))
                 .then(Commands.literal("depots").executes(c -> depots(c)))
                 .then(Commands.literal("routes").executes(c -> routes(c)))
                 .then(Commands.literal("services").then(Commands.argument("depot", StringArgumentType.string()).executes(c -> services(c))))
@@ -273,6 +281,40 @@ public final class RailwayCommands {
             say(c, a.id() + " [" + state + "] " + a.grantor() + " -> " + a.grantee() + ": hold/release at " + stationName(a.station()));
         }
         return list.size();
+    }
+
+    private static int trains(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+        var depot = oneDepot(c, StringArgumentType.getString(c, "depot"));
+        var list = MtrNetwork.trains(dim(c), depot.ref().mtrId());
+        say(c, depot.name() + " (operator: " + ownerLabel(depot.ref()) + "), " + list.size() + " vehicle(s):");
+        for (var t : list) say(c, "  siding " + t.sidingOrdinal() + " #" + t.departureIndex() + (t.onRoute() ? (t.moving() ? " running " : " stopped ") + t.route() + ": " + t.at() + " -> " + t.next() : " parked in depot"));
+        return list.size();
+    }
+
+    private static int depotOp(CommandContext<CommandSourceStack> c, io.github.alexpitcher.railwaylink.core.control.OperationControls.DepotOp op) throws CommandSyntaxException {
+        var s = c.getSource();
+        var depot = oneDepot(c, StringArgumentType.getString(c, "depot"));
+        var r = io.github.alexpitcher.railwaylink.core.control.OperationControls.depot(reg(), actorLabel(s), actorId(s), s.hasPermission(2), depot.ref(), op, now());
+        if (r != io.github.alexpitcher.railwaylink.core.control.OperationControls.Result.ACCEPTED)
+            fail(c, "You may not " + op.name().toLowerCase(Locale.ROOT) + " " + depot.name() + ": it belongs to " + ownerLabel(depot.ref()) + ".");
+        MtrNetwork.depotOperation(dim(c), depot.ref().mtrId(), op);
+        return say(c, switch (op) {
+            case GENERATE -> "Regenerating " + depot.name() + " in MTR. It finishes in the background; see its status with /railwaylink depots.";
+            case CLEAR -> "Clearing every vehicle of " + depot.name() + ". Passengers aboard are not carried; MTR removes the trains at once.";
+            case DEPLOY -> "Instantly deploying " + depot.name() + ": MTR places vehicles on route as if the timetable had been running.";
+        });
+    }
+
+    private static int dwell(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+        var s = c.getSource();
+        var station = oneStation(c, StringArgumentType.getString(c, "station"));
+        int seconds = IntegerArgumentType.getInteger(c, "seconds");
+        var r = io.github.alexpitcher.railwaylink.core.control.OperationControls.dwell(reg(), actorLabel(s), actorId(s), s.hasPermission(2), station.ref(), seconds, now());
+        if (r != io.github.alexpitcher.railwaylink.core.control.OperationControls.Result.ACCEPTED)
+            fail(c, "You may not change " + station.name() + ": it belongs to " + ownerLabel(station.ref()) + ".");
+        var out = c.getSource();
+        MtrNetwork.setStationDwell(dim(c), station.ref().mtrId(), seconds * 1000L, n -> out.sendSuccess(() -> Component.literal("Dwell time at " + station.name() + " is now " + seconds + " s on " + n + " platform(s)."), false));
+        return say(c, "Setting dwell time at " + station.name() + " to " + seconds + " s.");
     }
     private static int audit(CommandContext<CommandSourceStack> c) {
         var all = reg().audit();
