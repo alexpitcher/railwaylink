@@ -1,0 +1,98 @@
+package io.github.alexpitcher.railwaylink.core.operator;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import io.github.alexpitcher.railwaylink.platform.SafeFileIo;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/** Reads and writes an {@link OperatorRegistry} as JSON with crash-safe replacement. */
+public final class OperatorStore {
+    public static final int VERSION = 1;
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+
+    private OperatorStore() {}
+
+    public static void save(Path file, OperatorRegistry registry) throws IOException {
+        JsonObject root = new JsonObject();
+        root.addProperty("version", VERSION);
+        JsonArray ops = new JsonArray();
+        for (Operator op : registry.all()) {
+            JsonObject o = new JsonObject();
+            o.addProperty("id", op.id());
+            o.addProperty("name", op.name());
+            JsonObject members = new JsonObject();
+            op.members().forEach((u, r) -> members.addProperty(u.toString(), r.name()));
+            o.add("members", members);
+            JsonArray assets = new JsonArray();
+            for (AssetRef a : op.assets()) {
+                JsonObject j = new JsonObject();
+                j.addProperty("kind", a.kind().name());
+                j.addProperty("dimension", a.dimension());
+                j.addProperty("mtrId", a.mtrId());
+                assets.add(j);
+            }
+            o.add("assets", assets);
+            ops.add(o);
+        }
+        root.add("operators", ops);
+        JsonArray audit = new JsonArray();
+        for (AuditEntry e : registry.audit()) {
+            JsonObject j = new JsonObject();
+            j.addProperty("t", e.timeMillis());
+            j.addProperty("actor", e.actor());
+            j.addProperty("action", e.action());
+            j.addProperty("detail", e.detail());
+            audit.add(j);
+        }
+        root.add("audit", audit);
+        byte[] bytes = GSON.toJson(root).getBytes(StandardCharsets.UTF_8);
+        SafeFileIo.writeAtomic(file, bytes, OperatorStore::isValid);
+    }
+
+    /** Loads the registry; a missing file gives an empty one. A damaged file falls back to the backup. */
+    public static OperatorRegistry load(Path file) {
+        OperatorRegistry reg = new OperatorRegistry();
+        var read = SafeFileIo.readValid(file, OperatorStore::isValid);
+        if (read.isEmpty()) return reg;
+        JsonObject root = JsonParser.parseString(new String(read.get().data(), StandardCharsets.UTF_8)).getAsJsonObject();
+        for (var el : root.getAsJsonArray("operators")) {
+            JsonObject o = el.getAsJsonObject();
+            Operator op = new Operator(o.get("id").getAsString(), o.get("name").getAsString());
+            for (Map.Entry<String, com.google.gson.JsonElement> m : o.getAsJsonObject("members").entrySet()) {
+                op.members.put(UUID.fromString(m.getKey()), Role.valueOf(m.getValue().getAsString()));
+            }
+            for (var a : o.getAsJsonArray("assets")) {
+                JsonObject j = a.getAsJsonObject();
+                op.assets.add(new AssetRef(AssetRef.Kind.valueOf(j.get("kind").getAsString()), j.get("dimension").getAsString(), j.get("mtrId").getAsLong()));
+            }
+            reg.restore(op);
+        }
+        List<AuditEntry> audit = new ArrayList<>();
+        for (var el : root.getAsJsonArray("audit")) {
+            JsonObject j = el.getAsJsonObject();
+            audit.add(new AuditEntry(j.get("t").getAsLong(), j.get("actor").getAsString(), j.get("action").getAsString(), j.get("detail").getAsString()));
+        }
+        reg.restoreAudit(audit);
+        return reg;
+    }
+
+    /** Whether the bytes are a complete file we can read back; used to decide what is worth keeping as the backup. */
+    static boolean isValid(byte[] bytes) {
+        try {
+            JsonObject root = JsonParser.parseString(new String(bytes, StandardCharsets.UTF_8)).getAsJsonObject();
+            return root.has("version") && root.get("version").getAsInt() <= VERSION && root.has("operators") && root.has("audit");
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+}
