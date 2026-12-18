@@ -76,6 +76,18 @@ public final class MtrNetwork {
         return org.mtr.core.data.TwoPositionsBase.getHexId(new org.mtr.core.data.Position(pair[0], pair[1], pair[2]), new org.mtr.core.data.Position(pair[3], pair[4], pair[5]));
     }
 
+    /** Keys of the rails a depot's generated main-route path runs over. */
+    public static java.util.Set<Long> pathRailKeys(String dimension, long depotId) {
+        return query(dimension, sim -> {
+            java.util.Set<Long> out = new java.util.LinkedHashSet<>();
+            for (Depot d : sim.depots) {
+                if (d.getId() != depotId) continue;
+                for (var p : d.getPath()) { var r = p.getRail(); if (r != null) out.add(railKey(r.getHexId())); }
+            }
+            return out;
+        }).orElse(new java.util.LinkedHashSet<>());
+    }
+
     /** Keys of the rails that touch a node position. */
     public static java.util.Set<Long> railsAtNode(String dimension, long x, long y, long z) {
         return query(dimension, sim -> {

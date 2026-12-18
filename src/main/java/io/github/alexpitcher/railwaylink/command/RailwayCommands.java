@@ -75,6 +75,9 @@ public final class RailwayCommands {
         LiteralArgumentBuilder<CommandSourceStack> agreement = Commands.literal("agreement");
         agreement.then(Commands.literal("list").executes(c -> agreementList(c)));
         agreement.then(Commands.literal("revoke").then(Commands.argument("id", StringArgumentType.word()).executes(c -> agreementRevoke(c))));
+        agreement.then(Commands.literal("track").then(Commands.argument("trackOperator", StringArgumentType.word())
+                .then(Commands.argument("trainOperator", StringArgumentType.word()).executes(c -> agreementTrack(c, 0))
+                        .then(Commands.argument("hours", IntegerArgumentType.integer(1, 24 * 365)).executes(c -> agreementTrack(c, IntegerArgumentType.getInteger(c, "hours")))))));
         agreement.then(Commands.literal("access").then(Commands.argument("stationOperator", StringArgumentType.word())
                 .then(Commands.argument("trainOperator", StringArgumentType.word())
                         .then(Commands.argument("station", StringArgumentType.string()).executes(c -> agreementAccess(c, 0))
@@ -311,6 +314,16 @@ public final class RailwayCommands {
         return 0;
     }
 
+    private static int agreementTrack(CommandContext<CommandSourceStack> c, int hours) throws CommandSyntaxException {
+        String trackOp = StringArgumentType.getString(c, "trackOperator"), trainOp = StringArgumentType.getString(c, "trainOperator");
+        var s = c.getSource();
+        if (!reg().canManageAgreement(actorId(s), s.hasPermission(2), trackOp)) fail(c, "Only an administrator of " + trackOp + " (or a server admin) can let others run over its track.");
+        long expires = hours == 0 ? 0 : now() + hours * 3_600_000L;
+        var g = reg().grantTrackAccess(actorLabel(s), trackOp, trainOp, dim(c), expires, now());
+        if (g.result() != io.github.alexpitcher.railwaylink.core.operator.OperatorRegistry.GrantResult.OK) fail(c, "Could not create the agreement: " + g.result());
+        return say(c, "Agreement " + g.id() + ": services of " + trainOp + " may run over " + trackOp + "'s track in this dimension" + (hours == 0 ? ", until revoked." : " for " + hours + " hours."));
+    }
+
     private static int agreementRevoke(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
         String id = StringArgumentType.getString(c, "id");
         var s = c.getSource();
@@ -328,7 +341,7 @@ public final class RailwayCommands {
         if (list.isEmpty()) return say(c, "No agreements.");
         for (var a : list) {
             String state = a.revoked() ? "revoked" : a.activeAt(now()) ? "active" : "expired";
-            say(c, a.id() + " [" + state + "] " + a.grantor() + " -> " + a.grantee() + ": " + (a.kind() == io.github.alexpitcher.railwaylink.core.operator.Agreement.Kind.HOLD ? "hold/release at " : "platform access at ") + stationName(a.station()));
+            say(c, a.id() + " [" + state + "] " + a.grantor() + " -> " + a.grantee() + ": " + (switch (a.kind()) { case HOLD -> "hold/release at " + stationName(a.station()); case PLATFORM_ACCESS -> "platform access at " + stationName(a.station()); case TRACK_ACCESS -> "track access in " + a.station().dimension(); }));
         }
         return list.size();
     }
