@@ -115,6 +115,17 @@ public final class DashboardScreen extends Screen {
             }
             row += 16;
         }
+        if (!visiting) {
+            JsonArray trainRows = d.getAsJsonArray("trains");
+            int trainsTop = ry + 24 + Math.min(services.size(), SERVICE_ROWS) * 16 + 6 + 12;
+            for (int i = 0; i < trainRows.size() && i < TRAIN_ROWS; i++) {
+                var t = trainRows.get(i).getAsJsonObject();
+                if (t.get("state").getAsString().equals("parked")) continue;
+                int tsiding = t.get("siding").getAsInt();
+                long tindex = t.get("index").getAsLong();
+                addRenderableWidget(Button.builder(Component.literal("Withdraw"), b -> send("{\"type\":\"withdraw\",\"depot\":\"" + hex + "\",\"siding\":" + tsiding + ",\"index\":" + tindex + "}")).bounds(rx + 330, trainsTop + i * 11 - 2, 54, 11).build());
+            }
+        }
     }
 
     private void service(String depot, String action, int siding, int index) {
