@@ -85,7 +85,8 @@ public class CancelDepartureGameTests {
      *   <li>the cancellation is consumed exactly once, and Beta's predictions lost #b (all its repeats) and nothing else.</li>
      * </ul>
      */
-    @GameTest(template = "empty", timeoutTicks = 800_000)
+    // Batched alone: this test rewinds MTR's shared simulator clock, so no other test may run beside it.
+    @GameTest(template = "empty", batch = "rewind-cancel", timeoutTicks = 800_000)
     public static void cancellingOneDepartureStopsOnlyThatRealVehicle(GameTestHelper h) {
         TwoOperatorFixture.build(h, f -> {
             var sim = f.sim;

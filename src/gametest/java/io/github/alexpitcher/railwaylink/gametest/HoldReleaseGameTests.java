@@ -24,7 +24,8 @@ import static io.github.alexpitcher.railwaylink.gametest.CancelDepartureGameTest
 public class HoldReleaseGameTests {
     private static final Logger LOG = LogManager.getLogger("RailwayLinkHold");
 
-    @GameTest(template = "empty", timeoutTicks = 800_000)
+    // Batched alone: this test rewinds MTR's shared simulator clock, so no other test may run beside it.
+    @GameTest(template = "empty", batch = "rewind-hold", timeoutTicks = 800_000)
     public static void heldDepartureWaitsThenLeavesLateWhenReleased(GameTestHelper h) {
         TwoOperatorFixture.build(h, f -> {
             var sim = f.sim;
