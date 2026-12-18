@@ -1,6 +1,7 @@
 package io.github.alexpitcher.railwaylink.mtr;
 
 import io.github.alexpitcher.railwaylink.ServerState;
+import io.github.alexpitcher.railwaylink.core.guard.AssetClaims;
 import io.github.alexpitcher.railwaylink.core.guard.NativeEditGuard;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -19,10 +20,18 @@ public final class NativeEditHooks {
         String dim = MtrNetwork.dimensionId(player.level().dimension().location().toString());
         var verdict = NativeEditGuard.decide(ServerState.operators(), player.getUUID(), player.hasPermissions(2), dim, touched,
                 sidingId -> MtrNetwork.depotOfSiding(dim, sidingId), platformId -> MtrNetwork.stationOfPlatform(dim, platformId));
-        if (verdict.allowed()) return false;
+        if (verdict.allowed()) { claimNew(content, player, dim); return false; }
         ServerState.operators().log(player.getUUID().toString(), "denied", "native MTR edit of " + verdict.blocked() + " (owned by " + verdict.owners() + ")", System.currentTimeMillis());
         player.sendSystemMessage(Component.literal("RailwayLink: that edit touches assets of another operator (" + String.join(", ", verdict.owners())
                 + "). Ask an administrator of that operator, or a server admin."));
         return true;
+    }
+
+    /** Assets this packet creates become the creating player's operator's, when that is unambiguous. */
+    private static void claimNew(String content, ServerPlayer player, String dim) {
+        var carried = AssetClaims.carried(content, dim);
+        if (carried.isEmpty()) return;
+        var claimed = AssetClaims.claimNew(ServerState.operators(), player.getUUID(), player.getUUID().toString(), carried, MtrNetwork::exists, System.currentTimeMillis());
+        if (!claimed.isEmpty()) player.sendSystemMessage(Component.literal("RailwayLink: " + claimed.size() + " new asset(s) assigned to your operator."));
     }
 }

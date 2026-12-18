@@ -140,4 +140,37 @@ public class NativeEditGuardGameTests {
             });
         });
     }
+
+    /** A depot created in MTR's dashboard becomes its creator's operator's; with two operators the creator is ambiguous, so it stays unassigned. */
+    @GameTest(template = "empty", timeoutTicks = 800_000)
+    public static void newAssetsBelongToTheirCreatorsOperatorWhenUnambiguous(GameTestHelper h) {
+        TwoOperatorFixture.build(h, f -> {
+            var level = h.getLevel();
+            var reg = ServerState.operators();
+            String op1 = "gca" + f.suffixDigits(), op2 = "gcb" + f.suffixDigits(), op3 = "gcc" + f.suffixDigits();
+            ServerPlayer solo = FakePlayerFactory.get(level, new GameProfile(UUID.nameUUIDFromBytes("rl6c-solo".getBytes()), "rl6c_solo"));
+            ServerPlayer both = FakePlayerFactory.get(level, new GameProfile(UUID.nameUUIDFromBytes("rl6c-both".getBytes()), "rl6c_both"));
+            reg.create("test", op1, "One", 0); reg.create("test", op2, "Two", 0); reg.create("test", op3, "Three", 0);
+            reg.setMember("test", op1, solo.getUUID(), Role.DISPATCHER, 0);
+            reg.setMember("test", op2, both.getUUID(), Role.DISPATCHER, 0);
+            reg.setMember("test", op3, both.getUUID(), Role.DISPATCHER, 0);
+            java.util.function.Function<String, Depot> fresh = name -> {
+                var d = new Depot(org.mtr.core.data.TransportMode.TRAIN, new ClientData());
+                d.setName(name);
+                d.setCorners(new org.mtr.core.data.Position(f.dx + 300, 60, 300), new org.mtr.core.data.Position(f.dx + 310, 70, 310));
+                return d;
+            };
+            Depot mine = fresh.apply("Mine " + f.suffixDigits()), ambiguous = fresh.apply("Ambiguous " + f.suffixDigits());
+            send(h, solo, new PacketUpdateData(new UpdateDataRequest(new ClientData()).addDepot(mine)));
+            send(h, both, new PacketUpdateData(new UpdateDataRequest(new ClientData()).addDepot(ambiguous)));
+            h.runAfterDelay(40, () -> {
+                var mineRef = new AssetRef(AssetRef.Kind.DEPOT, f.sim.dimension, mine.getId());
+                var ambRef = new AssetRef(AssetRef.Kind.DEPOT, f.sim.dimension, ambiguous.getId());
+                if (depotNamed(f, mine.getName()) == null || depotNamed(f, ambiguous.getName()) == null) { h.fail("both new depots should exist in MTR"); return; }
+                if (!reg.ownerOf(mineRef).map(o -> o.id().equals(op1)).orElse(false)) { h.fail("a depot created by a member of exactly one operator must belong to it, owner=" + reg.ownerOf(mineRef)); return; }
+                if (reg.ownerOf(ambRef).isPresent()) { h.fail("an ambiguous creator must leave the depot unassigned, owner=" + reg.ownerOf(ambRef)); return; }
+                h.succeed();
+            });
+        });
+    }
 }
