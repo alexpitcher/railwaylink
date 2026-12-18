@@ -25,4 +25,19 @@ final class DataAccess {
             throw new IllegalStateException(e);
         }
     }
+
+    private static Field departuresField;
+
+    /** Copy of a siding's scheduled departures (ms within the MTR day); the index is the departure's identity. */
+    static synchronized long[] departuresOf(Siding siding) {
+        try {
+            if (departuresField == null) {
+                departuresField = Siding.class.getDeclaredField("departures");
+                departuresField.setAccessible(true);
+            }
+            return ((org.mtr.libraries.it.unimi.dsi.fastutil.longs.LongArrayList) departuresField.get(siding)).toLongArray();
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("MTR 4.0.5 Siding.departures not as pinned: " + e, e);
+        }
+    }
 }

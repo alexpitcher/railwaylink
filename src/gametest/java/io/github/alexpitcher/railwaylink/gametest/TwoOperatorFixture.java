@@ -28,6 +28,9 @@ final class TwoOperatorFixture {
     private static int instances;
     /** Each fixture lives 5000 blocks from the previous one and carries its own name suffix, so tests in one world never see each other's railway. */
     final int dx;
+    private int instanceNo;
+    String suffixDigits() { return String.valueOf(instanceNo); }
+
     final String alphaDepot, betaDepot, alphaRoute_, betaRoute_, stationA, stationB;
     private static final Logger LOG = LogManager.getLogger("RailwayLinkFixture");
     private static final int Y = 64, Z = 0;
@@ -40,6 +43,7 @@ final class TwoOperatorFixture {
     private TwoOperatorFixture(Simulator sim) {
         this.sim = sim;
         int n = instances++;
+        instanceNo = n;
         dx = n * 5000;
         String sfx = " #" + n;
         alphaDepot = "Alpha Depot" + sfx; betaDepot = "Beta Depot" + sfx;
