@@ -216,4 +216,41 @@ public class NativeEditGuardGameTests {
             });
         });
     }
+
+    /** Track belongs to the operator that built it: another operator can neither delete it by id nor by node, the builder can. */
+    @GameTest(template = "empty", timeoutTicks = 800_000)
+    public static void trackBelongsToItsBuilderAndOthersCannotRemoveIt(GameTestHelper h) {
+        TwoOperatorFixture.build(h, f -> {
+            var level = h.getLevel();
+            var reg = ServerState.operators();
+            String dim = f.sim.dimension, opa = "tka" + f.suffixDigits(), opb = "tkb" + f.suffixDigits();
+            ServerPlayer builder = FakePlayerFactory.get(level, new GameProfile(UUID.nameUUIDFromBytes("rl6t-builder".getBytes()), "rl6t_builder"));
+            ServerPlayer rival = FakePlayerFactory.get(level, new GameProfile(UUID.nameUUIDFromBytes("rl6t-rival".getBytes()), "rl6t_rival"));
+            reg.create("test", opa, "Track Co", 0); reg.create("test", opb, "Rival Co", 0);
+            reg.setMember("test", opa, builder.getUUID(), Role.DISPATCHER, 0);
+            reg.setMember("test", opb, rival.getUUID(), Role.DISPATCHER, 0);
+            long seed = 6000 + (Long.parseLong(f.suffixDigits()) % 50) * 100;
+            var a = new org.mtr.core.data.Position(seed, 70, 9000);
+            var b = new org.mtr.core.data.Position(seed + 40, 70, 9000);
+            var rail = org.mtr.core.data.Rail.newRail(a, org.mtr.core.tool.Angle.E, b, org.mtr.core.tool.Angle.W, org.mtr.core.data.Rail.Shape.QUADRATIC, 0,
+                    new org.mtr.libraries.it.unimi.dsi.fastutil.objects.ObjectArrayList<>(), 80, 80, false, false, true, true, false, org.mtr.core.data.TransportMode.TRAIN);
+            String hex = rail.getHexId();
+            var ref = new AssetRef(AssetRef.Kind.RAIL, dim, io.github.alexpitcher.railwaylink.mtr.MtrNetwork.railKey(hex));
+            send(h, builder, new PacketUpdateData(new UpdateDataRequest(new ClientData()).addRail(rail)));
+            h.runAfterDelay(40, () -> {
+                if (!io.github.alexpitcher.railwaylink.mtr.MtrNetwork.exists(ref)) { h.fail("the builder's rail should have been created"); return; }
+                if (reg.ownerOf(ref).map(o -> !o.id().equals(opa)).orElse(true)) { h.fail("a new rail belongs to its builder's operator, owner was " + reg.ownerOf(ref)); return; }
+                send(h, rival, new PacketDeleteData(new DeleteDataRequest().addRailId(hex)));
+                send(h, rival, new PacketDeleteData(new DeleteDataRequest().addRailNodePosition(a)));
+                h.runAfterDelay(40, () -> {
+                    if (!io.github.alexpitcher.railwaylink.mtr.MtrNetwork.exists(ref)) { h.fail("another operator must not be able to delete the rail"); return; }
+                    send(h, builder, new PacketDeleteData(new DeleteDataRequest().addRailId(hex)));
+                    h.runAfterDelay(40, () -> {
+                        if (io.github.alexpitcher.railwaylink.mtr.MtrNetwork.exists(ref)) { h.fail("the owner should be able to delete its own rail"); return; }
+                        h.succeed();
+                    });
+                });
+            });
+        });
+    }
 }
