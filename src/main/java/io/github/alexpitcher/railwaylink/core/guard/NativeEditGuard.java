@@ -27,9 +27,13 @@ public final class NativeEditGuard {
     private NativeEditGuard() {}
 
     /** The ids a request names. */
-    public record Touched(Set<Long> depots, Set<Long> routes, Set<Long> sidings, Set<Long> stations, Set<Long> platforms) {
+    /** A route entry of an update and the platforms it stops at. */
+    public record RouteUse(long routeId, Set<Long> platforms) {}
+
+    public record Touched(Set<Long> depots, Set<Long> routes, Set<Long> sidings, Set<Long> stations, Set<Long> platforms, List<RouteUse> routeUses) {
+        public Touched(Set<Long> depots, Set<Long> routes, Set<Long> sidings, Set<Long> stations, Set<Long> platforms) { this(depots, routes, sidings, stations, platforms, List.of()); }
         public Touched(Set<Long> depots, Set<Long> routes, Set<Long> sidings) { this(depots, routes, sidings, new LinkedHashSet<>(), new LinkedHashSet<>()); }
-        public boolean isEmpty() { return depots.isEmpty() && routes.isEmpty() && sidings.isEmpty() && stations.isEmpty() && platforms.isEmpty(); }
+        public boolean isEmpty() { return depots.isEmpty() && routes.isEmpty() && sidings.isEmpty() && stations.isEmpty() && platforms.isEmpty() && routeUses.isEmpty(); }
     }
 
     public record Verdict(boolean allowed, List<AssetRef> blocked, List<String> owners) {
@@ -42,13 +46,15 @@ public final class NativeEditGuard {
      * (MTR will reject it itself).
      */
     public static Touched parse(String json) {
+        List<RouteUse> routeUses = List.of();
         Set<Long> depots = new LinkedHashSet<>(), routes = new LinkedHashSet<>(), sidings = new LinkedHashSet<>(), stations = new LinkedHashSet<>(), platforms = new LinkedHashSet<>();
         try {
             JsonElement root = JsonParser.parseString(json);
-            if (!root.isJsonObject()) return new Touched(depots, routes, sidings, stations, platforms);
+            if (!root.isJsonObject()) return new Touched(depots, routes, sidings, stations, platforms, routeUses);
             JsonObject o = root.getAsJsonObject();
             objectIds(o, "depots", depots, routes);
             objectIds(o, "routes", routes, null);
+            routeUses = routeUses(o);
             objectIds(o, "sidings", sidings, null);
             objectIds(o, "stations", stations, null);
             objectIds(o, "platforms", platforms, null);
@@ -60,7 +66,24 @@ public final class NativeEditGuard {
         } catch (RuntimeException e) {
             return new Touched(new LinkedHashSet<>(), new LinkedHashSet<>(), new LinkedHashSet<>());
         }
-        return new Touched(depots, routes, sidings, stations, platforms);
+        return new Touched(depots, routes, sidings, stations, platforms, routeUses);
+    }
+
+    private static List<RouteUse> routeUses(JsonObject o) {
+        List<RouteUse> out = new ArrayList<>();
+        if (!o.has("routes") || !o.get("routes").isJsonArray()) return out;
+        for (JsonElement e : o.getAsJsonArray("routes")) {
+            if (!e.isJsonObject() || !e.getAsJsonObject().has("id")) continue;
+            JsonObject r = e.getAsJsonObject();
+            Set<Long> plats = new LinkedHashSet<>();
+            if (r.has("routePlatformData") && r.get("routePlatformData").isJsonArray()) {
+                for (JsonElement p : r.getAsJsonArray("routePlatformData")) {
+                    if (p.isJsonObject() && p.getAsJsonObject().has("platformId")) plats.add(p.getAsJsonObject().get("platformId").getAsLong());
+                }
+            }
+            if (!plats.isEmpty()) out.add(new RouteUse(r.get("id").getAsLong(), plats));
+        }
+        return out;
     }
 
     private static void objectIds(JsonObject o, String key, Set<Long> ids, Set<Long> referencedRoutes) {
@@ -82,11 +105,11 @@ public final class NativeEditGuard {
     }
 
     public static Verdict decide(OperatorRegistry reg, UUID player, boolean serverAdmin, String dimension, Touched t, LongFunction<Long> depotOfSiding) {
-        return decide(reg, player, serverAdmin, dimension, t, depotOfSiding, p -> null);
+        return decide(reg, player, serverAdmin, dimension, t, depotOfSiding, p -> null, 0);
     }
 
     /** @param depotOfSiding the depot id a siding belongs to, or null if unknown/unassigned; @param stationOfPlatform likewise for a platform and its station */
-    public static Verdict decide(OperatorRegistry reg, UUID player, boolean serverAdmin, String dimension, Touched t, LongFunction<Long> depotOfSiding, LongFunction<Long> stationOfPlatform) {
+    public static Verdict decide(OperatorRegistry reg, UUID player, boolean serverAdmin, String dimension, Touched t, LongFunction<Long> depotOfSiding, LongFunction<Long> stationOfPlatform, long now) {
         if (serverAdmin || t.isEmpty()) return Verdict.allow();
         Set<AssetRef> assets = new LinkedHashSet<>();
         for (long id : t.depots()) assets.add(new AssetRef(AssetRef.Kind.DEPOT, dimension, id));
@@ -107,6 +130,20 @@ public final class NativeEditGuard {
             if (owner == null || owner.members().containsKey(player)) continue;
             blocked.add(a);
             if (!owners.contains(owner.id())) owners.add(owner.id());
+        }
+        // Platform access: a route may stop only at stations its operator owns, unowned stations, or ones whose operator granted access.
+        for (RouteUse use : t.routeUses()) {
+            List<String> candidates = new ArrayList<>(reg.operatorsOf(player).stream().map(Operator::id).toList());
+            reg.ownerOf(new AssetRef(AssetRef.Kind.ROUTE, dimension, use.routeId())).ifPresent(o -> { if (!candidates.contains(o.id())) candidates.add(o.id()); });
+            for (long platform : use.platforms()) {
+                Long stationId = stationOfPlatform.apply(platform);
+                if (stationId == null) continue;
+                AssetRef station = new AssetRef(AssetRef.Kind.STATION, dimension, stationId);
+                Operator owner = reg.ownerOf(station).orElse(null);
+                if (owner == null || candidates.stream().anyMatch(c -> reg.mayUsePlatformsAt(c, station, now))) continue;
+                if (!blocked.contains(station)) blocked.add(station);
+                if (!owners.contains(owner.id())) owners.add(owner.id());
+            }
         }
         return blocked.isEmpty() ? Verdict.allow() : new Verdict(false, List.copyOf(blocked), List.copyOf(owners));
     }

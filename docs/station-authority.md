@@ -26,3 +26,13 @@ and audited, cancel is still refused; after revocation the hold is refused again
 - No platform allocation, track-access rights, timetable slots, disruption notifications or negotiation flow (design is open).
 - Infrastructure owner is not a separate authority yet. Stations are never refused by the native-edit guard.
 - Tested with fake players via commands, not in-world with a real client.
+
+## Platform access (station sovereignty)
+A **station operator controls which operators' services stop at its platforms.**
+- `/railwaylink agreement access <stationOperator> <trainOperator> "<station>" [hours]` (administrator of the station operator, or a server admin).
+- Enforced server-side on MTR's own dashboard: a route update whose stopping pattern uses a platform of a station owned by another
+  operator is refused unless that operator granted `PLATFORM_ACCESS` to the route's operator (or one of the player's operators, for a new
+  route). Owners always may; unowned stations stay open (legacy); server admins override. Revoking or expiring the agreement closes it
+  again for new edits (existing routes keep running: this governs edits, not the live simulation).
+- Persisted with the other agreements; the two agreement kinds (hold, platform access) never imply each other.
+- Evidence: `AgreementTest` (kinds, expiry, revocation, persistence) and the GameTest `routesMayStopAtAnotherOperatorsStationOnlyWithAccess` sending real route updates through MTR's packet as a train operator: vetoed without access, applied with it, vetoed again after revocation.

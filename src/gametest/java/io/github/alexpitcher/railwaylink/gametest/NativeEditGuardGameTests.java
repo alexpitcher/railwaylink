@@ -173,4 +173,47 @@ public class NativeEditGuardGameTests {
             });
         });
     }
+
+    /** A route that stops at another operator's station needs that operator's platform-access agreement; revoking it closes the door again. */
+    @GameTest(template = "empty", timeoutTicks = 800_000)
+    public static void routesMayStopAtAnotherOperatorsStationOnlyWithAccess(GameTestHelper h) {
+        TwoOperatorFixture.build(h, f -> {
+            var level = h.getLevel();
+            var reg = ServerState.operators();
+            var admin = level.getServer().createCommandSourceStack();
+            String trainOp = "gpa" + f.suffixDigits(), stationOp = "gps" + f.suffixDigits();
+            ServerPlayer driver = FakePlayerFactory.get(level, new GameProfile(UUID.nameUUIDFromBytes("rl6p-driver".getBytes()), "rl6p_driver"));
+            var station = stationNamed(f, f.stationB);
+            if (station == null || f.platformB == null) { h.fail("fixture station/platform missing"); return; }
+            reg.create("test", trainOp, "Train Co", 0); reg.create("test", stationOp, "Station Co", 0);
+            reg.setMember("test", trainOp, driver.getUUID(), Role.DISPATCHER, 0);
+            reg.assign("test", stationOp, new AssetRef(AssetRef.Kind.STATION, f.sim.dimension, station.getId()), 0);
+            java.util.function.Function<String, UpdateDataRequest> newRoute = name -> {
+                var scratch = new ClientData();
+                var r = new org.mtr.core.data.Route(org.mtr.core.data.TransportMode.TRAIN, scratch);
+                r.setName(name);
+                r.getRoutePlatforms().add(new org.mtr.core.data.RoutePlatformData(f.platformB.getId()));
+                return new UpdateDataRequest(scratch).addRoute(r);
+            };
+            java.util.function.Function<String, Boolean> routeExists = name -> f.sim.routes.stream().anyMatch(r -> r.getName().equals(name));
+            String denied = "Denied " + f.suffixDigits(), allowed = "Allowed " + f.suffixDigits(), afterRevoke = "AfterRevoke " + f.suffixDigits();
+            String stName = "\"" + f.stationB + "\"";
+            send(h, driver, new PacketUpdateData(newRoute.apply(denied)));
+            h.runAfterDelay(40, () -> {
+                if (routeExists.apply(denied)) { h.fail("a route stopping at another operator's station without access must be vetoed"); return; }
+                if (!CommandGameTests.run(h, admin, "railwaylink agreement access " + stationOp + " " + trainOp + " " + stName).ok()) { h.fail("granting platform access failed"); return; }
+                send(h, driver, new PacketUpdateData(newRoute.apply(allowed)));
+                h.runAfterDelay(40, () -> {
+                    if (!routeExists.apply(allowed)) { h.fail("with platform access the route must be applied"); return; }
+                    var id = reg.agreements().stream().filter(a -> a.grantor().equals(stationOp)).findFirst().orElseThrow().id();
+                    if (!CommandGameTests.run(h, admin, "railwaylink agreement revoke " + id).ok()) { h.fail("revoke failed"); return; }
+                    send(h, driver, new PacketUpdateData(newRoute.apply(afterRevoke)));
+                    h.runAfterDelay(40, () -> {
+                        if (routeExists.apply(afterRevoke)) { h.fail("after revoking access the route must be vetoed again"); return; }
+                        h.succeed();
+                    });
+                });
+            });
+        });
+    }
 }

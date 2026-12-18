@@ -49,6 +49,7 @@ public final class OperatorStore {
         for (Agreement a : registry.agreements()) {
             JsonObject j = new JsonObject();
             j.addProperty("id", a.id());
+            j.addProperty("agreementKind", a.kind().name());
             j.addProperty("grantor", a.grantor());
             j.addProperty("grantee", a.grantee());
             j.addProperty("kind", a.station().kind().name());
@@ -102,7 +103,7 @@ public final class OperatorStore {
         List<Agreement> agreements = new ArrayList<>();
         if (root.has("agreements")) for (var el : root.getAsJsonArray("agreements")) {
             JsonObject j = el.getAsJsonObject();
-            agreements.add(new Agreement(j.get("id").getAsString(), j.get("grantor").getAsString(), j.get("grantee").getAsString(),
+            agreements.add(new Agreement(j.get("id").getAsString(), j.has("agreementKind") ? Agreement.Kind.valueOf(j.get("agreementKind").getAsString()) : Agreement.Kind.HOLD, j.get("grantor").getAsString(), j.get("grantee").getAsString(),
                     new AssetRef(AssetRef.Kind.valueOf(j.get("kind").getAsString()), j.get("dimension").getAsString(), j.get("mtrId").getAsLong()),
                     j.get("expires").getAsLong(), j.get("revoked").getAsBoolean(), j.get("created").getAsLong()));
         }
