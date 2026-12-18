@@ -19,6 +19,7 @@ public final class SidingHooks {
 
     /** MTR says departure {@code due} (or -1) is due for this siding: return -1 instead if it has been cancelled or held, or a released index. */
     public static int filterDue(Siding siding, int due) {
+        if (due >= 0) { String d = dimensionOf(siding); if (d != null && TrackGate.blocks(d, siding.getId(), due)) return -1; }
         CancellationBook book = Cancellations.book();
         var holds = Holds.book();
         if (book.activeCount() == 0 && holds.activeCount() == 0) return due;

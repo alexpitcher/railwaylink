@@ -86,7 +86,7 @@ public final class DashboardService {
             j.addProperty("kind", a.kind().name());
             j.addProperty("grantor", a.grantor());
             j.addProperty("grantee", a.grantee());
-            j.addProperty("station", stationName(stations, a.station()));
+            j.addProperty("station", a.kind() == Agreement.Kind.TRACK_ACCESS ? "all track" : stationName(stations, a.station()));
             j.addProperty("state", a.revoked() ? "revoked" : a.activeAt(System.currentTimeMillis()) ? "active" : "expired");
             ags.add(j);
         }

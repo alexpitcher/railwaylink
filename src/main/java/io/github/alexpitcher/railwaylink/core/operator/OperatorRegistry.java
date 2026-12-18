@@ -132,6 +132,31 @@ public final class OperatorRegistry {
         return new Granted(GrantResult.OK, id);
     }
 
+    /** A track owner lets another operator's services run over all of its track in a dimension. */
+    public synchronized Granted grantTrackAccess(String actor, String trackOperator, String trainOperator, String dimension, long expiresMillis, long now) {
+        if (!operators.containsKey(trackOperator) || !operators.containsKey(trainOperator)) return new Granted(GrantResult.UNKNOWN_OPERATOR, null);
+        if (trackOperator.equals(trainOperator)) return new Granted(GrantResult.SAME_OPERATOR, null);
+        String id = "ag" + (++agreementCounter);
+        agreements.add(new Agreement(id, Agreement.Kind.TRACK_ACCESS, trackOperator, trainOperator, new AssetRef(AssetRef.Kind.RAIL, dimension, 0), expiresMillis, false, now));
+        record(now, actor, "agree", id + " " + trackOperator + " lets " + trainOperator + " run over its track in " + dimension + (expiresMillis == 0 ? "" : " until " + expiresMillis));
+        return new Granted(GrantResult.OK, id);
+    }
+
+    /** May this operator's services run over track owned by {@code trackOwner}? Its own, or under an active track-access agreement. */
+    public synchronized boolean mayRunOverTrackOf(String operatorId, String trackOwner, String dimension, long now) {
+        if (trackOwner == null || trackOwner.equals(operatorId)) return true;
+        for (Agreement a : agreements) {
+            if (a.kind() == Agreement.Kind.TRACK_ACCESS && a.activeAt(now) && a.grantee().equals(operatorId) && a.grantor().equals(trackOwner) && a.station().dimension().equals(dimension)) return true;
+        }
+        return false;
+    }
+
+    /** Is any rail owned by any operator? Lets hot paths skip all track checks on servers that do not use track ownership. */
+    public synchronized boolean anyTrackOwned() {
+        for (Operator o : operators.values()) for (AssetRef a : o.assets) if (a.kind() == AssetRef.Kind.RAIL) return true;
+        return false;
+    }
+
     /** May an operator's routes stop at this station? Yes if it owns it, the station is unowned (legacy), or an active platform-access agreement says so. */
     public synchronized boolean mayUsePlatformsAt(String operatorId, AssetRef station, long now) {
         Optional<Operator> owner = ownerOf(station);

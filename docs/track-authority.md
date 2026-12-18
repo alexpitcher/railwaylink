@@ -15,3 +15,18 @@ not own. This slice makes **ownership and edit sovereignty** real; it does not (
 Evidence: `NativeEditGuardTest` (parsing of rails in update/delete/node shapes, per-rail decision), and the GameTest
 `trackBelongsToItsBuilderAndOthersCannotRemoveIt` on real MTR rails: a builder's new rail is created and claimed; another operator's delete
 by id and by node are refused; the owner's delete works.
+
+## Track access over services
+- `/railwaylink agreement track <trackOperator> <trainOperator> [hours]` (administrator of the track operator, or a server admin) lets the
+  train operator's services run over **all** of the track operator's rails in the current dimension, until revoked or expired
+  (`agreement revoke`, `agreement list`).
+- Enforced where MTR starts a vehicle: when a departure falls due, if the depot's generated main-route path crosses rails owned by an
+  operator that is neither the depot's own operator nor granted access, the departure does not start. A `DEPARTURE_BLOCKED` event
+  (CONFIRMED, once per departure, detail names the track owners) is published. Unowned rails never block; unowned depots are not restricted.
+- The answer is cached per depot for 5 s and nothing is computed while no rail is owned.
+- Limits: the check uses the depot's main-route path (siding-to-main and return paths are not checked); a blocked service is
+  skipped, not rerouted. Granting access applies within 5 s.
+
+Evidence: `TrackAccessTest` (ownership, agreement, expiry, revoke, dimension) and the GameTest `servicesNeedAccessToOtherOperatorsTrack`:
+real generated depot path, owned by another operator, run through MTR's real departure hook: runs with no owned track, blocked with
+exactly one event, runs under an agreement, blocked again after revocation.
