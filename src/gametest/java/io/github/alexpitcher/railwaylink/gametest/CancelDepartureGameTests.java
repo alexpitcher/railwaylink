@@ -148,6 +148,8 @@ public class CancelDepartureGameTests {
                 if (!betaRan.contains(controlIdx)) { h.fail("Beta's next departure " + controlIdx + " must run: " + betaRan); return; }
                 if (!alphaRan.contains(alphaIdx)) { h.fail("Alpha's adjacent departure " + alphaIdx + " must run: " + alphaRan); return; }
                 if (book.stateOf(key) != null || book.applied().size() != 1) { h.fail("cancellation must be consumed exactly once: " + book.applied()); return; }
+                var cancelled = io.github.alexpitcher.railwaylink.mtr.Events.log().recent(100).stream().filter(e -> e.type() == io.github.alexpitcher.railwaylink.core.event.ServiceEvent.Type.DEPARTURE_CANCELLED && e.sidingId() == f.betaSiding.getId()).toList();
+                if (cancelled.size() != 1 || cancelled.get(0).departureIndex() != cancelIdx || cancelled.get(0).status() != io.github.alexpitcher.railwaylink.core.event.ServiceEvent.Status.CONFIRMED) { h.fail("exactly one CONFIRMED cancel event for the cancelled departure expected, got " + cancelled); return; }
                 h.succeed();
             });
         });
