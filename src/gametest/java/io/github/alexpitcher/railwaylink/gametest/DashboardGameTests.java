@@ -82,6 +82,9 @@ public class DashboardGameTests {
             if (!"cancelled".equals(states.get(index + 2)) && states.containsKey(index + 2)) { h.fail("snapshot must show the cancellation: " + states); return; }
             if (!DashboardService.act(vb, req(String.format(svc, index, "release"))).get("ok").getAsBoolean()) { h.fail("Bob should release what he held"); return; }
 
+            String withdrawReq = "{\"type\":\"withdraw\",\"depot\":\"" + hex + "\",\"siding\":1,\"index\":%d}";
+            if (DashboardService.act(vb, req(String.format(withdrawReq, 0))).get("ok").getAsBoolean()) { h.fail("the station operator may not withdraw trains of the visiting depot"); return; }
+            if (DashboardService.act(va, req(String.format(withdrawReq, 987654))).get("ok").getAsBoolean()) { h.fail("withdrawing a train that does not exist must be refused"); return; }
             String clear = "{\"type\":\"depot\",\"op\":\"clear\",\"depot\":\"" + hex + "\"}";
             if (DashboardService.act(vb, req(clear)).get("ok").getAsBoolean()) { h.fail("the station operator may not clear the visiting depot"); return; }
             String dwellReq = "{\"type\":\"dwell\",\"station\":\"" + station.getHexId() + "\",\"seconds\":%d}";

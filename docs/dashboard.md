@@ -26,3 +26,5 @@ Regenerate/Clear/Deploy; each station shows dwell time with -5/+5.
 Verified: `DashboardGameTests.dashboardRepliesOnlyToPlayersAtTheBlock` (real block, fake player: snapshot only at the block,
 malformed JSON refused, unaffiliated player cannot operate a depot, out of reach gets nothing). **Not verified:** the screen's drawing
 and clicking in a real client (needs `gradlew runClient`, `/give @s railwaylink:railway_admin`, right-click).
+
+Also: **withdraw** one running train (own depots only; button beside each running train in the screen).
