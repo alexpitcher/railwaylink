@@ -1,0 +1,8 @@
+Third-party material
+
+(none vendored yet)
+
+Planned: selected hooks from TransitManager (https://github.com/DistrictOfJoban/TransitManager),
+MIT licence, Copyright (c) 2026 AmberFrost, at pinned revision
+de2b0b785c9ff662c48c03e875831b0138dd688d. The upstream MIT notice will be reproduced here
+and in each vendored file when code is added (issue #2).

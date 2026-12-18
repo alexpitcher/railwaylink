@@ -1,19 +1,46 @@
-name: Build
+name: CI
 on:
-  push:
   pull_request:
+  push:
+    branches: [main]
 permissions:
   contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
+    name: Build, unit tests, GameTests (Java 17, Forge 1.20.1, MTR 4.0.5)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - uses: gradle/actions/wrapper-validation@v4
       - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
+        with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
+      - name: Build and unit tests
+        run: ./gradlew build --stacktrace
+      # Boots a real headless Forge server with MTR and runs every @GameTest; non-zero exit on any failure.
+      - name: In-world GameTests
+        run: ./gradlew runGameTestServer --stacktrace
+      - name: Upload reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
         with:
-          gradle-version: '8.8'
-      - run: gradle build --no-daemon
+          name: reports
+          path: |
+            build/reports
+            build/test-results
+            run-gametest/logs
+          if-no-files-found: ignore
+
+      # Same policy as BorderLink: only tested main builds publish a playable jar.
+      - name: Upload tested main build
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: railwaylink-main-${{ github.sha }}
+          path: build/libs/railwaylink-*.jar
+          if-no-files-found: error
+          retention-days: 14

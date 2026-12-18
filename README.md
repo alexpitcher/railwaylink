@@ -8,4 +8,4 @@ First milestone: physical administration terminal, persistent operators and staf
 
 See [architecture](docs/architecture.md), [agent agreement](AGENTS.md), and [issues](https://github.com/alexpitcher/railwaylink/issues). Upstream: [TransitManager](https://github.com/DistrictOfJoban/TransitManager). Related: [BorderLink](https://github.com/alexpitcher/borderlink).
 
-Build: Java 17, Gradle 8.8, `gradle build`. Runtime controls are not implemented yet. MIT licence.
+Build: Java 17 (toolchain fetched automatically), `./gradlew build`; in-world tests: `./gradlew runGameTestServer`. Runtime controls are not implemented yet. Licence: All Rights Reserved for now (owner decision), see LICENSE and NOTICE.
