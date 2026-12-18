@@ -45,6 +45,14 @@ public final class MtrNetwork {
 
     public static boolean isAvailable(String dimension) { return SIMULATORS.containsKey(dimension); }
 
+    /** The id of the depot whose sidings include {@code sidingId}, or null (unknown dimension, or a siding with no depot). */
+    public static Long depotOfSiding(String dimension, long sidingId) {
+        return query(dimension, sim -> {
+            for (Depot d : sim.depots) for (Siding s : d.savedRails) if (s.getId() == sidingId) return d.getId();
+            return null;
+        }).orElse(null);
+    }
+
     public static List<DepotInfo> depots(String dimension) { return query(dimension, sim -> {
         List<DepotInfo> out = new ArrayList<>();
         for (Depot d : sim.depots) out.add(depotInfo(sim, d));

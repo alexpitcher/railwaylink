@@ -1,0 +1,99 @@
+package io.github.alexpitcher.railwaylink.gametest;
+
+import com.mojang.authlib.GameProfile;
+import io.github.alexpitcher.railwaylink.RailwayLink;
+import io.github.alexpitcher.railwaylink.ServerState;
+import io.github.alexpitcher.railwaylink.core.operator.AssetRef;
+import io.github.alexpitcher.railwaylink.core.operator.Role;
+import java.util.UUID;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraftforge.common.util.FakePlayerFactory;
+import net.minecraftforge.gametest.GameTestHolder;
+import net.minecraftforge.gametest.PrefixGameTestTemplate;
+import org.mtr.core.data.ClientData;
+import org.mtr.core.data.Depot;
+import org.mtr.core.operation.DeleteDataRequest;
+import org.mtr.core.operation.UpdateDataRequest;
+import org.mtr.core.serializer.JsonReader;
+import org.mtr.core.tool.Utilities;
+import org.mtr.mapping.holder.MinecraftServer;
+import org.mtr.mapping.holder.ServerPlayerEntity;
+import org.mtr.mod.packet.PacketDeleteData;
+import org.mtr.mod.packet.PacketUpdateData;
+
+/**
+ * Issue #6: the server-side veto on MTR's own edit packets, proven with real MTR packets sent as different players (Forge
+ * fake players: real ServerPlayers, permission level 0). The same packet classes the dashboard sends are run through MTR's
+ * own {@code runServer}, so this exercises the real entry point, not our wrapper.
+ */
+@GameTestHolder(RailwayLink.MOD_ID)
+@PrefixGameTestTemplate(false)
+public class NativeEditGuardGameTests {
+
+    private static Depot depotNamed(TwoOperatorFixture f, String name) {
+        for (Depot d : f.sim.depots) if (d.getName().equals(name)) return d;
+        return null;
+    }
+
+    /** An edit request for {@code existing} (same id) carrying a new name, built the way the dashboard does: from a copy. */
+    private static UpdateDataRequest rename(Depot existing, String newName) {
+        var scratch = new ClientData();
+        Depot copy = new Depot(new JsonReader(Utilities.getJsonObjectFromData(existing)), scratch);
+        copy.setName(newName);
+        return new UpdateDataRequest(scratch).addDepot(copy);
+    }
+
+    private static void send(GameTestHelper h, ServerPlayer who, org.mtr.mod.packet.PacketRequestResponseBase packet) {
+        packet.runServer(new MinecraftServer(h.getLevel().getServer()), new ServerPlayerEntity(who));
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 800_000)
+    public static void nativeEditsAreVetoedAcrossOperatorsAndLegacyAssetsStayOpen(GameTestHelper h) {
+        TwoOperatorFixture.build(h, f -> {
+            var level = h.getLevel();
+            var reg = ServerState.operators();
+            String opa = "ga" + f.suffixDigits(), opb = "gb" + f.suffixDigits();
+            ServerPlayer alice = FakePlayerFactory.get(level, new GameProfile(UUID.nameUUIDFromBytes("rl6-alice".getBytes()), "rl6_alice"));
+            ServerPlayer bob = FakePlayerFactory.get(level, new GameProfile(UUID.nameUUIDFromBytes("rl6-bob".getBytes()), "rl6_bob"));
+            ServerPlayer carol = FakePlayerFactory.get(level, new GameProfile(UUID.nameUUIDFromBytes("rl6-carol".getBytes()), "rl6_carol"));
+            Depot alpha = depotNamed(f, f.alphaDepot), beta = depotNamed(f, f.betaDepot);
+            if (alpha == null || beta == null) { h.fail("fixture depots missing"); return; }
+            reg.create("test", opa, "Alpha", 0);
+            reg.create("test", opb, "Beta", 0);
+            reg.setMember("test", opa, alice.getUUID(), Role.DISPATCHER, 0);
+            reg.setMember("test", opb, bob.getUUID(), Role.DISPATCHER, 0);
+            reg.assign("test", opa, new AssetRef(AssetRef.Kind.DEPOT, f.sim.dimension, alpha.getId()), 0);
+            reg.assign("test", opb, new AssetRef(AssetRef.Kind.DEPOT, f.sim.dimension, beta.getId()), 0);
+            String alphaName = f.alphaDepot, hacked = "HACKED " + f.suffixDigits(), renamed = "Alpha renamed " + f.suffixDigits();
+            long deniedBefore = reg.audit().stream().filter(e -> e.action().equals("denied")).count();
+
+            // 1. Bob (Beta's operator) renames Alpha's depot: vetoed, nothing changes.
+            send(h, bob, new PacketUpdateData(rename(alpha, hacked)));
+            h.runAfterDelay(40, () -> {
+                if (depotNamed(f, hacked) != null || depotNamed(f, alphaName) == null) { h.fail("Bob's rename of Alpha's depot must be vetoed"); return; }
+                // 2. Bob tries to delete Alpha's depot: vetoed, it still exists.
+                send(h, bob, new PacketDeleteData(new DeleteDataRequest().addDepotId(alpha.getId())));
+                h.runAfterDelay(40, () -> {
+                    if (depotNamed(f, alphaName) == null) { h.fail("Bob's delete of Alpha's depot must be vetoed"); return; }
+                    // 3. Alice (Alpha's operator) renames Alpha's depot: applied.
+                    send(h, alice, new PacketUpdateData(rename(alpha, renamed)));
+                    h.runAfterDelay(40, () -> {
+                        if (depotNamed(f, renamed) == null) { h.fail("Alice's rename of her own depot must be applied"); return; }
+                        // 4. Beta's depot has no operator now (legacy/unassigned): Carol, in no operator, may still edit it.
+                        reg.unassign("test", opb, new AssetRef(AssetRef.Kind.DEPOT, f.sim.dimension, beta.getId()), 1);
+                        String legacy = "Beta legacy edit " + f.suffixDigits();
+                        send(h, carol, new PacketUpdateData(rename(beta, legacy)));
+                        h.runAfterDelay(40, () -> {
+                            if (depotNamed(f, legacy) == null) { h.fail("an unassigned depot must stay editable (legacy preserved)"); return; }
+                            long denied = reg.audit().stream().filter(e -> e.action().equals("denied")).count() - deniedBefore;
+                            if (denied != 2) { h.fail("expected exactly the 2 vetoes in the audit log, got " + denied); return; }
+                            h.succeed();
+                        });
+                    });
+                });
+            });
+        });
+    }
+}
