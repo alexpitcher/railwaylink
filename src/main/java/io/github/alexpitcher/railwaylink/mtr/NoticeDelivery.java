@@ -1,0 +1,47 @@
+package io.github.alexpitcher.railwaylink.mtr;
+
+import io.github.alexpitcher.railwaylink.RailwayLink;
+import io.github.alexpitcher.railwaylink.ServerState;
+import io.github.alexpitcher.railwaylink.api.RailwayServiceEvent;
+import io.github.alexpitcher.railwaylink.core.notice.Notices;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraftforge.common.ForgeConfigSpec;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+
+/** Tells staff (and, if enabled, everyone in the dimension) about confirmed service events, in chat. */
+@Mod.EventBusSubscriber(modid = RailwayLink.MOD_ID)
+public final class NoticeDelivery {
+    public static final ForgeConfigSpec SPEC;
+    public static final ForgeConfigSpec.BooleanValue PUBLIC_ANNOUNCEMENTS;
+
+    static {
+        var b = new ForgeConfigSpec.Builder();
+        PUBLIC_ANNOUNCEMENTS = b.comment("Announce confirmed cancellations, holds and late departures to every player in the dimension (staff always get operational notices).")
+                .define("publicAnnouncements", false);
+        SPEC = b.build();
+    }
+
+    private NoticeDelivery() {}
+
+    @SubscribeEvent
+    public static void onEvent(RailwayServiceEvent evt) {
+        var e = evt.event();
+        var server = net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer();
+        if (server == null || e.subject() == null || !e.subject().startsWith("depot:")) return;
+        String subject = depotName(e.dimension(), e.subject().substring("depot:".length()));
+        var online = server.getPlayerList().getPlayers().stream()
+                .filter(p -> MtrNetwork.dimensionId(p.level().dimension().location().toString()).equals(e.dimension())).toList();
+        var lines = Notices.recipients(ServerState.operators(), e, subject, online.stream().map(ServerPlayer::getUUID).toList(), PUBLIC_ANNOUNCEMENTS.get());
+        for (ServerPlayer p : online) {
+            String line = lines.get(p.getUUID());
+            if (line != null) p.sendSystemMessage(Component.literal(line));
+        }
+    }
+
+    private static String depotName(String dim, String hex) {
+        for (var d : MtrNetwork.depots(dim)) if (d.ref().mtrId() == Long.parseUnsignedLong(hex, 16)) return d.name();
+        return "depot " + hex;
+    }
+}

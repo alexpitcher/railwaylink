@@ -95,6 +95,9 @@ public final class RailwayCommands {
                 .then(admin)
                 .then(agreement)
                 .then(depot)
+                .then(Commands.literal("announce").requires(s -> s.hasPermission(2))
+                        .then(Commands.literal("on").executes(c -> announce(c, true)))
+                        .then(Commands.literal("off").executes(c -> announce(c, false))))
                 .then(Commands.literal("events").executes(c -> events(c)).then(Commands.argument("count", IntegerArgumentType.integer(1, 100)).executes(c -> events(c))))
                 .then(Commands.literal("trains").then(Commands.argument("depot", StringArgumentType.string()).executes(c -> trains(c))))
                 .then(Commands.literal("dwell").then(Commands.argument("station", StringArgumentType.string())
@@ -312,6 +315,12 @@ public final class RailwayCommands {
             default -> fail(c, "Could not create the agreement: " + g.result());
         }
         return 0;
+    }
+
+    private static int announce(CommandContext<CommandSourceStack> c, boolean on) {
+        io.github.alexpitcher.railwaylink.mtr.NoticeDelivery.PUBLIC_ANNOUNCEMENTS.set(on);
+        io.github.alexpitcher.railwaylink.mtr.NoticeDelivery.SPEC.save();
+        return say(c, "Public announcements of confirmed cancellations, holds and late departures are " + (on ? "on" : "off") + ". Operator staff always get operational notices.");
     }
 
     private static int agreementTrack(CommandContext<CommandSourceStack> c, int hours) throws CommandSyntaxException {
