@@ -1,0 +1,70 @@
+package io.github.alexpitcher.railwaylink.mtr;
+
+import io.github.alexpitcher.railwaylink.core.cancel.CancellationBook;
+import java.lang.reflect.Proxy;
+import org.mtr.core.data.Siding;
+import org.mtr.core.simulation.Simulator;
+
+/** Called from {@code SidingMixin} on MTR's simulator thread. Keep it small, allocation-free when nothing is cancelled. */
+public final class SidingHooks {
+
+    private SidingHooks() {}
+
+    private static String dimensionOf(Siding siding) {
+        return DataAccess.dimensionOf(siding);
+    }
+
+    /** MTR says departure {@code due} (or -1) is due for this siding: return -1 instead if it has been cancelled. */
+    public static int filterDue(Siding siding, int due) {
+        CancellationBook book = Cancellations.book();
+        String dim = dimensionOf(siding);
+        if (dim == null) return due;
+        boolean sup = book.onDue(dim, siding.getId(), due);
+        return sup ? -1 : due;
+    }
+
+    private static java.lang.reflect.Method iterate;
+
+    /** Replaces MTR's call to its private {@code iterateArrivals}: same call, with cancelled departures filtered out of the consumer. */
+    public static void iterateArrivals(Siding siding, long a, long b, long c, long d, Object consumer) {
+        try {
+            java.lang.reflect.Method m;
+            synchronized (SidingHooks.class) {
+                if (iterate == null) {
+                    iterate = Siding.class.getDeclaredMethod("iterateArrivals", long.class, long.class, long.class, long.class,
+                            Class.forName("org.mtr.core.data.Siding$ArrivalConsumer"));
+                    iterate.setAccessible(true);
+                }
+                m = iterate;
+            }
+            m.invoke(siding, a, b, c, d, filterArrivals(siding, consumer));
+        } catch (java.lang.reflect.InvocationTargetException e) {
+            sneaky(e.getCause());
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("MTR 4.0.5 Siding.iterateArrivals not as pinned: " + e, e);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T extends Throwable> void sneaky(Throwable t) throws T { throw (T) t; }
+
+    /**
+     * Wraps MTR's package-private {@code Siding.ArrivalConsumer} so cancelled departure indices never reach it. The
+     * consumer's 8th parameter is the departure index (checked against MTR 4.0.5's bytecode and by a GameTest).
+     */
+    public static Object filterArrivals(Siding siding, Object consumer) {
+        CancellationBook book = Cancellations.book();
+        if (consumer == null || book.activeCount() == 0) return consumer;
+        String dim = dimensionOf(siding);
+        if (dim == null || !book.hasAnyFor(dim, siding.getId())) return consumer;
+        long id = siding.getId();
+        return Proxy.newProxyInstance(consumer.getClass().getClassLoader(), consumer.getClass().getInterfaces(), (proxy, method, args) -> {
+            if ("accept".equals(method.getName()) && args != null && args.length == 9
+                    && args[7] instanceof Integer index && book.hidesFromPredictions(dim, id, index)) {
+                return null;
+            }
+            method.setAccessible(true);
+            try { return method.invoke(consumer, args); } catch (java.lang.reflect.InvocationTargetException e) { throw e.getCause(); }
+        });
+    }
+}

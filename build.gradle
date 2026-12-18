@@ -24,6 +24,8 @@ minecraft {
     runs {
         configureEach {
             workingDirectory project.file('run')
+            // Dev runs have no jar manifest, so name the mixin config explicitly (the shipped jar uses its manifest like MTR does).
+            args '-mixin.config', 'railwaylink.mixins.json'
             property 'mixin.env.remapRefMap', 'true'
             property 'mixin.env.refMapRemappingFile', "${projectDir}/build/createSrgToMcp/output.srg"
             mods { "${mod_id}" { source sourceSets.main; source sourceSets.gametest } }
@@ -49,9 +51,14 @@ if (!mtrJar.exists()) {
     java.nio.file.Files.move(tmp.toPath(), mtrJar.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
 }
 if (digest(mtrJar) != mtr_sha1) throw new GradleException('Cached MTR checksum mismatch')
-repositories { flatDir { dirs mtrJar.parentFile } }
+repositories {
+    flatDir { dirs mtrJar.parentFile }
+    maven { url = 'https://repo.spongepowered.org/repository/maven-public/' }
+}
 dependencies {
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
+    // Provided at runtime by Forge itself; only the annotations are needed to compile the narrow MTR hooks.
+    compileOnly 'org.spongepowered:mixin:0.8.5'
     compileOnly fg.deobf("local:mtr:${mtr_version}")
     runtimeOnly fg.deobf("local:mtr:${mtr_version}")
     testImplementation files(mtrJar)
@@ -73,7 +80,7 @@ tasks.named('processResources', ProcessResources) {
     filesMatching(['META-INF/mods.toml']) { expand props + [project: project] }
 }
 tasks.named('jar', Jar) {
-    manifest { attributes('Implementation-Title': project.name, 'Implementation-Version': project.jar.archiveVersion) }
+    manifest { attributes('Implementation-Title': project.name, 'Implementation-Version': project.jar.archiveVersion, 'MixinConfigs': 'railwaylink.mixins.json') }
     from('LICENSE') { into 'META-INF' }
     from('NOTICE') { into 'META-INF' }
     finalizedBy 'reobfJar'
