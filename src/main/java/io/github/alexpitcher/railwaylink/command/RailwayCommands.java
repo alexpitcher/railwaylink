@@ -17,6 +17,7 @@ import io.github.alexpitcher.railwaylink.core.operator.Operator;
 import io.github.alexpitcher.railwaylink.core.operator.OperatorRegistry;
 import io.github.alexpitcher.railwaylink.core.operator.Role;
 import io.github.alexpitcher.railwaylink.mtr.Cancellations;
+import io.github.alexpitcher.railwaylink.mtr.Holds;
 import io.github.alexpitcher.railwaylink.mtr.MtrNetwork;
 import java.util.ArrayList;
 import java.util.List;
@@ -71,10 +72,16 @@ public final class RailwayCommands {
                 .then(Commands.literal("services").then(Commands.argument("depot", StringArgumentType.string()).executes(c -> services(c))))
                 .then(Commands.literal("cancel").then(Commands.argument("depot", StringArgumentType.string())
                         .then(Commands.argument("siding", IntegerArgumentType.integer(1))
-                                .then(Commands.argument("index", IntegerArgumentType.integer(0)).executes(c -> control(c, true))))))
+                                .then(Commands.argument("index", IntegerArgumentType.integer(0)).executes(c -> control(c, Action.CANCEL))))))
                 .then(Commands.literal("reinstate").then(Commands.argument("depot", StringArgumentType.string())
                         .then(Commands.argument("siding", IntegerArgumentType.integer(1))
-                                .then(Commands.argument("index", IntegerArgumentType.integer(0)).executes(c -> control(c, false))))))
+                                .then(Commands.argument("index", IntegerArgumentType.integer(0)).executes(c -> control(c, Action.REINSTATE))))))
+                .then(Commands.literal("hold").then(Commands.argument("depot", StringArgumentType.string())
+                        .then(Commands.argument("siding", IntegerArgumentType.integer(1))
+                                .then(Commands.argument("index", IntegerArgumentType.integer(0)).executes(c -> control(c, Action.HOLD))))))
+                .then(Commands.literal("release").then(Commands.argument("depot", StringArgumentType.string())
+                        .then(Commands.argument("siding", IntegerArgumentType.integer(1))
+                                .then(Commands.argument("index", IntegerArgumentType.integer(0)).executes(c -> control(c, Action.RELEASE))))))
                 .then(Commands.literal("audit").requires(s -> s.hasPermission(2)).executes(c -> audit(c))));
     }
 
@@ -236,14 +243,33 @@ public final class RailwayCommands {
         var ups = MtrNetwork.upcoming(dim(c), depot.ref().mtrId(), 12);
         say(c, depot.name() + " (operator: " + ownerLabel(depot.ref()) + ") - next departures:");
         for (var u : ups) {
-            var st = Cancellations.book().stateOf(new CancellationBook.Key(dim(c), u.sidingId(), u.index()));
-            say(c, "  siding " + u.sidingOrdinal() + " #" + u.index() + " in " + (u.inMillis() / 1000) + "s" + (st == null ? "" : "  [CANCELLED, " + st.name().toLowerCase(Locale.ROOT).replace('_', ' ') + "]"));
+            var key = new CancellationBook.Key(dim(c), u.sidingId(), u.index());
+            var st = Cancellations.book().stateOf(key);
+            var hs = Holds.book().stateOf(key);
+            String tag = st != null ? "  [CANCELLED, " + st.name().toLowerCase(Locale.ROOT).replace('_', ' ') + "]"
+                    : hs != null ? "  [HOLD, " + hs.name().toLowerCase(Locale.ROOT) + "]" : "";
+            say(c, "  siding " + u.sidingOrdinal() + " #" + u.index() + " in " + (u.inMillis() / 1000) + "s" + tag);
         }
         if (ups.isEmpty()) say(c, "  none scheduled (has the depot generated its timetable?)");
         return ups.size();
     }
 
-    private static int control(CommandContext<CommandSourceStack> c, boolean cancel) throws CommandSyntaxException {
+    private enum Action { CANCEL, REINSTATE, HOLD, RELEASE }
+
+    private static ServiceControls.Result apply(Action act, CommandSourceStack s, AssetRef depot, String dim, long sidingId, int index) {
+        var reg = reg();
+        String actor = actorLabel(s);
+        UUID who = actorId(s);
+        boolean admin = s.hasPermission(2);
+        return switch (act) {
+            case CANCEL -> ServiceControls.cancel(reg, Cancellations.book(), actor, who, admin, depot, dim, sidingId, index, now());
+            case REINSTATE -> ServiceControls.reinstate(reg, Cancellations.book(), actor, who, admin, depot, dim, sidingId, index, now());
+            case HOLD -> ServiceControls.hold(reg, Cancellations.book(), Holds.book(), actor, who, admin, depot, dim, sidingId, index, now());
+            case RELEASE -> ServiceControls.release(reg, Holds.book(), actor, who, admin, depot, dim, sidingId, index, now());
+        };
+    }
+
+    private static int control(CommandContext<CommandSourceStack> c, Action act) throws CommandSyntaxException {
         var s = c.getSource();
         var depot = oneDepot(c, StringArgumentType.getString(c, "depot"));
         int ordinal = IntegerArgumentType.getInteger(c, "siding");
@@ -252,14 +278,12 @@ public final class RailwayCommands {
         // Authorisation first, so a stranger learns nothing about the depot's sidings or departures.
         boolean admin = s.hasPermission(2);
         if (!reg().canControl(actorId(s), admin, depot.ref())) {
-            ServiceControls.cancel(reg(), Cancellations.book(), actorLabel(s), actorId(s), admin, depot.ref(), dim(c), -1, -1, now()); // records the refusal
+            apply(act, s, depot.ref(), dim(c), -1, -1); // records the refusal
             fail(c, "You may not control " + depot.name() + ": it belongs to " + ownerLabel(depot.ref()) + ".");
         }
         if (siding == null) fail(c, depot.name() + " has no siding " + ordinal + " (1-" + depot.sidings().size() + ").");
         if (index >= siding.departures().length) fail(c, "Siding " + ordinal + " has departures #0-#" + (siding.departures().length - 1) + ".");
-        var res = cancel
-                ? ServiceControls.cancel(reg(), Cancellations.book(), actorLabel(s), actorId(s), admin, depot.ref(), dim(c), siding.id(), index, now())
-                : ServiceControls.reinstate(reg(), Cancellations.book(), actorLabel(s), actorId(s), admin, depot.ref(), dim(c), siding.id(), index, now());
+        var res = apply(act, s, depot.ref(), dim(c), siding.id(), index);
         String where = depot.name() + " siding " + ordinal + " #" + index;
         return switch (res) {
             case PENDING -> say(c, "Cancelled " + where + ". It will not run the next time it is due (pending until then).");
@@ -268,6 +292,13 @@ public final class RailwayCommands {
             case NOT_CANCELLED -> say(c, where + " was not cancelled.");
             case TOO_LATE_IN_PROGRESS -> fail(c, where + " is being applied right now; try again in a moment.");
             case DENIED -> fail(c, "Not permitted.");
+            case HOLD_PENDING -> say(c, "Holding " + where + ". It waits when it falls due, and leaves late once you release it.");
+            case ALREADY_HELD -> say(c, where + " is already held.");
+            case RELEASING -> say(c, "Released " + where + ". Its vehicle leaves late, at the next scheduler tick.");
+            case HOLD_WITHDRAWN -> say(c, "Hold on " + where + " withdrawn before it fell due; nothing was delayed.");
+            case ALREADY_RELEASING -> say(c, where + " is already released.");
+            case NOT_HELD -> say(c, where + " was not held.");
+            case IS_CANCELLED -> fail(c, where + " is cancelled; reinstate it first if you want to hold it instead.");
         };
     }
 }

@@ -1,17 +1,20 @@
 package io.github.alexpitcher.railwaylink.core.control;
 
 import io.github.alexpitcher.railwaylink.core.cancel.CancellationBook;
+import io.github.alexpitcher.railwaylink.core.cancel.HoldBook;
 import io.github.alexpitcher.railwaylink.core.operator.AssetRef;
 import io.github.alexpitcher.railwaylink.core.operator.OperatorRegistry;
 import java.util.UUID;
 
 /**
- * Cancel / reinstate one scheduled departure, after checking the actor owns the depot. Pure Java. Every attempt,
- * including refusals, goes to the audit trail. "Cancel" is pending until MTR next reaches that departure; the book
- * reports when it has applied.
+ * Cancel / reinstate / hold / release one scheduled departure, after checking the actor owns the depot. Pure Java. Every
+ * attempt, including refusals, goes to the audit trail. A cancel or hold is pending until MTR next reaches that departure.
  */
 public final class ServiceControls {
-    public enum Result { PENDING, ALREADY_PENDING, REINSTATED, NOT_CANCELLED, TOO_LATE_IN_PROGRESS, DENIED }
+    public enum Result {
+        PENDING, ALREADY_PENDING, REINSTATED, NOT_CANCELLED, TOO_LATE_IN_PROGRESS, DENIED,
+        HOLD_PENDING, ALREADY_HELD, RELEASING, HOLD_WITHDRAWN, ALREADY_RELEASING, NOT_HELD, IS_CANCELLED
+    }
 
     private ServiceControls() {}
 
@@ -47,6 +50,39 @@ public final class ServiceControls {
             default -> throw new IllegalStateException("unexpected " + outcome);
         };
         reg.log(actor, "reinstate", depot + " siding " + sidingId + " #" + index + " -> " + r, now);
+        return r;
+    }
+
+    /** Delay one departure until released. Refused for an already cancelled departure (it would never start anyway). */
+    public static Result hold(OperatorRegistry reg, CancellationBook cancels, HoldBook holds, String actor, UUID player, boolean serverAdmin,
+                              AssetRef depot, String dimension, long sidingId, int index, long now) {
+        if (!reg.canControl(player, serverAdmin, depot)) {
+            reg.log(actor, "denied", "hold " + depot + " siding " + sidingId + " #" + index, now);
+            return Result.DENIED;
+        }
+        var key = new CancellationBook.Key(dimension, sidingId, index);
+        Result r;
+        if (cancels.stateOf(key) != null) r = Result.IS_CANCELLED;
+        else r = holds.hold(key) == HoldBook.Outcome.ACCEPTED ? Result.HOLD_PENDING : Result.ALREADY_HELD;
+        reg.log(actor, "hold", depot + " siding " + sidingId + " #" + index + " -> " + r, now);
+        return r;
+    }
+
+    /** Let a held departure go (it starts late), or withdraw a hold whose departure has not fallen due yet. */
+    public static Result release(OperatorRegistry reg, HoldBook holds, String actor, UUID player, boolean serverAdmin,
+                                 AssetRef depot, String dimension, long sidingId, int index, long now) {
+        if (!reg.canControl(player, serverAdmin, depot)) {
+            reg.log(actor, "denied", "release " + depot + " siding " + sidingId + " #" + index, now);
+            return Result.DENIED;
+        }
+        Result r = switch (holds.release(new CancellationBook.Key(dimension, sidingId, index))) {
+            case RELEASING -> Result.RELEASING;
+            case WITHDRAWN -> Result.HOLD_WITHDRAWN;
+            case ALREADY_RELEASING -> Result.ALREADY_RELEASING;
+            case NOT_HELD -> Result.NOT_HELD;
+            default -> throw new IllegalStateException("unexpected release outcome");
+        };
+        reg.log(actor, "release", depot + " siding " + sidingId + " #" + index + " -> " + r, now);
         return r;
     }
 }
