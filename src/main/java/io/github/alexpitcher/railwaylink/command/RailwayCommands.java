@@ -62,12 +62,16 @@ public final class RailwayCommands {
                         .then(Commands.literal("dispatcher").executes(c -> member(c, Role.DISPATCHER)))))
                 .then(Commands.literal("remove").then(Commands.argument("player", GameProfileArgument.gameProfile()).executes(c -> unmember(c))))));
         for (AssetRef.Kind kind : AssetRef.Kind.values()) {
+            if (kind == AssetRef.Kind.RAIL) continue; // track is claimed by area (claimtrack), not by name
             String word = kind.name().toLowerCase(Locale.ROOT);
             admin.then(Commands.literal("assign").then(Commands.argument("id", StringArgumentType.word())
                     .then(Commands.literal(word).then(Commands.argument("name", StringArgumentType.string()).executes(c -> assign(c, kind, true))))));
             admin.then(Commands.literal("unassign").then(Commands.argument("id", StringArgumentType.word())
                     .then(Commands.literal(word).then(Commands.argument("name", StringArgumentType.string()).executes(c -> assign(c, kind, false))))));
         }
+        admin.then(Commands.literal("claimtrack").then(Commands.argument("id", StringArgumentType.word())
+                .then(Commands.argument("radius", IntegerArgumentType.integer(1, 2000)).executes(c -> claimTrack(c, true))))
+                .then(Commands.literal("release").then(Commands.argument("radius", IntegerArgumentType.integer(1, 2000)).executes(c -> claimTrack(c, false)))));
         LiteralArgumentBuilder<CommandSourceStack> agreement = Commands.literal("agreement");
         agreement.then(Commands.literal("list").executes(c -> agreementList(c)));
         agreement.then(Commands.literal("revoke").then(Commands.argument("id", StringArgumentType.word()).executes(c -> agreementRevoke(c))));
@@ -181,7 +185,9 @@ public final class RailwayCommands {
         if (op == null) fail(c, "Unknown operator.");
         say(c, op.id() + ": " + op.name());
         op.members().forEach((u, r) -> say(c, "  " + r.name().toLowerCase(Locale.ROOT) + " " + name(c, u)));
-        op.assets().forEach(a -> say(c, "  " + a.kind().name().toLowerCase(Locale.ROOT) + " " + assetName(a)));
+        op.assets().stream().filter(a -> a.kind() != AssetRef.Kind.RAIL).forEach(a -> say(c, "  " + a.kind().name().toLowerCase(Locale.ROOT) + " " + assetName(a)));
+        long rails = op.assets().stream().filter(a -> a.kind() == AssetRef.Kind.RAIL).count();
+        if (rails > 0) say(c, "  " + rails + " rails");
         return 1;
     }
 
@@ -240,6 +246,26 @@ public final class RailwayCommands {
         return say(c, (add ? "Assigned " : "Unassigned ") + kind.name().toLowerCase(Locale.ROOT) + " " + name + (add ? " to " : " from ") + id + ".");
     }
 
+
+    /** Assigns (or releases) every unowned (or owned) rail with a node within the radius of the caller to an operator. */
+    private static int claimTrack(CommandContext<CommandSourceStack> c, boolean claim) throws CommandSyntaxException {
+        if (!MtrNetwork.isAvailable(dim(c))) fail(c, "MTR has no data for this dimension yet.");
+        var pos = c.getSource().getPosition();
+        int radius = IntegerArgumentType.getInteger(c, "radius");
+        String id = claim ? StringArgumentType.getString(c, "id") : null;
+        int changed = 0;
+        for (long key : MtrNetwork.railsNear(dim(c), pos.x, pos.y, pos.z, radius)) {
+            var ref = new AssetRef(AssetRef.Kind.RAIL, dim(c), key);
+            if (claim) {
+                if (reg().ownerOf(ref).isPresent()) continue;
+                if (reg().assign(actorLabel(c.getSource()), id, ref, now()) == OperatorRegistry.Result.OK) changed++;
+            } else {
+                var owner = reg().ownerOf(ref);
+                if (owner.isPresent() && reg().unassign(actorLabel(c.getSource()), owner.get().id(), ref, now()) == OperatorRegistry.Result.OK) changed++;
+            }
+        }
+        return say(c, (claim ? "Assigned " + changed + " unowned rail(s) within " + radius + " blocks to " + id + "." : "Released " + changed + " rail(s) within " + radius + " blocks."));
+    }
 
     private static MtrNetwork.StationInfo oneStation(CommandContext<CommandSourceStack> c, String name) throws CommandSyntaxException {
         if (!MtrNetwork.isAvailable(dim(c))) fail(c, "MTR has no data for this dimension yet.");

@@ -60,7 +60,48 @@ public final class MtrNetwork {
             case DEPOT -> sim.depots.stream().anyMatch(d -> d.getId() == asset.mtrId());
             case ROUTE -> sim.routes.stream().anyMatch(r -> r.getId() == asset.mtrId());
             case STATION -> sim.stations.stream().anyMatch(s -> s.getId() == asset.mtrId());
+            case RAIL -> sim.railIdMap.keySet().stream().anyMatch(h -> railKey(h) == asset.mtrId());
         }).orElse(true);
+    }
+
+    /** A rail's MTR id is a string (two position hashes); ownership is keyed by a stable 64-bit hash of it (FNV-1a). */
+    public static long railKey(String hex) {
+        long h = 0xcbf29ce484222325L;
+        for (int i = 0; i < hex.length(); i++) { h ^= hex.charAt(i); h *= 0x100000001b3L; }
+        return h;
+    }
+
+    /** The id MTR gives the rail between two positions. */
+    public static String railHex(long[] pair) {
+        return org.mtr.core.data.TwoPositionsBase.getHexId(new org.mtr.core.data.Position(pair[0], pair[1], pair[2]), new org.mtr.core.data.Position(pair[3], pair[4], pair[5]));
+    }
+
+    /** Keys of the rails that touch a node position. */
+    public static java.util.Set<Long> railsAtNode(String dimension, long x, long y, long z) {
+        return query(dimension, sim -> {
+            java.util.Set<Long> out = new java.util.LinkedHashSet<>();
+            var map = sim.positionsToRail.get(new org.mtr.core.data.Position(x, y, z));
+            if (map != null) for (var r : map.values()) out.add(railKey(r.getHexId()));
+            return out;
+        }).orElse(new java.util.LinkedHashSet<>());
+    }
+
+    /** Keys of every rail with a node within {@code radius} blocks (horizontally and vertically) of a point. */
+    public static java.util.Set<Long> railsNear(String dimension, double x, double y, double z, double radius) {
+        return query(dimension, sim -> {
+            java.util.Set<Long> out = new java.util.LinkedHashSet<>();
+            double r2 = radius * radius;
+            for (var entry : sim.positionsToRail.entrySet()) {
+                if (dist2(entry.getKey(), x, y, z) > r2) continue;
+                for (var rail : entry.getValue().values()) out.add(railKey(rail.getHexId()));
+            }
+            return out;
+        }).orElse(new java.util.LinkedHashSet<>());
+    }
+
+    private static double dist2(org.mtr.core.data.Position p, double x, double y, double z) {
+        double dx = p.getX() - x, dy = p.getY() - y, dz = p.getZ() - z;
+        return dx * dx + dy * dy + dz * dz;
     }
     /** The id of the depot whose sidings include {@code sidingId}, or null (unknown dimension, or a siding with no depot). */
     public static Long depotOfSiding(String dimension, long sidingId) {
