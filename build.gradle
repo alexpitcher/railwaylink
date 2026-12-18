@@ -79,3 +79,9 @@ tasks.named('jar', Jar) {
     finalizedBy 'reobfJar'
 }
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+
+// MTR persists its network under <world>/mtr and GameTestServer reuses the world directory, so a second run would load the
+// previous run's fixture. Every GameTest run starts from a clean world.
+tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+    doFirst { delete project.file('run-gametest/world') }
+}

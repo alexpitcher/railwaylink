@@ -1,0 +1,163 @@
+package io.github.alexpitcher.railwaylink.gametest;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+import net.minecraft.gametest.framework.GameTestHelper;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.mtr.core.data.*;
+import org.mtr.core.operation.UpdateDataRequest;
+import org.mtr.core.simulation.Simulator;
+import org.mtr.core.tool.Angle;
+import org.mtr.libraries.it.unimi.dsi.fastutil.longs.LongArrayList;
+import org.mtr.libraries.it.unimi.dsi.fastutil.objects.ObjectArrayList;
+
+/**
+ * A reusable railway for tests (issue #1): two stations (Alpha Central, Beta Terminal), each with one platform, and two
+ * services that BOTH call at those platforms but are run from different depots, so a future operator registry can own one
+ * each. Everything is created through MTR's own {@code update_data} on a real headless server and path generation is MTR's
+ * own, so the departures are MTR's real schedule, not hand-made objects.
+ *
+ * <p>Layout along +x at z=0: Alpha siding (-60..-20) and Beta siding (-130..-90) in series, joined to platform A
+ * (20..60), then track to platform B (120..160) and beyond. Both depots therefore run over the same platforms and track.
+ *
+ * <p>Test-only (it reads MTR's private simulator via {@link MtrAccess}).
+ */
+final class TwoOperatorFixture {
+    static final String ALPHA_DEPOT = "Alpha Depot", BETA_DEPOT = "Beta Depot";
+    static final String ALPHA_ROUTE = "Alpha to Beta", BETA_ROUTE = "Beta Express";
+    private static final Logger LOG = LogManager.getLogger("RailwayLinkFixture");
+    private static final int Y = 64, Z = 0;
+
+    final Simulator sim;
+    Platform platformA, platformB;
+    Siding alphaSiding, betaSiding;
+    Route alphaRoute, betaRoute;
+
+    private TwoOperatorFixture(Simulator sim) { this.sim = sim; }
+
+    /** Builds the railway and calls {@code ready} once both depots generated paths and have scheduled departures, or fails the test. */
+    static void build(GameTestHelper h, Consumer<TwoOperatorFixture> ready) {
+        h.runAfterDelay(20, () -> {
+            Simulator sim = MtrAccess.overworld(h.getLevel());
+            if (sim == null) { h.fail("MTR has no simulator for the overworld; simulators=" + MtrAccess.simulators().size()); return; }
+            TwoOperatorFixture f = new TwoOperatorFixture(sim);
+            f.network(h);
+            h.runAfterDelay(40, () -> f.services(h, ready));
+        });
+    }
+
+    private static Rail rail(int x1, int x2, int kind) {
+        Position a = new Position(x1, Y, Z), b = new Position(x2, Y, Z);
+        ObjectArrayList<String> styles = new ObjectArrayList<>();
+        return switch (kind) {
+            case 1 -> Rail.newPlatformRail(a, Angle.E, b, Angle.W, Rail.Shape.QUADRATIC, 0, styles, TransportMode.TRAIN);
+            case 2 -> Rail.newSidingRail(a, Angle.E, b, Angle.W, Rail.Shape.QUADRATIC, 0, styles, TransportMode.TRAIN);
+            default -> Rail.newRail(a, Angle.E, b, Angle.W, Rail.Shape.QUADRATIC, 0, styles, 80, 80, false, false, true, true, false, TransportMode.TRAIN);
+        };
+    }
+
+    private void network(GameTestHelper h) {
+        ClientData scratch = new ClientData();
+        UpdateDataRequest req = new UpdateDataRequest(scratch);
+        String[] names = {"Alpha Central", "Beta Terminal"};
+        int[][] boxes = {{20, 60}, {120, 160}};
+        for (int i = 0; i < 2; i++) {
+            Station st = new Station(scratch);
+            st.setName(names[i]);
+            st.setCorners(new Position(boxes[i][0] - 5, Y - 2, Z - 10), new Position(boxes[i][1] + 5, Y + 6, Z + 10));
+            req.addStation(st);
+            req.addRail(rail(boxes[i][0], boxes[i][1], 1));
+        }
+        req.addRail(rail(-130, -90, 2));  // Beta siding
+        req.addRail(rail(-90, -60, 0));   // Beta siding -> Alpha siding
+        req.addRail(rail(-60, -20, 2));   // Alpha siding
+        req.addRail(rail(-20, 20, 0));    // Alpha siding -> platform A
+        req.addRail(rail(60, 120, 0));    // A -> B
+        req.addRail(rail(160, 200, 0));   // beyond B
+        MtrAccess.update(h.getLevel().getServer(), h.getLevel(), req);
+    }
+
+    private Depot depot(ClientData scratch, String name, Route route, int minX, int maxX, int perHour) {
+        Depot d = new Depot(TransportMode.TRAIN, scratch);
+        d.setName(name);
+        d.setColor(route.getColor());
+        d.setCorners(new Position(minX, Y - 3, Z - 10), new Position(maxX, Y + 6, Z + 10));
+        d.getRouteIds().add(route.getId());
+        d.setUseRealTime(false);
+        for (int hour = 0; hour < 24; hour++) d.setFrequency(hour, perHour);
+        return d;
+    }
+
+    private Route route(ClientData scratch, String name, int colour, List<Platform> plats) {
+        Route r = new Route(TransportMode.TRAIN, scratch);
+        r.setName(name);
+        r.setColor(colour);
+        for (Platform p : plats) r.getRoutePlatforms().add(new RoutePlatformData(p.getId()));
+        return r;
+    }
+
+    private void services(GameTestHelper h, Consumer<TwoOperatorFixture> ready) {
+        if (sim.stations.size() != 2 || sim.platforms.size() != 2 || sim.sidings.size() != 2) {
+            h.fail("expected 2 stations, 2 platforms, 2 sidings; got " + sim.stations.size() + "/" + sim.platforms.size() + "/" + sim.sidings.size());
+            return;
+        }
+        List<Platform> plats = new ArrayList<>(sim.platforms);
+        plats.sort((a, b) -> Long.compare(a.getMidPosition().getX(), b.getMidPosition().getX()));
+        platformA = plats.get(0);
+        platformB = plats.get(1);
+        ClientData scratch = new ClientData();
+        Route alpha = route(scratch, ALPHA_ROUTE, 0x2255CC, plats);
+        Route beta = route(scratch, BETA_ROUTE, 0xE5484D, plats);
+        UpdateDataRequest req = new UpdateDataRequest(scratch).addRoute(alpha).addRoute(beta)
+                .addDepot(depot(scratch, ALPHA_DEPOT, alpha, -65, -15, 12))
+                .addDepot(depot(scratch, BETA_DEPOT, beta, -135, -85, 10));
+        MtrAccess.update(h.getLevel().getServer(), h.getLevel(), req);
+        h.runAfterDelay(40, () -> {
+            sim.run(() -> {
+                for (Siding sd : sim.sidings) {
+                    ObjectArrayList<VehicleCar> cars = new ObjectArrayList<>();
+                    cars.add(new VehicleCar("fixture_car", 20, 3, 4, 16, 0, 0));
+                    sd.setVehicleCars(cars);
+                    sd.setMaxVehicles(2);
+                }
+                Depot.generateDepotsByName(sim, ALPHA_DEPOT);
+                Depot.generateDepotsByName(sim, BETA_DEPOT);
+            });
+            poll(h, ready, 0);
+        });
+    }
+
+    private void poll(GameTestHelper h, Consumer<TwoOperatorFixture> ready, int n) {
+        h.runAfterDelay(40, () -> {
+            boolean ok = sim.depots.size() == 2;
+            for (Depot d : sim.depots) {
+                LOG.info("fixture: depot '{}' status={} path={}", d.getName(), d.getLastGeneratedStatus(), d.getPath().size());
+                ok &= d.getLastGeneratedStatus() == Depot.GeneratedStatus.SUCCESSFUL;
+            }
+            if (ok) {
+                for (Siding sd : sim.sidings) {
+                    Depot owner = depotOf(sd);
+                    if (owner == null) { h.fail("siding " + sd.getName() + " is in no depot"); return; }
+                    if (owner.getName().equals(ALPHA_DEPOT)) alphaSiding = sd; else betaSiding = sd;
+                }
+                for (Route r : sim.routes) { if (r.getName().equals(ALPHA_ROUTE)) alphaRoute = r; else if (r.getName().equals(BETA_ROUTE)) betaRoute = r; }
+                if (alphaSiding != null && betaSiding != null && MtrAccess.departures(alphaSiding).size() >= 3 && MtrAccess.departures(betaSiding).size() >= 3) {
+                    ready.accept(this);
+                    return;
+                }
+            }
+            if (n > 25) { h.fail("depots did not reach SUCCESSFUL with scheduled departures; depots=" + sim.depots.size()); return; }
+            poll(h, ready, n + 1);
+        });
+    }
+
+    private Depot depotOf(Siding sd) {
+        for (Depot d : sim.depots) if (d.inArea(sd.getMidPosition())) return d;
+        return null;
+    }
+
+    /** Departure times (MTR millis) of one depot's siding. */
+    LongArrayList departuresOf(Siding siding) { return MtrAccess.departures(siding); }
+}
