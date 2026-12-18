@@ -18,7 +18,7 @@ public final class NativeEditHooks {
         ServerPlayer player = holder.data;
         String dim = MtrNetwork.dimensionId(player.level().dimension().location().toString());
         var verdict = NativeEditGuard.decide(ServerState.operators(), player.getUUID(), player.hasPermissions(2), dim, touched,
-                sidingId -> MtrNetwork.depotOfSiding(dim, sidingId));
+                sidingId -> MtrNetwork.depotOfSiding(dim, sidingId), platformId -> MtrNetwork.stationOfPlatform(dim, platformId));
         if (verdict.allowed()) return false;
         ServerState.operators().log(player.getUUID().toString(), "denied", "native MTR edit of " + verdict.blocked() + " (owned by " + verdict.owners() + ")", System.currentTimeMillis());
         player.sendSystemMessage(Component.literal("RailwayLink: that edit touches assets of another operator (" + String.join(", ", verdict.owners())

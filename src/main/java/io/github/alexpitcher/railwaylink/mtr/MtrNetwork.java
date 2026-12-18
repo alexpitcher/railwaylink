@@ -45,6 +45,14 @@ public final class MtrNetwork {
 
     public static boolean isAvailable(String dimension) { return SIMULATORS.containsKey(dimension); }
 
+
+    /** The id of the station a platform belongs to, or null (unknown dimension or platform not in a station). */
+    public static Long stationOfPlatform(String dimension, long platformId) {
+        return query(dimension, sim -> {
+            for (var p : sim.platforms) if (p.getId() == platformId && p.area != null) return p.area.getId();
+            return null;
+        }).orElse(null);
+    }
     /** The id of the depot whose sidings include {@code sidingId}, or null (unknown dimension, or a siding with no depot). */
     public static Long depotOfSiding(String dimension, long sidingId) {
         return query(dimension, sim -> {

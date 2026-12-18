@@ -67,7 +67,7 @@ public class NativeEditGuardGameTests {
             reg.assign("test", opa, new AssetRef(AssetRef.Kind.DEPOT, f.sim.dimension, alpha.getId()), 0);
             reg.assign("test", opb, new AssetRef(AssetRef.Kind.DEPOT, f.sim.dimension, beta.getId()), 0);
             String alphaName = f.alphaDepot, hacked = "HACKED " + f.suffixDigits(), renamed = "Alpha renamed " + f.suffixDigits();
-            long deniedBefore = reg.audit().stream().filter(e -> e.action().equals("denied")).count();
+            long deniedBefore = reg.audit().stream().filter(e -> e.action().equals("denied") && e.detail().contains(opa)).count();
 
             // 1. Bob (Beta's operator) renames Alpha's depot: vetoed, nothing changes.
             send(h, bob, new PacketUpdateData(rename(alpha, hacked)));
@@ -87,10 +87,54 @@ public class NativeEditGuardGameTests {
                         send(h, carol, new PacketUpdateData(rename(beta, legacy)));
                         h.runAfterDelay(40, () -> {
                             if (depotNamed(f, legacy) == null) { h.fail("an unassigned depot must stay editable (legacy preserved)"); return; }
-                            long denied = reg.audit().stream().filter(e -> e.action().equals("denied")).count() - deniedBefore;
+                            long denied = reg.audit().stream().filter(e -> e.action().equals("denied") && e.detail().contains(opa)).count() - deniedBefore;
                             if (denied != 2) { h.fail("expected exactly the 2 vetoes in the audit log, got " + denied); return; }
                             h.succeed();
                         });
+                    });
+                });
+            });
+        });
+    }
+
+    private static org.mtr.core.data.Station stationNamed(TwoOperatorFixture f, String name) {
+        for (var s : f.sim.stations) if (s.getName().equals(name)) return s;
+        return null;
+    }
+
+    /** Stations belong to their station operator: another operator's dashboard edit or delete of the station is vetoed, the owner's applied. */
+    @GameTest(template = "empty", timeoutTicks = 800_000)
+    public static void stationEditsAreVetoedForOtherOperators(GameTestHelper h) {
+        TwoOperatorFixture.build(h, f -> {
+            var level = h.getLevel();
+            var reg = ServerState.operators();
+            String opa = "gsa" + f.suffixDigits(), opb = "gsb" + f.suffixDigits();
+            ServerPlayer alice = FakePlayerFactory.get(level, new GameProfile(UUID.nameUUIDFromBytes("rl6s-alice".getBytes()), "rl6s_alice"));
+            ServerPlayer bob = FakePlayerFactory.get(level, new GameProfile(UUID.nameUUIDFromBytes("rl6s-bob".getBytes()), "rl6s_bob"));
+            var station = stationNamed(f, f.stationA);
+            if (station == null) { h.fail("fixture station missing"); return; }
+            reg.create("test", opa, "Alpha", 0);
+            reg.create("test", opb, "Station Co", 0);
+            reg.setMember("test", opa, alice.getUUID(), Role.DISPATCHER, 0);
+            reg.setMember("test", opb, bob.getUUID(), Role.DISPATCHER, 0);
+            reg.assign("test", opb, new AssetRef(AssetRef.Kind.STATION, f.sim.dimension, station.getId()), 0);
+            String original = f.stationA, hacked = "HACKED " + f.suffixDigits(), renamed = "Renamed " + f.suffixDigits();
+            java.util.function.Function<String, UpdateDataRequest> rename = name -> {
+                var scratch = new ClientData();
+                var copy = new org.mtr.core.data.Station(new JsonReader(Utilities.getJsonObjectFromData(station)), scratch);
+                copy.setName(name);
+                return new UpdateDataRequest(scratch).addStation(copy);
+            };
+            send(h, alice, new PacketUpdateData(rename.apply(hacked)));
+            h.runAfterDelay(40, () -> {
+                if (stationNamed(f, hacked) != null || stationNamed(f, original) == null) { h.fail("Alice's rename of Station Co's station must be vetoed"); return; }
+                send(h, alice, new PacketDeleteData(new DeleteDataRequest().addStationId(station.getId())));
+                h.runAfterDelay(40, () -> {
+                    if (stationNamed(f, original) == null) { h.fail("Alice's delete of the station must be vetoed"); return; }
+                    send(h, bob, new PacketUpdateData(rename.apply(renamed)));
+                    h.runAfterDelay(40, () -> {
+                        if (stationNamed(f, renamed) == null) { h.fail("the station operator's own rename must be applied"); return; }
+                        h.succeed();
                     });
                 });
             });
