@@ -87,7 +87,8 @@ public class DashboardGameTests {
             String dwellReq = "{\"type\":\"dwell\",\"station\":\"" + Long.toHexString(station.getId()) + "\",\"seconds\":%d}";
             if (DashboardService.act(va, req(String.format(dwellReq, 33))).get("ok").getAsBoolean()) { h.fail("a train operator may not set a station's dwell"); return; }
             if (DashboardService.act(vb, req(String.format(dwellReq, 0))).get("ok").getAsBoolean()) { h.fail("dwell outside 1-600 s must be refused"); return; }
-            if (!DashboardService.act(vb, req(String.format(dwellReq, 33))).get("ok").getAsBoolean()) { h.fail("the station operator sets dwell"); return; }
+            var dwellRes = DashboardService.act(vb, req(String.format(dwellReq, 33)));
+            if (!dwellRes.get("ok").getAsBoolean()) { h.fail("the station operator sets dwell: " + dwellRes); return; }
             if (DashboardService.act(va, req("{\"type\":\"nonsense\"}")).get("ok").getAsBoolean() || DashboardService.act(va, req("{}")).get("ok").getAsBoolean()) { h.fail("unknown or malformed requests must be refused"); return; }
             h.runAfterDelay(40, () -> {
                 var dw = operatorOf(DashboardService.snapshot(vb), opb).getAsJsonArray("stations").get(0).getAsJsonObject().get("dwellSeconds").getAsLong();
@@ -98,5 +99,26 @@ public class DashboardGameTests {
                 h.succeed();
             });
         });
+    }
+
+    /** The packet handler's reply: only a player standing at a placed block gets a snapshot, and requests are acted on as that player. */
+    @GameTest(template = "empty", timeoutTicks = 400)
+    public static void dashboardRepliesOnlyToPlayersAtTheBlock(GameTestHelper h) {
+        var level = h.getLevel();
+        var rel = new net.minecraft.core.BlockPos(1, 2, 1);
+        h.setBlock(rel, io.github.alexpitcher.railwaylink.Content.RAILWAY_ADMIN.get());
+        var abs = h.absolutePos(rel);
+        var player = net.minecraftforge.common.util.FakePlayerFactory.get(level, new com.mojang.authlib.GameProfile(UUID.nameUUIDFromBytes("db-net".getBytes()), "db_net"));
+        player.setPos(abs.getX() + 0.5, abs.getY() + 1, abs.getZ() + 0.5);
+        var ok = io.github.alexpitcher.railwaylink.network.DashboardNet.reply(player, abs, "{\"type\":\"refresh\"}", true);
+        if (!ok.has("snapshot") || !ok.get("open").getAsBoolean() || ok.has("result")) { h.fail("a player at the block gets a snapshot and no action result: " + ok); return; }
+        var bad = io.github.alexpitcher.railwaylink.network.DashboardNet.reply(player, abs, "{\"type\":\"service\"", false);
+        if (!bad.has("result") || bad.getAsJsonObject("result").get("ok").getAsBoolean()) { h.fail("malformed JSON must be refused, not crash: " + bad); return; }
+        var denied = io.github.alexpitcher.railwaylink.network.DashboardNet.reply(player, abs, "{\"type\":\"depot\",\"op\":\"clear\",\"depot\":\"1\"}", false);
+        if (denied.getAsJsonObject("result").get("ok").getAsBoolean()) { h.fail("an unaffiliated player must not operate a depot"); return; }
+        player.setPos(abs.getX() + 40, abs.getY() + 1, abs.getZ() + 0.5);
+        var far = io.github.alexpitcher.railwaylink.network.DashboardNet.reply(player, abs, "{\"type\":\"refresh\"}", true);
+        if (!far.has("error") || far.has("snapshot")) { h.fail("a player out of reach gets nothing: " + far); return; }
+        h.succeed();
     }
 }
