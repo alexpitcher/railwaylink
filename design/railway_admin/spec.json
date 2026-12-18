@@ -1,0 +1,42 @@
+{
+  "name": "railway_admin",
+  "note": "Original design for RailwayLink. Single source of truth: tools/build_admin_block.ps1 turns this into the Forge block model, the 16x16 palette texture and the preview page. Units are 1/16 block, front (the face players use) is north (low z).",
+  "palette": [
+    ["charcoal", "#3a414c"], ["slate", "#56606f"], ["steel", "#9aa5b4"], ["cream", "#e8e1cf"],
+    ["rail_blue", "#1f5f99"], ["signal_red", "#c8372d"], ["amber", "#e8a317"], ["signal_green", "#2fa05a"],
+    ["screen_dark", "#0b1822"], ["screen_teal", "#35d0c0"], ["sleeper", "#6b4a2f"], ["brass", "#b08d3c"],
+    ["white", "#f3f5f7"], ["black", "#1a1d22"], ["ballast", "#6c6f73"], ["teal_dim", "#1b6f68"]
+  ],
+  "elements": [
+    {"n": "plinth",            "c": 0,  "from": [1, 0, 1],       "to": [15, 1, 15]},
+    {"n": "cabinet",           "c": 1,  "from": [2, 1, 3],       "to": [14, 8, 14]},
+    {"n": "ballast_panel",     "c": 14, "from": [2.6, 2.2, 2.6], "to": [13.4, 6.4, 3]},
+    {"n": "sleeper_1",         "c": 10, "from": [3.4, 2.7, 2.3], "to": [4.6, 5.9, 2.6]},
+    {"n": "sleeper_2",         "c": 10, "from": [6.1, 2.7, 2.3], "to": [7.3, 5.9, 2.6]},
+    {"n": "sleeper_3",         "c": 10, "from": [8.7, 2.7, 2.3], "to": [9.9, 5.9, 2.6]},
+    {"n": "sleeper_4",         "c": 10, "from": [11.4, 2.7, 2.3], "to": [12.6, 5.9, 2.6]},
+    {"n": "rail_lower",        "c": 2,  "from": [2.8, 3.4, 2],   "to": [13.2, 4, 2.3]},
+    {"n": "rail_upper",        "c": 2,  "from": [2.8, 4.6, 2],   "to": [13.2, 5.2, 2.3]},
+    {"n": "desk_top",          "c": 0,  "from": [1, 8, 2],       "to": [15, 9, 14]},
+    {"n": "desk_trim_cream",   "c": 3,  "from": [1, 8, 1.6],     "to": [15, 8.5, 2]},
+    {"n": "desk_trim_blue",    "c": 4,  "from": [1, 8.5, 1.6],   "to": [15, 9, 2]},
+    {"n": "keyboard_base",     "c": 13, "from": [3, 9, 3],       "to": [13, 9.5, 6.5]},
+    {"n": "key_cream",         "c": 3,  "from": [3.8, 9.5, 3.8], "to": [5.2, 10, 5.2]},
+    {"n": "key_amber",         "c": 6,  "from": [5.9, 9.5, 3.8], "to": [7.3, 10, 5.2]},
+    {"n": "key_green",         "c": 7,  "from": [8, 9.5, 3.8],   "to": [9.4, 10, 5.2]},
+    {"n": "key_red",           "c": 5,  "from": [10.1, 9.5, 3.8], "to": [11.5, 10, 5.2]},
+    {"n": "screen_housing",    "c": 1,  "from": [2, 9, 10],      "to": [14, 14, 14]},
+    {"n": "screen_bezel",      "c": 0,  "from": [2.5, 9.5, 9.4], "to": [13.5, 14, 10]},
+    {"n": "screen_glass",      "c": 8,  "from": [3.3, 10.2, 9.1], "to": [12.7, 13.3, 9.4]},
+    {"n": "map_line_main",     "c": 9,  "from": [3.8, 11.5, 8.9], "to": [12.2, 11.9, 9.1]},
+    {"n": "map_line_branch",   "c": 9,  "from": [7.0, 11.7, 8.9], "to": [7.4, 12.8, 9.1]},
+    {"n": "map_line_lower",    "c": 15, "from": [3.8, 10.7, 8.9], "to": [9, 11, 9.1]},
+    {"n": "map_station_1",     "c": 3,  "from": [4.2, 11.3, 8.7], "to": [5, 12.1, 8.9]},
+    {"n": "map_station_2",     "c": 3,  "from": [7.8, 11.3, 8.7], "to": [8.6, 12.1, 8.9]},
+    {"n": "map_station_3",     "c": 3,  "from": [11.2, 11.3, 8.7], "to": [12, 12.1, 8.9]},
+    {"n": "lamp_bar",          "c": 0,  "from": [3, 14, 9.4],     "to": [13, 15.2, 13]},
+    {"n": "lamp_red",          "c": 5,  "from": [4, 14.2, 8.9],   "to": [5.8, 15, 9.4]},
+    {"n": "lamp_amber",        "c": 6,  "from": [7.1, 14.2, 8.9], "to": [8.9, 15, 9.4]},
+    {"n": "lamp_green",        "c": 7,  "from": [10.2, 14.2, 8.9], "to": [12, 15, 9.4]}
+  ]
+}
