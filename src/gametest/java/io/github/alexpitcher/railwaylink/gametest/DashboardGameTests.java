@@ -1,0 +1,102 @@
+package io.github.alexpitcher.railwaylink.gametest;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import io.github.alexpitcher.railwaylink.RailwayLink;
+import io.github.alexpitcher.railwaylink.ServerState;
+import io.github.alexpitcher.railwaylink.core.operator.AssetRef;
+import io.github.alexpitcher.railwaylink.core.operator.Role;
+import io.github.alexpitcher.railwaylink.dashboard.DashboardService;
+import java.util.UUID;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraftforge.gametest.GameTestHolder;
+import net.minecraftforge.gametest.PrefixGameTestTemplate;
+
+/**
+ * The Railway Administration dashboard's server side on real MTR data, viewed and operated as three different people: a train
+ * operator, the station operator that holds an agreement over a visiting service, and a server admin.
+ */
+@GameTestHolder(RailwayLink.MOD_ID)
+@PrefixGameTestTemplate(false)
+public class DashboardGameTests {
+
+    private static JsonObject req(String json) { return JsonParser.parseString(json).getAsJsonObject(); }
+
+    private static JsonObject operatorOf(JsonObject snap, String id) {
+        for (var e : snap.getAsJsonArray("operators")) if (e.getAsJsonObject().get("id").getAsString().equals(id)) return e.getAsJsonObject();
+        return null;
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 800_000)
+    public static void dashboardShowsOnlyWhatTheViewerMaySeeAndActsWithTheSameChecks(GameTestHelper h) {
+        TwoOperatorFixture.build(h, f -> {
+            var reg = ServerState.operators();
+            String dim = f.sim.dimension, opa = "dba" + f.suffixDigits(), opb = "dbb" + f.suffixDigits();
+            UUID alice = UUID.nameUUIDFromBytes("db-alice".getBytes()), bob = UUID.nameUUIDFromBytes("db-bob".getBytes());
+            var alpha = f.sim.depots.stream().filter(d -> d.getName().equals(f.alphaDepot)).findFirst().orElseThrow();
+            var station = f.sim.stations.stream().filter(s -> s.getName().equals(f.stationA)).findFirst().orElseThrow();
+            reg.create("t", opa, "Alpha Rail", 0); reg.create("t", opb, "Station Co", 0);
+            reg.setMember("t", opa, alice, Role.ADMIN, 0);
+            reg.setMember("t", opb, bob, Role.DISPATCHER, 0);
+            reg.assign("t", opa, new AssetRef(AssetRef.Kind.DEPOT, dim, alpha.getId()), 0);
+            reg.assign("t", opb, new AssetRef(AssetRef.Kind.STATION, dim, station.getId()), 0);
+            var ag = reg.grantHold("t", opa, opb, new AssetRef(AssetRef.Kind.STATION, dim, station.getId()), 0, 0);
+            var va = new DashboardService.Viewer(alice, alice.toString(), false, dim);
+            var vb = new DashboardService.Viewer(bob, bob.toString(), false, dim);
+            var vadmin = new DashboardService.Viewer(new UUID(0, 0), "console", true, dim);
+
+            // 1. the train operator sees its own depot, with real services and vehicles, and nothing of the other company
+            var sa = DashboardService.snapshot(va);
+            if (sa.getAsJsonArray("operators").size() != 1 || operatorOf(sa, opa) == null) { h.fail("Alice must see exactly her operator: " + sa.getAsJsonArray("operators")); return; }
+            var depots = operatorOf(sa, opa).getAsJsonArray("depots");
+            if (depots.size() != 1) { h.fail("Alice's operator should list its one depot here: " + depots); return; }
+            var d = depots.get(0).getAsJsonObject();
+            if (d.get("vehicles").getAsInt() <= 0 || d.getAsJsonArray("services").size() == 0 || d.getAsJsonArray("trains").size() == 0) { h.fail("the depot must show live vehicles, services and trains: " + d); return; }
+            if (sa.getAsJsonArray("visiting").size() != 0) { h.fail("Alice has no visiting services"); return; }
+
+            // 2. the station operator sees its station and the visiting service it may hold; not the train operator's own panel
+            var sb = DashboardService.snapshot(vb);
+            if (operatorOf(sb, opa) != null || operatorOf(sb, opb) == null) { h.fail("Bob must see only his operator"); return; }
+            if (operatorOf(sb, opb).getAsJsonArray("stations").size() != 1) { h.fail("Bob's operator should list its station"); return; }
+            var visiting = sb.getAsJsonArray("visiting");
+            if (visiting.size() != 1 || !visiting.get(0).getAsJsonObject().get("via").getAsString().equals(ag.id())) { h.fail("Bob must see Alpha's service under his agreement: " + visiting); return; }
+            if (sb.getAsJsonArray("agreements").size() != 1) { h.fail("Bob sees the agreement he is party to"); return; }
+
+            // 3. a server admin sees every operator
+            if (DashboardService.snapshot(vadmin).getAsJsonArray("operators").size() < 2) { h.fail("admin must see both operators"); return; }
+
+            // 4. actions: the same checks as the commands
+            var first = d.getAsJsonArray("services").get(0).getAsJsonObject();
+            int siding = first.get("siding").getAsInt(), index = first.get("index").getAsInt();
+            String hex = d.get("hex").getAsString();
+            String svc = "{\"type\":\"service\",\"depot\":\"" + hex + "\",\"siding\":" + siding + ",\"index\":%d,\"action\":\"%s\"}";
+            if (!DashboardService.act(vb, req(String.format(svc, index, "hold"))).get("ok").getAsBoolean()) { h.fail("Bob should hold under the agreement"); return; }
+            if (DashboardService.act(vb, req(String.format(svc, index + 1, "cancel"))).get("ok").getAsBoolean()) { h.fail("cancel is not delegated to the station operator"); return; }
+            if (!DashboardService.act(va, req(String.format(svc, index + 2, "cancel"))).get("ok").getAsBoolean()) { h.fail("Alice should cancel her own service"); return; }
+            var after = operatorOf(DashboardService.snapshot(va), opa).getAsJsonArray("depots").get(0).getAsJsonObject().getAsJsonArray("services");
+            java.util.Map<Integer, String> states = new java.util.HashMap<>();
+            for (var s : after) states.put(s.getAsJsonObject().get("index").getAsInt(), s.getAsJsonObject().get("state").getAsString());
+            if (!"hold-pending".equals(states.get(index)) && !"hold-held".equals(states.get(index))) { h.fail("snapshot must show the hold: " + states); return; }
+            if (!"cancelled".equals(states.get(index + 2)) && states.containsKey(index + 2)) { h.fail("snapshot must show the cancellation: " + states); return; }
+            if (!DashboardService.act(vb, req(String.format(svc, index, "release"))).get("ok").getAsBoolean()) { h.fail("Bob should release what he held"); return; }
+
+            String clear = "{\"type\":\"depot\",\"op\":\"clear\",\"depot\":\"" + hex + "\"}";
+            if (DashboardService.act(vb, req(clear)).get("ok").getAsBoolean()) { h.fail("the station operator may not clear the visiting depot"); return; }
+            String dwellReq = "{\"type\":\"dwell\",\"station\":\"" + Long.toHexString(station.getId()) + "\",\"seconds\":%d}";
+            if (DashboardService.act(va, req(String.format(dwellReq, 33))).get("ok").getAsBoolean()) { h.fail("a train operator may not set a station's dwell"); return; }
+            if (DashboardService.act(vb, req(String.format(dwellReq, 0))).get("ok").getAsBoolean()) { h.fail("dwell outside 1-600 s must be refused"); return; }
+            if (!DashboardService.act(vb, req(String.format(dwellReq, 33))).get("ok").getAsBoolean()) { h.fail("the station operator sets dwell"); return; }
+            if (DashboardService.act(va, req("{\"type\":\"nonsense\"}")).get("ok").getAsBoolean() || DashboardService.act(va, req("{}")).get("ok").getAsBoolean()) { h.fail("unknown or malformed requests must be refused"); return; }
+            h.runAfterDelay(40, () -> {
+                var dw = operatorOf(DashboardService.snapshot(vb), opb).getAsJsonArray("stations").get(0).getAsJsonObject().get("dwellSeconds").getAsLong();
+                if (dw != 33) { h.fail("the snapshot should show the new dwell time 33, was " + dw); return; }
+                if (!DashboardService.act(va, req(clear)).get("ok").getAsBoolean()) { h.fail("Alice should clear her own depot"); return; }
+                long refused = reg.audit().stream().filter(e -> e.action().equals("denied") && e.actor().equals(bob.toString())).count();
+                if (refused < 2) { h.fail("Bob's refused attempts must be audited, found " + refused); return; }
+                h.succeed();
+            });
+        });
+    }
+}
