@@ -106,4 +106,31 @@ class AgreementTest {
         assertFalse(json.contains("agreements"));
         assertEquals(0, OperatorStore.load(file).agreements().size());
     }
+
+    @Test void platformAccessIsGrantedByTheStationOperatorToATrainOperatorAndNotConfusedWithHold() {
+        assertFalse(reg.mayUsePlatformsAt("sncf", station, 10), "owned by gb, no agreement");
+        assertTrue(reg.mayUsePlatformsAt("gb", station, 10), "the owner may always");
+        assertEquals(GrantResult.STATION_NOT_OWNED_BY_GRANTOR, reg.grantPlatformAccess("c", "sncf", "gb", station, 0, 10).result());
+        var g = reg.grantPlatformAccess("c", "gb", "sncf", station, 1000, 10);
+        assertEquals(GrantResult.OK, g.result());
+        assertTrue(reg.mayUsePlatformsAt("sncf", station, 999));
+        assertFalse(reg.mayUsePlatformsAt("sncf", station, 1000), "expired");
+        assertTrue(reg.holdAuthority(alex, visitorDepot, 20, s -> true).isEmpty(), "platform access does not let the station operator hold trains");
+        reg.grantHold("c", "sncf", "gb", station, 0, 11);
+        assertFalse(reg.mayUsePlatformsAt("other", station, 20), "a hold agreement does not open the platforms either");
+        assertEquals(GrantResult.OK, reg.revokeAgreement("c", g.id(), 30));
+        assertFalse(reg.mayUsePlatformsAt("sncf", station, 40));
+        assertTrue(reg.mayUsePlatformsAt("anyone", new AssetRef(AssetRef.Kind.STATION, DIM, 77), 40), "unowned stations stay open");
+    }
+
+    @Test void agreementKindsSurviveARestart(@TempDir Path dir) throws Exception {
+        reg.grantPlatformAccess("c", "gb", "sncf", station, 0, 10);
+        reg.grantHold("c", "sncf", "gb", station, 0, 11);
+        Path file = dir.resolve("o.json");
+        OperatorStore.save(file, reg);
+        var back = OperatorStore.load(file);
+        assertEquals(Agreement.Kind.PLATFORM_ACCESS, back.agreements().get(0).kind());
+        assertEquals(Agreement.Kind.HOLD, back.agreements().get(1).kind());
+        assertTrue(back.mayUsePlatformsAt("sncf", station, 20));
+    }
 }

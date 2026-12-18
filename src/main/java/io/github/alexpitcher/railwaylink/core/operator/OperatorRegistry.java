@@ -103,7 +103,7 @@ public final class OperatorRegistry {
 
     // ---- agreements between operators (Phase 3: station authority) ----
 
-    public enum GrantResult { OK, UNKNOWN_OPERATOR, SAME_OPERATOR, NOT_A_STATION, STATION_NOT_OWNED_BY_GRANTEE, UNKNOWN_AGREEMENT, ALREADY_REVOKED }
+    public enum GrantResult { OK, UNKNOWN_OPERATOR, SAME_OPERATOR, NOT_A_STATION, STATION_NOT_OWNED_BY_GRANTEE, STATION_NOT_OWNED_BY_GRANTOR, UNKNOWN_AGREEMENT, ALREADY_REVOKED }
 
     public record Granted(GrantResult result, String id) {}
 
@@ -114,10 +114,37 @@ public final class OperatorRegistry {
         if (station.kind() != AssetRef.Kind.STATION) return new Granted(GrantResult.NOT_A_STATION, null);
         if (ownerOf(station).map(o -> !o.id().equals(grantee)).orElse(true)) return new Granted(GrantResult.STATION_NOT_OWNED_BY_GRANTEE, null);
         String id = "ag" + (++agreementCounter);
-        agreements.add(new Agreement(id, grantor, grantee, station, expiresMillis, false, now));
+        agreements.add(new Agreement(id, Agreement.Kind.HOLD, grantor, grantee, station, expiresMillis, false, now));
         record(now, actor, "agree", id + " " + grantor + " lets " + grantee + " hold services at " + station
                 + (expiresMillis == 0 ? "" : " until " + expiresMillis));
         return new Granted(GrantResult.OK, id);
+    }
+
+    /** The station's operator lets the grantee's routes stop at the station's platforms. The grantor must own the station. */
+    public synchronized Granted grantPlatformAccess(String actor, String stationOperator, String trainOperator, AssetRef station, long expiresMillis, long now) {
+        if (!operators.containsKey(stationOperator) || !operators.containsKey(trainOperator)) return new Granted(GrantResult.UNKNOWN_OPERATOR, null);
+        if (stationOperator.equals(trainOperator)) return new Granted(GrantResult.SAME_OPERATOR, null);
+        if (station.kind() != AssetRef.Kind.STATION) return new Granted(GrantResult.NOT_A_STATION, null);
+        if (ownerOf(station).map(o -> !o.id().equals(stationOperator)).orElse(true)) return new Granted(GrantResult.STATION_NOT_OWNED_BY_GRANTOR, null);
+        String id = "ag" + (++agreementCounter);
+        agreements.add(new Agreement(id, Agreement.Kind.PLATFORM_ACCESS, stationOperator, trainOperator, station, expiresMillis, false, now));
+        record(now, actor, "agree", id + " " + stationOperator + " lets " + trainOperator + " use platforms at " + station + (expiresMillis == 0 ? "" : " until " + expiresMillis));
+        return new Granted(GrantResult.OK, id);
+    }
+
+    /** May an operator's routes stop at this station? Yes if it owns it, the station is unowned (legacy), or an active platform-access agreement says so. */
+    public synchronized boolean mayUsePlatformsAt(String operatorId, AssetRef station, long now) {
+        Optional<Operator> owner = ownerOf(station);
+        if (owner.isEmpty() || owner.get().id().equals(operatorId)) return true;
+        for (Agreement a : agreements) {
+            if (a.kind() == Agreement.Kind.PLATFORM_ACCESS && a.activeAt(now) && a.grantee().equals(operatorId) && a.grantor().equals(owner.get().id()) && a.station().equals(station)) return true;
+        }
+        return false;
+    }
+
+    /** The operators this player belongs to. */
+    public synchronized List<Operator> operatorsOf(UUID player) {
+        return operators.values().stream().filter(o -> o.members.containsKey(player)).toList();
     }
 
     public synchronized GrantResult revokeAgreement(String actor, String id, long now) {
@@ -146,7 +173,7 @@ public final class OperatorRegistry {
         Optional<Operator> owner = ownerOf(depot);
         if (owner.isEmpty()) return Optional.empty();
         for (Agreement a : agreements) {
-            if (!a.activeAt(now) || !a.grantor().equals(owner.get().id())) continue;
+            if (a.kind() != Agreement.Kind.HOLD || !a.activeAt(now) || !a.grantor().equals(owner.get().id())) continue;
             Operator grantee = operators.get(a.grantee());
             if (grantee == null || !grantee.members.containsKey(player) || !grantee.assets.contains(a.station())) continue;
             if (servesStation.test(a.station())) return Optional.of(a);

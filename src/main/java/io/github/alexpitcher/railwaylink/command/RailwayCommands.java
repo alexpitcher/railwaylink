@@ -69,6 +69,10 @@ public final class RailwayCommands {
         LiteralArgumentBuilder<CommandSourceStack> agreement = Commands.literal("agreement");
         agreement.then(Commands.literal("list").executes(c -> agreementList(c)));
         agreement.then(Commands.literal("revoke").then(Commands.argument("id", StringArgumentType.word()).executes(c -> agreementRevoke(c))));
+        agreement.then(Commands.literal("access").then(Commands.argument("stationOperator", StringArgumentType.word())
+                .then(Commands.argument("trainOperator", StringArgumentType.word())
+                        .then(Commands.argument("station", StringArgumentType.string()).executes(c -> agreementAccess(c, 0))
+                                .then(Commands.argument("hours", IntegerArgumentType.integer(1, 24 * 365)).executes(c -> agreementAccess(c, IntegerArgumentType.getInteger(c, "hours"))))))));
         agreement.then(Commands.literal("grant").then(Commands.argument("grantor", StringArgumentType.word())
                 .then(Commands.argument("grantee", StringArgumentType.word())
                         .then(Commands.argument("station", StringArgumentType.string()).executes(c -> agreementGrant(c, 0))
@@ -264,6 +268,21 @@ public final class RailwayCommands {
         return 0;
     }
 
+    private static int agreementAccess(CommandContext<CommandSourceStack> c, int hours) throws CommandSyntaxException {
+        String stationOp = StringArgumentType.getString(c, "stationOperator"), trainOp = StringArgumentType.getString(c, "trainOperator");
+        var s = c.getSource();
+        if (!reg().canManageAgreement(actorId(s), s.hasPermission(2), stationOp)) fail(c, "Only an administrator of " + stationOp + " (or a server admin) can let others use its platforms.");
+        var station = oneStation(c, StringArgumentType.getString(c, "station"));
+        long expires = hours == 0 ? 0 : now() + hours * 3_600_000L;
+        var g = reg().grantPlatformAccess(actorLabel(s), stationOp, trainOp, station.ref(), expires, now());
+        switch (g.result()) {
+            case OK -> { return say(c, "Agreement " + g.id() + ": routes of " + trainOp + " may stop at " + station.name() + (hours == 0 ? ", until revoked." : " for " + hours + " hours.")); }
+            case STATION_NOT_OWNED_BY_GRANTOR -> fail(c, station.name() + " is not owned by " + stationOp + ".");
+            default -> fail(c, "Could not create the agreement: " + g.result());
+        }
+        return 0;
+    }
+
     private static int agreementRevoke(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
         String id = StringArgumentType.getString(c, "id");
         var s = c.getSource();
@@ -281,7 +300,7 @@ public final class RailwayCommands {
         if (list.isEmpty()) return say(c, "No agreements.");
         for (var a : list) {
             String state = a.revoked() ? "revoked" : a.activeAt(now()) ? "active" : "expired";
-            say(c, a.id() + " [" + state + "] " + a.grantor() + " -> " + a.grantee() + ": hold/release at " + stationName(a.station()));
+            say(c, a.id() + " [" + state + "] " + a.grantor() + " -> " + a.grantee() + ": " + (a.kind() == io.github.alexpitcher.railwaylink.core.operator.Agreement.Kind.HOLD ? "hold/release at " : "platform access at ") + stationName(a.station()));
         }
         return list.size();
     }

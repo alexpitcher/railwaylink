@@ -104,15 +104,15 @@ class NativeEditGuardTest {
         String edit = "{\"stations\":[{\"id\":300,\"name\":\"X\"}]}", del = "{\"stationIds\":[300]}";
         for (String json : new String[] {edit, del, "{\"platforms\":[{\"id\":301}]}", "{\"platformIds\":[301]}"}) {
             var t = NativeEditGuard.parse(json);
-            assertFalse(NativeEditGuard.decide(reg, alice, false, DIM, t, s -> null, p -> 300L).allowed(), "another operator may not edit " + json);
-            assertTrue(NativeEditGuard.decide(reg, carol, false, DIM, t, s -> null, p -> 300L).allowed(), "the station operator may edit " + json);
-            assertTrue(NativeEditGuard.decide(reg, alice, true, DIM, t, s -> null, p -> 300L).allowed(), "server admin override " + json);
+            assertFalse(NativeEditGuard.decide(reg, alice, false, DIM, t, s -> null, p -> 300L, 0).allowed(), "another operator may not edit " + json);
+            assertTrue(NativeEditGuard.decide(reg, carol, false, DIM, t, s -> null, p -> 300L, 0).allowed(), "the station operator may edit " + json);
+            assertTrue(NativeEditGuard.decide(reg, alice, true, DIM, t, s -> null, p -> 300L, 0).allowed(), "server admin override " + json);
         }
     }
 
     @Test void aPlatformOutsideAnyStationOrAnUnownedStationStaysOpen() {
         var t = NativeEditGuard.parse("{\"platformIds\":[999],\"stationIds\":[998]}");
-        assertTrue(NativeEditGuard.decide(reg, alice, false, DIM, t, s -> null, p -> null).allowed());
-        assertTrue(NativeEditGuard.decide(reg, alice, false, DIM, t, s -> null, p -> 998L).allowed(), "unowned station: legacy stays editable");
+        assertTrue(NativeEditGuard.decide(reg, alice, false, DIM, t, s -> null, p -> null, 0).allowed());
+        assertTrue(NativeEditGuard.decide(reg, alice, false, DIM, t, s -> null, p -> 998L, 0).allowed(), "unowned station: legacy stays editable");
     }
 }
