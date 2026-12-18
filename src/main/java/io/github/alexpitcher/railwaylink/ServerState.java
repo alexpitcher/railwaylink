@@ -2,6 +2,8 @@ package io.github.alexpitcher.railwaylink;
 
 import com.mojang.logging.LogUtils;
 import io.github.alexpitcher.railwaylink.core.cancel.CancellationStore;
+import io.github.alexpitcher.railwaylink.core.cancel.HoldStore;
+import io.github.alexpitcher.railwaylink.mtr.Holds;
 import io.github.alexpitcher.railwaylink.core.operator.OperatorRegistry;
 import io.github.alexpitcher.railwaylink.core.operator.OperatorStore;
 import io.github.alexpitcher.railwaylink.mtr.Cancellations;
@@ -25,6 +27,7 @@ public final class ServerState {
     private static volatile OperatorRegistry registry = new OperatorRegistry();
     private static Path file;
     private static Path cancelFile;
+    private static Path holdFile;
 
     private ServerState() {}
 
@@ -42,12 +45,16 @@ public final class ServerState {
         registry = OperatorStore.load(file);
         var pending = CancellationStore.load(cancelFile);
         Cancellations.book().restorePending(pending);
+        holdFile = dirFor(e.getServer()).resolve("holds.json");
+        var holds = HoldStore.load(holdFile);
+        Holds.book().restore(holds);
+        if (!holds.isEmpty()) LOGGER.info("RailwayLink: restored {} hold(s)", holds.size());
         LOGGER.info("RailwayLink: loaded {} operator(s) and {} pending cancellation(s) from {}", registry.all().size(), pending.size(), dirFor(e.getServer()));
     }
 
     @SubscribeEvent
     public static void onTick(TickEvent.ServerTickEvent e) {
-        if (e.phase != TickEvent.Phase.END || (file == null && cancelFile == null)) return;
+        if (e.phase != TickEvent.Phase.END || (file == null && cancelFile == null && holdFile == null)) return;
         if (e.getServer().getTickCount() % SAVE_CHECK_TICKS == 0) saveIfDirty();
     }
 
@@ -56,6 +63,7 @@ public final class ServerState {
         saveIfDirty();
         file = null;
         cancelFile = null;
+        holdFile = null;
     }
 
     private static void saveIfDirty() {
@@ -73,6 +81,14 @@ public final class ServerState {
             } catch (IOException ex) {
                 LOGGER.error("RailwayLink: could not save cancellations to {}; will retry", cancelFile, ex);
                 Cancellations.book().markDirty();
+            }
+        }
+        if (holdFile != null && Holds.book().takeDirty()) {
+            try {
+                HoldStore.save(holdFile, Holds.book());
+            } catch (IOException ex) {
+                LOGGER.error("RailwayLink: could not save holds to {}; will retry", holdFile, ex);
+                Holds.book().markDirty();
             }
         }
     }
