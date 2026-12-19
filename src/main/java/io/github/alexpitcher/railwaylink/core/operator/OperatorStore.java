@@ -65,6 +65,16 @@ public final class OperatorStore {
         }
         root.add("agreements", agreements);
         root.addProperty("agreementCounter", registry.agreementCounter());
+        JsonArray rqs = new JsonArray();
+        for (AccessRequest q : registry.requests()) {
+            JsonObject j = new JsonObject();
+            j.addProperty("id", q.id()); j.addProperty("agreementKind", q.kind().name()); j.addProperty("requester", q.requester()); j.addProperty("owner", q.owner());
+            j.addProperty("kind", q.target().kind().name()); j.addProperty("dimension", q.target().dimension()); j.addProperty("mtrId", q.target().mtrId());
+            j.addProperty("hours", q.hours()); j.addProperty("created", q.createdMillis());
+            rqs.add(j);
+        }
+        root.add("requests", rqs);
+        root.addProperty("requestCounter", registry.requestCounter());
         root.addProperty("scheduledCounter", registry.scheduledCounter());
         root.addProperty("interchangeCounter", registry.interchangeCounter());
         JsonArray ics = new JsonArray();
@@ -145,6 +155,13 @@ public final class OperatorStore {
                     j.get("expires").getAsLong(), j.get("revoked").getAsBoolean(), j.get("created").getAsLong()));
         }
         reg.restoreAgreements(agreements, root.has("agreementCounter") ? root.get("agreementCounter").getAsInt() : agreements.size());
+        List<AccessRequest> rq = new ArrayList<>();
+        if (root.has("requests")) for (var el : root.getAsJsonArray("requests")) {
+            JsonObject j = el.getAsJsonObject();
+            rq.add(new AccessRequest(j.get("id").getAsString(), Agreement.Kind.valueOf(j.get("agreementKind").getAsString()), j.get("requester").getAsString(), j.get("owner").getAsString(),
+                    new AssetRef(AssetRef.Kind.valueOf(j.get("kind").getAsString()), j.get("dimension").getAsString(), j.get("mtrId").getAsLong()), j.get("hours").getAsInt(), j.get("created").getAsLong()));
+        }
+        reg.restoreRequests(rq, root.has("requestCounter") ? root.get("requestCounter").getAsInt() : rq.size());
         List<ScheduledOp> sched = new ArrayList<>();
         if (root.has("scheduled")) for (var el : root.getAsJsonArray("scheduled")) {
             JsonObject j = el.getAsJsonObject();

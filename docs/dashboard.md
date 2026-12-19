@@ -73,3 +73,8 @@ claimer administers; space outside every territory is open. Anything built later
 A player can belong to several companies: the list shows **My companies** first and claims go to the company being acted as. A server admin sees only their own
 companies by default; **Admin view** (remembered per client in `config/railwaylink-client.txt`) shows every company, and actions on someone else's company are logged
 "as server admin".
+
+## Access (replaces grants)
+Another company's station or track is **requested**, never granted at you. On a station owned by someone else, a company manager presses **Request access**
+(30 days); under a company's **Access** tab, **Request track access** asks a track owner. The owner sees it under *Asking you* and **Approves** (an agreement for the
+requested time) or **Declines**; the asker can **Withdraw**. Own assets never need access and unowned stations are open. Pending requests are saved with the registry.

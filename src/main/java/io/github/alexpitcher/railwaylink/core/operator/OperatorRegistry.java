@@ -60,6 +60,7 @@ public final class OperatorRegistry {
         int ag = 0, sc = 0;
         for (Agreement a : List.copyOf(agreements)) if (a.grantor().equals(id) || a.grantee().equals(id)) { agreements.remove(a); ag++; }
         for (ScheduledOp s : List.copyOf(scheduled)) if (id.equals(s.operator())) { scheduled.remove(s); sc++; }
+        for (AccessRequest q : List.copyOf(requests)) if (q.requester().equals(id) || q.owner().equals(id)) { requests.remove(q); sc++; }
         if (ag + sc > 0) record(now, actor, "cleanup", id + ": removed " + ag + " agreement(s) and " + sc + " scheduled operation(s)");
         record(now, actor, "delete", id);
         return Result.OK;
@@ -223,6 +224,64 @@ public final class OperatorRegistry {
     }
 
     public synchronized List<Agreement> agreements() { return List.copyOf(agreements); }
+
+    // ---- access requests: the operator asks, the owner decides ----
+
+    public enum RequestResult { OK, UNKNOWN_OPERATOR, SAME_OPERATOR, NOT_A_STATION, NOT_OWNED_BY_OWNER, ALREADY_ACTIVE, ALREADY_PENDING, UNKNOWN_REQUEST, BAD_KIND }
+
+    public record Requested(RequestResult result, String id) {}
+
+    private int requestCounter;
+    private final List<AccessRequest> requests = new ArrayList<>();
+
+    /** {@code target} is the owner's station for PLATFORM_ACCESS, or ignored for TRACK_ACCESS (whole dimension). {@code hours} 0 = until revoked. */
+    public synchronized Requested requestAccess(String actor, String requester, String owner, Agreement.Kind kind, AssetRef station, String dimension, int hours, long now) {
+        if (!operators.containsKey(requester) || !operators.containsKey(owner)) return new Requested(RequestResult.UNKNOWN_OPERATOR, null);
+        if (requester.equals(owner)) return new Requested(RequestResult.SAME_OPERATOR, null);
+        AssetRef target;
+        if (kind == Agreement.Kind.PLATFORM_ACCESS) {
+            if (station == null || station.kind() != AssetRef.Kind.STATION) return new Requested(RequestResult.NOT_A_STATION, null);
+            if (ownerOf(station).map(o -> !o.id().equals(owner)).orElse(true)) return new Requested(RequestResult.NOT_OWNED_BY_OWNER, null);
+            if (mayUsePlatformsAt(requester, station, now)) return new Requested(RequestResult.ALREADY_ACTIVE, null);
+            target = station;
+        } else if (kind == Agreement.Kind.TRACK_ACCESS) {
+            if (mayRunOverTrackOf(requester, owner, dimension, now)) return new Requested(RequestResult.ALREADY_ACTIVE, null);
+            target = new AssetRef(AssetRef.Kind.RAIL, dimension, 0);
+        } else return new Requested(RequestResult.BAD_KIND, null);
+        for (AccessRequest r : requests) if (r.kind() == kind && r.requester().equals(requester) && r.owner().equals(owner) && r.target().equals(target)) return new Requested(RequestResult.ALREADY_PENDING, r.id());
+        String id = "rq" + (++requestCounter);
+        requests.add(new AccessRequest(id, kind, requester, owner, target, hours, now));
+        record(now, actor, "request", id + " " + requester + " asks " + owner + " for " + kind + " " + target);
+        return new Requested(RequestResult.OK, id);
+    }
+
+    /** The owner approves: the agreement is created with the requested duration unless {@code hours} overrides it (>= 0). */
+    public synchronized Granted approveRequest(String actor, String id, int hoursOverride, long now) {
+        AccessRequest r = findRequest(id);
+        if (r == null) return new Granted(GrantResult.UNKNOWN_AGREEMENT, null);
+        if (!operators.containsKey(r.requester()) || !operators.containsKey(r.owner())) { requests.remove(r); return new Granted(GrantResult.UNKNOWN_OPERATOR, null); }
+        int hours = hoursOverride >= 0 ? hoursOverride : r.hours();
+        long expires = hours == 0 ? 0 : now + hours * 3_600_000L;
+        Granted g = r.kind() == Agreement.Kind.PLATFORM_ACCESS
+                ? grantPlatformAccess(actor, r.owner(), r.requester(), r.target(), expires, now)
+                : grantTrackAccess(actor, r.owner(), r.requester(), r.target().dimension(), expires, now);
+        if (g.result() == GrantResult.OK) { requests.remove(r); record(now, actor, "approve", id + " -> " + g.id()); }
+        return g;
+    }
+
+    /** The owner declines, or the requester withdraws. */
+    public synchronized RequestResult closeRequest(String actor, String id, boolean declined, long now) {
+        AccessRequest r = findRequest(id);
+        if (r == null) return RequestResult.UNKNOWN_REQUEST;
+        requests.remove(r);
+        record(now, actor, declined ? "decline" : "withdraw", id);
+        return RequestResult.OK;
+    }
+
+    public synchronized List<AccessRequest> requests() { return List.copyOf(requests); }
+    public synchronized int requestCounter() { return requestCounter; }
+    public synchronized void restoreRequests(List<AccessRequest> list, int counter) { requests.clear(); requests.addAll(list); requestCounter = counter; }
+    private AccessRequest findRequest(String id) { for (AccessRequest r : requests) if (r.id().equals(id)) return r; return null; }
 
     /** May this operator's side of an agreement be exercised: the grantor must be the depot's owner, the grantee's member must be the player. */
     public synchronized boolean canManageAgreement(UUID player, boolean serverAdmin, String grantor) { return canManage(player, serverAdmin, grantor); }

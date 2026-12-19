@@ -409,12 +409,12 @@ public final class DashboardScreen extends Screen {
     private String tab = "info";   // info | assets | deals | staff: one inspector, shared selection, the tab is only which part of the company is shown
 
     private void tabs() {
-        String[][] ts = {{"info", "Info"}, {"assets", "Assets"}, {"deals", "Deals"}, {"staff", "Staff"}};
+        String[][] ts = {{"info", "Info"}, {"assets", "Assets"}, {"deals", "Access"}, {"staff", "Staff"}};
         Row r = add(insp, "", 0);
-        int[] ws = {32, 38, 36, 34};
+        int[] ws = {32, 38, 42, 34};
         for (int i = 0; i < ts.length; i++) {
             final String key = ts[i][0];
-            var b = tip(btn(r, ts[i][1], ws[i], x -> { tab = key; insp.scroll = 0; rebuild(); }), key.equals("info") ? "Summary of the company" : key.equals("assets") ? "Its stations, routes and depots" : key.equals("deals") ? "Agreements with other companies" : "Who works for the company");
+            var b = tip(btn(r, ts[i][1], ws[i], x -> { tab = key; insp.scroll = 0; rebuild(); }), key.equals("info") ? "Summary of the company" : key.equals("assets") ? "Its stations, routes and depots" : key.equals("deals") ? "Who may use whose track and stations" : "Who works for the company");
             b.active = !tab.equals(key);
         }
     }
@@ -481,9 +481,31 @@ public final class DashboardScreen extends Screen {
 
     private void operatorDeals(JsonObject o, String id, boolean manage) {
         int shown = 0;
+        var in = arr(o, "requestsIn");
+        if (in.size() > 0) head(insp, "Asking you");
+        for (JsonElement e : in) {
+            var q = e.getAsJsonObject();
+            note(s(q, "who") + " asks for " + (s(q, "kind").equals("track") ? "track access over your rails" : "access to " + s(q, "what")) + (q.get("hours").getAsInt() == 0 ? "." : " for " + q.get("hours").getAsInt() / 24 + " days."), Palette.TEXT);
+            if (manage) {
+                Row r = add(insp, "", 0);
+                tip(btn(r, "Approve", 52, b -> { var a = req("access_approve"); a.addProperty("id", s(q, "id")); send(a); }), "Give them this access for the time they asked for");
+                tip(btn(r, "Decline", 50, b -> { var a = req("access_decline"); a.addProperty("id", s(q, "id")); send(a); }), "Say no. Nothing changes.");
+            }
+            shown++;
+        }
+        var out = arr(o, "requestsOut");
+        if (out.size() > 0) head(insp, "You asked");
+        for (JsonElement e : out) {
+            var q = e.getAsJsonObject();
+            note("Waiting for " + s(q, "who") + ": " + (s(q, "kind").equals("track") ? "track access" : s(q, "what")), Palette.WARN);
+            if (manage) tip(btn(add(insp, "", 0), "Withdraw", 56, b -> { var a = req("access_withdraw"); a.addProperty("id", s(q, "id")); send(a); }), "Take the request back");
+            shown++;
+        }
+        boolean any = false;
         for (JsonElement e : arr(snap, "agreements")) {
             var a = e.getAsJsonObject();
             if (!s(a, "grantor").equals(id) && !s(a, "grantee").equals(id)) continue;
+            if (!any) { head(insp, "In force"); any = true; }
             shown++;
 
             String state = s(a, "state"), until = "";
@@ -495,9 +517,8 @@ public final class DashboardScreen extends Screen {
             Row r = add(insp, state + until, col);
             if (a.get("canRevoke").getAsBoolean() && state.equals("active")) tip(btn(r, "Revoke", 46, b -> { var q = req("agreement_revoke"); q.addProperty("id", s(a, "id")); send(q); }), "End this agreement now");
         }
-        if (shown == 0) note("No agreements. An agreement lets another company hold your services, use your platforms or run over your track.", Palette.TEXT_DIM);
-        if (manage && !snap.has("scope")) btn(add(insp, "", 0), "+ Agreement", 80, b -> minecraft.setScreen(new AgreementForm(this, o)));
-
+        if (shown == 0) note("No access arrangements yet. To use another company's station, select it on the map and press Request access. To run over their track, press Request track access.", Palette.TEXT_DIM);
+        if (manage && !snap.has("scope")) tip(btn(add(insp, "", 0), "Request track access", 130, b -> minecraft.setScreen(new AccessRequestForm(this, o))), "Ask another company to let your services run over its track");
     }
 
     private void assetInspector() {
@@ -509,6 +530,12 @@ public final class DashboardScreen extends Screen {
         if (owned) { var ow = operator(s(a, "owner")); add(insp, "Owner: " + (ow == null ? s(a, "owner") : s(ow, "name")), Palette.TEXT_DIM); }
         else if (taken) add(insp, "Owned by another company.", Palette.TEXT_DIM);
         else note("Unassigned: no company owns it yet.", Palette.WARN);
+        if (taken && selKind.equals("station") && curOperator != null) {
+            var rco = operator(curOperator);
+            if (rco != null && mine(rco) && rco.get("canManage").getAsBoolean())
+                tip(btn(add(insp, "", 0), "Request access", 100, b -> { var q = req("access_request"); q.addProperty("kind", "platform"); q.addProperty("requester", s(rco, "id")); q.addProperty("station", selId); q.addProperty("hours", 720); send(q); }),
+                        "Ask the owner to let " + s(rco, "name") + "'s trains stop here for 30 days. Nothing changes until they approve.");
+        }
         if (selKind.equals("route") && a.has("scope")) {
             String sc = s(a, "scope"); StringBuilder cs = new StringBuilder();
             for (JsonElement c : arr(a, "countries")) cs.append(cs.length() == 0 ? "" : " > ").append(c.getAsString());
