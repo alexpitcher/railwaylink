@@ -23,6 +23,7 @@ public final class Notices {
             case DEPARTURE_CANCELLED -> subject + " departure #" + e.departureIndex() + " cancelled";
             case DEPARTURE_HELD -> subject + " departure #" + e.departureIndex() + " held at the depot";
             case DEPARTURE_RELEASED -> subject + " departure #" + e.departureIndex() + " released, leaving late";
+            case DEPARTURE_HOLD_WITHDRAWN -> subject + " departure #" + e.departureIndex() + " hold withdrawn; it runs on time";
             case DEPARTURE_BLOCKED -> subject + " departure #" + e.departureIndex() + " did not run: " + e.detail();
             default -> null;
         };
