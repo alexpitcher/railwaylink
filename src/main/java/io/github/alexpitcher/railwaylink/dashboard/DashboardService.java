@@ -91,6 +91,20 @@ public final class DashboardService {
             JsonArray rs = new JsonArray();
             for (var r : MtrNetwork.routes(v.dimension())) if (o.assets().contains(r.ref())) { JsonObject rj = new JsonObject(); rj.addProperty("hex", r.hexId()); rj.addProperty("name", r.name()); routeScope.describe(rj, r.ref().mtrId()); rs.add(rj); }
             j.add("routes", rs);
+            JsonArray rin = new JsonArray(), rout = new JsonArray();
+            for (var q : reg.requests()) {
+                if (!q.owner().equals(o.id()) && !q.requester().equals(o.id())) continue;
+                JsonObject qj = new JsonObject();
+                qj.addProperty("id", q.id());
+                qj.addProperty("kind", q.kind() == Agreement.Kind.TRACK_ACCESS ? "track" : "platform");
+                qj.addProperty("hours", q.hours());
+                String what = q.kind() == Agreement.Kind.TRACK_ACCESS ? "track" : stations.stream().filter(s -> s.ref().equals(q.target())).map(s -> s.name()).findFirst().orElse("a station");
+                qj.addProperty("what", what);
+                if (q.owner().equals(o.id())) { qj.addProperty("who", reg.get(q.requester()).map(x -> x.name()).orElse(q.requester())); rin.add(qj); }
+                else { qj.addProperty("who", reg.get(q.owner()).map(x -> x.name()).orElse(q.owner())); rout.add(qj); }
+            }
+            j.add("requestsIn", rin);
+            j.add("requestsOut", rout);
             ops.add(j);
         }
         root.add("operators", ops);
@@ -259,7 +273,7 @@ public final class DashboardService {
                 case "depot" -> depotOp(v, req);
                 case "dwell" -> dwell(v, req);
                 case "withdraw" -> withdraw(v, req);
-                case "operator_create", "operator_edit", "operator_delete", "member_set", "member_remove", "agreement_grant", "agreement_revoke", "asset_assign", "asset_unassign", "asset_adopt", "asset_adopt_all" -> AdminActions.act(v, type, req);
+                case "operator_create", "operator_edit", "operator_delete", "member_set", "member_remove", "agreement_grant", "agreement_revoke", "access_request", "access_approve", "access_decline", "access_withdraw", "asset_assign", "asset_unassign", "asset_adopt", "asset_adopt_all" -> AdminActions.act(v, type, req);
                 default -> result(false, "Unknown action " + type);
             };
         } catch (RuntimeException e) {

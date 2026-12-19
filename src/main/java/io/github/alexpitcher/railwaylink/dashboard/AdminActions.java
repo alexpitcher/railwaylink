@@ -1,5 +1,6 @@
 package io.github.alexpitcher.railwaylink.dashboard;
 
+import io.github.alexpitcher.railwaylink.core.operator.Agreement;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import io.github.alexpitcher.railwaylink.ServerState;
@@ -228,6 +229,56 @@ public final class AdminActions {
                     case STATION_NOT_OWNED_BY_GRANTOR -> result(false, "The station must belong to " + grantor + ".");
                     default -> result(false, "Could not create the agreement: " + g.result());
                 };
+            }
+            case "access_request" -> {
+                String requester = str(req, "requester"), kind = str(req, "kind");
+                if (reg.get(requester).isEmpty()) return result(false, "No such operator.");
+                String bad = refusal(v, false, requester);
+                if (bad != null) return result(false, bad);
+                int hours = req.has("hours") ? req.get("hours").getAsInt() : 720;
+                if (hours < 0 || hours > 24 * 365) return result(false, "Hours must be between 0 (until revoked) and 8760.");
+                AssetRef station = null; String owner;
+                if (kind.equals("platform")) {
+                    station = assetOf(v, "station", str(req, "station"));
+                    if (station == null) return result(false, "Choose a station in this dimension.");
+                    var so = reg.ownerOf(station);
+                    if (so.isEmpty()) return result(false, "Nobody owns that station, so it is open to everyone.");
+                    owner = so.get().id();
+                } else if (kind.equals("track")) {
+                    owner = str(req, "owner");
+                    if (reg.get(owner).isEmpty()) return result(false, "No such company.");
+                } else return result(false, "Kind must be platform or track.");
+                var r = reg.requestAccess(actor, requester, owner, kind.equals("track") ? Agreement.Kind.TRACK_ACCESS : Agreement.Kind.PLATFORM_ACCESS, station, v.dimension(), hours, now);
+                String ownerName = reg.get(owner).map(o -> o.name()).orElse(owner);
+                return switch (r.result()) {
+                    case OK -> result(true, "Asked " + ownerName + " for " + (kind.equals("track") ? "track" : "station") + " access. They will see it under Access.");
+                    case ALREADY_PENDING -> result(false, "You already asked " + ownerName + " for that. It is waiting for their answer.");
+                    case ALREADY_ACTIVE -> result(false, "You already have that access.");
+                    case SAME_OPERATOR -> result(false, "Your own assets never need access.");
+                    default -> result(false, "Could not ask: " + r.result());
+                };
+            }
+            case "access_approve", "access_decline" -> {
+                String id = str(req, "id");
+                var rq = reg.requests().stream().filter(x -> x.id().equals(id)).findFirst().orElse(null);
+                if (rq == null) return result(false, "No such request. It may have been answered already.");
+                String bad = refusal(v, false, rq.owner());
+                if (bad != null) return result(false, bad);
+                if (type.equals("access_decline")) { reg.closeRequest(actor, id, true, now); return result(true, "Declined."); }
+                int hours = req.has("hours") ? req.get("hours").getAsInt() : -1;
+                if (hours > 24 * 365) return result(false, "Hours must be between 0 (until revoked) and 8760.");
+                var g = reg.approveRequest(actor, id, hours, now);
+                return g.result() == io.github.alexpitcher.railwaylink.core.operator.OperatorRegistry.GrantResult.OK ? result(true, "Approved. " + reg.get(rq.requester()).map(o -> o.name()).orElse(rq.requester()) + " now has access.")
+                        : result(false, "Could not approve: " + g.result());
+            }
+            case "access_withdraw" -> {
+                String id = str(req, "id");
+                var rq = reg.requests().stream().filter(x -> x.id().equals(id)).findFirst().orElse(null);
+                if (rq == null) return result(false, "No such request.");
+                String bad = refusal(v, false, rq.requester());
+                if (bad != null) return result(false, bad);
+                reg.closeRequest(actor, id, false, now);
+                return result(true, "Withdrawn.");
             }
             case "agreement_revoke" -> {
                 String id = str(req, "id");
