@@ -100,7 +100,7 @@ public final class DashboardScreen extends Screen {
     public BlockPos pos() { return pos; }
 
     // Hooks for the dev screenshot harness: they only do what a click would (select a row, open the form).
-    public void showcaseSelect(String kind, String id) { selKind = kind; selId = id; if (kind.equals("operator")) curOperator = id; insp.scroll = 0; rebuild(); }
+    public void showcaseSelect(String kind, String id) { selKind = kind; selId = id; if (kind.equals("operator")) curOperator = id; insp.scroll = 0; if (!wide) showDetails = true; rebuild(); }
     public void showcaseOpenCompanyForm() { minecraft.setScreen(new CompanyForm(this, null)); }
 
     public void update(JsonObject reply) {
@@ -195,7 +195,8 @@ public final class DashboardScreen extends Screen {
             var o = e.getAsJsonObject();
             String id = s(o, "id"), name = s(o, "name");
             if (!matches(name) && !matches(id)) continue;
-            Row r = new Row(name + "   " + arr(o, "staff").size() + " staff", Palette.TEXT, o.get("colour").getAsInt(), () -> selectOperator(id), selKind.equals("operator") && selId.equals(id), false);
+            String staffText = "   " + arr(o, "staff").size() + " staff";
+            Row r = new Row(font.width(name + staffText) + 22 <= list.w ? name + staffText : name, Palette.TEXT, o.get("colour").getAsInt(), () -> selectOperator(id), selKind.equals("operator") && selId.equals(id), false);
             list.rows.add(r);
             if (id.equals(curOperator)) {
                 for (JsonElement d : arr(o, "depots")) listAsset("depot", d.getAsJsonObject(), o.get("colour").getAsInt());
