@@ -1,6 +1,7 @@
 package io.github.alexpitcher.railwaylink.gametest;
 
 import com.google.gson.JsonArray;
+import io.github.alexpitcher.railwaylink.mtr.MtrNetwork;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import io.github.alexpitcher.railwaylink.RailwayLink;
@@ -46,6 +47,14 @@ public class DashboardGameTests {
             var va = new DashboardService.Viewer(alice, alice.toString(), false, dim);
             var vb = new DashboardService.Viewer(bob, bob.toString(), false, dim);
             var vadmin = new DashboardService.Viewer(new UUID(0, 0), "console", true, dim);
+            // 0d. one decision takes a route with the depots and stations it needs; assign-all takes the rest; both are administrator-only
+            {
+                var aa = new JsonObject();
+                aa.addProperty("type", "asset_adopt_all"); aa.addProperty("operator", opb);
+                if (DashboardService.act(va, aa).get("ok").getAsBoolean()) { h.fail("a non-admin must not adopt everything"); return; }
+                var rel = MtrNetwork.relatedToRoute(dim, f.alphaRoute.getId());
+                if (rel.stream().noneMatch(r -> r.kind() == AssetRef.Kind.DEPOT) || rel.stream().noneMatch(r -> r.kind() == AssetRef.Kind.STATION)) { h.fail("a route should be related to its depot and stations: " + rel); return; }
+            }
             // 0c. withdraw names the actual vehicle and stable siding id: a stale or invented identity is refused, never retargeted
             {
                 var dj = operatorOf(DashboardService.snapshot(va), opa).getAsJsonArray("depots").get(0).getAsJsonObject();

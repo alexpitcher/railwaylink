@@ -267,6 +267,20 @@ public final class MtrNetwork {
     }
 
 
+    /** The depots that run a route and the stations it stops at, read from live MTR data: what a company needs to actually run that route. */
+    public static List<AssetRef> relatedToRoute(String dimension, long routeId) {
+        return query(dimension, sim -> {
+            List<AssetRef> out = new ArrayList<>();
+            for (Depot d : sim.depots) if (d.getRouteIds().contains(routeId)) out.add(new AssetRef(AssetRef.Kind.DEPOT, dimension, d.getId()));
+            java.util.Set<Long> seen = new java.util.HashSet<>();
+            for (Route r : sim.routes) {
+                if (r.getId() != routeId) continue;
+                for (var rp : r.getRoutePlatforms()) if (rp.platform != null && rp.platform.area != null && seen.add(rp.platform.area.getId())) out.add(new AssetRef(AssetRef.Kind.STATION, dimension, rp.platform.area.getId()));
+            }
+            return out;
+        }).orElse(List.of());
+    }
+
     public record TrainInfo(int sidingOrdinal, long sidingId, long vehicleId, long departureIndex, boolean onRoute, boolean moving, String route, String at, String next) {}
 
     /** Live vehicles of a depot, straight from MTR's simulation (nothing is cached or invented). */
