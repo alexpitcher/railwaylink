@@ -211,6 +211,49 @@ public final class OperatorRegistry {
 
     public synchronized int agreementCounter() { return agreementCounter; }
 
+    // ---- interchanges ----
+    public static final int MIN_WALK_SECONDS = 15, MAX_WALK_SECONDS = 1800;
+    private final List<Interchange> interchanges = new ArrayList<>();
+    private int interchangeCounter;
+
+    public enum InterchangeResult { OK, NOT_A_STATION, BAD_WALK_TIME, DENIED, DUPLICATE, UNKNOWN }
+
+    /** Anyone who administers an operator owning either end, or a server admin, may define the link. */
+    public synchronized InterchangeResult addInterchange(String actor, java.util.UUID player, boolean serverAdmin, AssetRef a, AssetRef b, int walkSeconds, long now) {
+        if (a.kind() != AssetRef.Kind.STATION || b.kind() != AssetRef.Kind.STATION || !a.dimension().equals(b.dimension())) return InterchangeResult.NOT_A_STATION;
+        if (walkSeconds < MIN_WALK_SECONDS || walkSeconds > MAX_WALK_SECONDS) return InterchangeResult.BAD_WALK_TIME;
+        boolean allowed = serverAdmin || canManageAsset(player, a) || canManageAsset(player, b);
+        if (!allowed) { record(now, actor, "denied", "interchange " + a + " <-> " + b); return InterchangeResult.DENIED; }
+        for (Interchange i : interchanges) if (i.connects(a, b)) return InterchangeResult.DUPLICATE;
+        String id = "ic" + (++interchangeCounter);
+        interchanges.add(new Interchange(id, a, b, walkSeconds));
+        record(now, actor, "interchange", id + " " + a + " <-> " + b + " " + walkSeconds + "s");
+        return InterchangeResult.OK;
+    }
+
+    public synchronized InterchangeResult removeInterchange(String actor, java.util.UUID player, boolean serverAdmin, AssetRef a, AssetRef b, long now) {
+        for (Interchange i : interchanges) {
+            if (!i.connects(a, b)) continue;
+            if (!serverAdmin && !canManageAsset(player, a) && !canManageAsset(player, b)) { record(now, actor, "denied", "remove interchange " + i.id()); return InterchangeResult.DENIED; }
+            interchanges.remove(i);
+            record(now, actor, "interchange", "removed " + i.id());
+            return InterchangeResult.OK;
+        }
+        return InterchangeResult.UNKNOWN;
+    }
+
+    private boolean canManageAsset(java.util.UUID player, AssetRef asset) {
+        return ownerOf(asset).map(o -> { Role r = o.members.get(player); return r != null && r.canManage(); }).orElse(false);
+    }
+
+    public synchronized List<Interchange> interchanges() { return List.copyOf(interchanges); }
+
+    public synchronized List<Interchange> interchangesOf(AssetRef station) { return interchanges.stream().filter(i -> i.touches(station)).toList(); }
+
+    public synchronized void restoreInterchanges(List<Interchange> list, int counter) { interchanges.clear(); interchanges.addAll(list); interchangeCounter = counter; }
+
+    public synchronized int interchangeCounter() { return interchangeCounter; }
+
     // ---- scheduled depot operations ----
     private final List<ScheduledOp> scheduled = new ArrayList<>();
     private int scheduledCounter;

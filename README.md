@@ -14,7 +14,7 @@ Minecraft 1.20.1 / Forge 47.4.28 / Java 17 / MTR 4.0.5 (needed at runtime). Bord
 - **Station Departure Board**: a wall panel showing a station's real MTR predictions (`board bind`).
 - **Event stream** (`RailwayServiceEvent`, `docs/api.md`) for other mods; hold and operator state persist across restarts.
 
-Docs: [architecture](docs/architecture.md), [operations](docs/operations.md), [station authority](docs/station-authority.md), [track authority](docs/track-authority.md), [native edit authorization](docs/native-edit-authorization.md), [dashboard](docs/dashboard.md), [station board](docs/station-board.md), [API](docs/api.md).
+Docs: [architecture](docs/architecture.md), [operations](docs/operations.md), [station authority](docs/station-authority.md), [track authority](docs/track-authority.md), [native edit authorization](docs/native-edit-authorization.md), [dashboard](docs/dashboard.md), [station board](docs/station-board.md), [interchanges](docs/interchanges.md), [API](docs/api.md).
 
 ## Try it
 `./gradlew build` produces `build/libs/railwaylink-*.jar`; put it in `mods/` next to MTR 4.0.5 on Forge 1.20.1. `./gradlew runClient`, then `/give @s railwaylink:railway_admin`, place it and right-click. Create an operator with `/railwaylink operator create`, add members, assign depots and stations.
