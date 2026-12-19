@@ -110,13 +110,12 @@ public final class DashboardService {
         root.add("operators", ops);
         // Visiting services a station operator may hold or release under an agreement.
         JsonArray visiting = new JsonArray();
-        for (Agreement a : reg.agreements()) {
-            if (a.kind() != Agreement.Kind.HOLD || !a.activeAt(System.currentTimeMillis())) continue;
-            Operator grantee = reg.get(a.grantee()).orElse(null);
-            Operator grantor = reg.get(a.grantor()).orElse(null);
-            if (grantee == null || grantor == null || !(v.serverAdmin() || grantee.members().containsKey(v.id())) || (v.scope() != null && !grantee.id().equals(v.scope()))) continue;
-            for (var d : depots) {
-                if (ServiceActions.covers(a, d.ref(), v.dimension(), System.currentTimeMillis())) visiting.add(depot(v, d, a));
+        long visitNow = System.currentTimeMillis();
+        for (var d : depots) {
+            for (Agreement a : ServiceActions.holdAuthorities(d.ref(), v.dimension())) {
+                Operator grantee = reg.get(a.grantee()).orElse(null);
+                if (grantee == null || !(v.serverAdmin() || grantee.members().containsKey(v.id())) || (v.scope() != null && !grantee.id().equals(v.scope()))) continue;
+                if (ServiceActions.covers(a, d.ref(), v.dimension(), visitNow)) { visiting.add(depot(v, d, a)); break; }
             }
         }
         root.add("visiting", visiting);

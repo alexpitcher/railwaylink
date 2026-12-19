@@ -29,9 +29,30 @@ public final class ServiceActions {
         if (reg.canControl(who.id(), who.serverAdmin(), depot)) return null;
         long now = System.currentTimeMillis();
         if (!depot.dimension().equals(dim)) return null;
-        return reg.agreements().stream().filter(a -> a.kind() == Agreement.Kind.HOLD && reg.get(a.grantee()).map(g -> g.members().containsKey(who.id())).orElse(false) && covers(a, depot, dim, now)).findFirst().orElse(null);
+        return holdAuthorities(depot, dim).stream().filter(a -> a.kind() == Agreement.Kind.HOLD && reg.get(a.grantee()).map(g -> g.members().containsKey(who.id())).orElse(false) && covers(a, depot, dim, now)).findFirst().orElse(null);
     }
 
+
+    /**
+     * Owning a station is the right to hold services calling there: no agreement needed, none can be given away. This is every hold authority over a
+     * depot: one synthetic (never stored) entry per station the depot's services call at, for the company that owns that station, plus any older stored
+     * HOLD agreements. All of it goes through {@link #covers}.
+     */
+    public static java.util.List<Agreement> holdAuthorities(AssetRef depot, String dim) {
+        var reg = ServerState.operators();
+        var out = new java.util.ArrayList<Agreement>();
+        for (Agreement a : reg.agreements()) if (a.kind() == Agreement.Kind.HOLD) out.add(a);
+        var depotOwner = reg.ownerOf(depot);
+        if (depotOwner.isEmpty() || !depot.dimension().equals(dim)) return out;
+        for (var op : reg.all()) {
+            if (op.id().equals(depotOwner.get().id())) continue;
+            for (AssetRef s : op.assets()) {
+                if (s.kind() != AssetRef.Kind.STATION || !s.dimension().equals(dim)) continue;
+                if (MtrNetwork.depotServesStation(dim, depot.mtrId(), s.mtrId())) out.add(new Agreement("own:" + op.id() + ":" + s.mtrId(), Agreement.Kind.HOLD, depotOwner.get().id(), op.id(), s, 0, false, 0));
+            }
+        }
+        return out;
+    }
     /**
      * Whether this agreement lets its grantee hold/release the depot's departures right now. The single rule used both to authorise an
      * action and to decide what the dashboard offers: an active HOLD agreement, same dimension throughout, the depot still owned by the
@@ -63,7 +84,7 @@ public final class ServiceActions {
         if (owns && ownerInScope) return new Resolution(true, null, false);
         if ((act == Action.HOLD || act == Action.RELEASE) && depot.dimension().equals(dim)) {
             long now = System.currentTimeMillis();
-            var via = reg.agreements().stream()
+            var via = holdAuthorities(depot, dim).stream()
                     .filter(a -> a.kind() == Agreement.Kind.HOLD && (scope == null || a.grantee().equals(scope)))
                     .filter(a -> who.serverAdmin() || reg.get(a.grantee()).map(g -> g.members().containsKey(who.id())).orElse(false))
                     .filter(a -> covers(a, depot, dim, now))
