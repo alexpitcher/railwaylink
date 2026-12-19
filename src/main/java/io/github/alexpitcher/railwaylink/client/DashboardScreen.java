@@ -100,6 +100,8 @@ public final class DashboardScreen extends Screen {
     public BlockPos pos() { return pos; }
 
     // Hooks for the dev screenshot harness: they only do what a click would (select a row, open the form).
+    JsonObject snapshot() { return snap; }
+    boolean snapshotAdmin() { return admin(); }
     public void showcaseSelect(String kind, String id) { selKind = kind; selId = id; if (kind.equals("operator")) curOperator = id; insp.scroll = 0; if (!wide) showDetails = true; rebuild(); }
     public void showcaseOpenCompanyForm() { minecraft.setScreen(new CompanyForm(this, null)); }
 
@@ -181,7 +183,7 @@ public final class DashboardScreen extends Screen {
         if (showMap) addRenderableWidget(Button.builder(Component.literal("Fit"), b -> fit()).bounds(mapX + 8 + uw, mapY + 4, 30, 16).build());
         int bw = Math.max(54, Math.min(80, width / 8));
         addRenderableWidget(Button.builder(Component.literal("Close"), b -> onClose()).bounds(width - MARGIN - bw, height - BOTTOM, bw, 20).build());
-        if (admin()) addRenderableWidget(Button.builder(Component.literal("+ Create company"), b -> minecraft.setScreen(new CompanyForm(this, null))).bounds(MARGIN, list.y + list.h + 4, list.w + 4, 20).build());
+        if (admin() || (snap.has("canCreate") && snap.get("canCreate").getAsBoolean())) addRenderableWidget(Button.builder(Component.literal("+ Create company"), b -> minecraft.setScreen(new CompanyForm(this, null))).bounds(MARGIN, list.y + list.h + 4, list.w + 4, 20).build());
         if (!framed && snap.has("map")) { framed = true; fit(); }
         layoutAll();
     }
@@ -264,6 +266,7 @@ public final class DashboardScreen extends Screen {
         boolean manage = o.get("canManage").getAsBoolean();
         Row title = new Row(s(o, "name"), Palette.TEXT, o.get("colour").getAsInt(), null, false, false); insp.rows.add(title);
         add(insp, "id: " + id, Palette.TEXT_DIM);
+        if (o.has("countryName")) add(insp, "country: " + s(o, "countryName"), Palette.TEXT_DIM);
         if (manage) {
             Row r = add(insp, "", 0);
             btn(r, "Edit", 40, b -> minecraft.setScreen(new CompanyForm(this, o)));

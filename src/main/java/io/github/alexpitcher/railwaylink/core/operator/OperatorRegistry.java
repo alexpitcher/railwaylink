@@ -46,6 +46,14 @@ public final class OperatorRegistry {
         return Result.OK;
     }
 
+    public synchronized Result setCountry(String actor, String id, String country, long now) {
+        Operator op = operators.get(id);
+        if (op == null) return Result.UNKNOWN_OPERATOR;
+        op.country = country == null ? "" : country;
+        record(now, actor, "country", id + " -> " + (op.country.isEmpty() ? "none" : op.country));
+        return Result.OK;
+    }
+
     public synchronized Result delete(String actor, String id, long now) {
         if (operators.remove(id) == null) return Result.UNKNOWN_OPERATOR;
         // Nothing that named the operator may outlive it: a new operator reusing the id must not inherit its agreements or queued work.

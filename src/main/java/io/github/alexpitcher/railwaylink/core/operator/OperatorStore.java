@@ -32,6 +32,7 @@ public final class OperatorStore {
             o.addProperty("name", op.name());
             o.addProperty("uid", op.uid());
             if (op.colour >= 0) o.addProperty("colour", op.colour);
+            if (!op.country.isEmpty()) o.addProperty("country", op.country);
             JsonObject members = new JsonObject();
             op.members().forEach((u, r) -> members.addProperty(u.toString(), r.name()));
             o.add("members", members);
@@ -120,6 +121,7 @@ public final class OperatorStore {
             JsonObject o = el.getAsJsonObject();
             Operator op = o.has("uid") ? new Operator(o.get("id").getAsString(), o.get("name").getAsString(), o.get("uid").getAsString()) : new Operator(o.get("id").getAsString(), o.get("name").getAsString());
             if (o.has("colour")) op.colour = o.get("colour").getAsInt();
+            if (o.has("country")) op.country = o.get("country").getAsString();
             for (Map.Entry<String, com.google.gson.JsonElement> m : o.getAsJsonObject("members").entrySet()) {
                 op.members.put(UUID.fromString(m.getKey()), Role.valueOf(m.getValue().getAsString()));
             }

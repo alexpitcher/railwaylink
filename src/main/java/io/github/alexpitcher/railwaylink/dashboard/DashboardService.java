@@ -29,7 +29,9 @@ public final class DashboardService {
     private static final int SERVICES_PER_DEPOT = 24;
 
     /** @param dimension the MTR dimension id the viewer is in; the dashboard shows that dimension's network */
-    public record Viewer(UUID id, String label, boolean serverAdmin, String dimension, String scope) {
+    public record Viewer(UUID id, String label, boolean serverAdmin, String dimension, String scope, java.util.Set<String> countries) {
+        public Viewer { countries = java.util.Set.copyOf(countries); }
+        public Viewer(UUID id, String label, boolean serverAdmin, String dimension, String scope) { this(id, label, serverAdmin, dimension, scope, java.util.Set.of()); }
         public Viewer(UUID id, String label, boolean serverAdmin, String dimension) { this(id, label, serverAdmin, dimension, null); }
         ServiceActions.Actor actor() { return new ServiceActions.Actor(id, label, serverAdmin); }
     }
@@ -47,6 +49,8 @@ public final class DashboardService {
         root.addProperty("mtrAvailable", MtrNetwork.isAvailable(v.dimension()));
         boolean administers = v.serverAdmin() && v.scope() == null;
         root.addProperty("canAdminister", administers);
+        root.addProperty("canCreate", administers || (v.scope() == null && !v.countries().isEmpty()));
+        root.add("borderlink", AdminActions.borderlink(v));
         root.add("map", MapData.build(v));
         if (administers) root.add("unassigned", AdminActions.unassigned(v));
         List<Operator> visible = reg.all().stream().filter(o -> v.scope() != null ? o.id().equals(v.scope()) : (v.serverAdmin() || o.members().containsKey(v.id()))).toList();
@@ -59,6 +63,8 @@ public final class DashboardService {
             j.addProperty("id", o.id());
             j.addProperty("name", o.name());
             j.addProperty("colour", o.colour());
+            j.addProperty("country", o.country());
+            AdminActions.country(o.country()).ifPresent(c -> j.addProperty("countryName", c.name()));
             var role = o.members().get(v.id());
             j.addProperty("role", role == null ? "SERVER_ADMIN" : role.name());
             j.addProperty("canManage", reg.canManage(v.id(), v.serverAdmin(), o.id()));
