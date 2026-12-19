@@ -144,11 +144,45 @@ public final class AdminActions {
                 Result r = type.equals("asset_assign") ? reg.assign(actor, id, ref, now) : reg.unassign(actor, id, ref, now);
                 return result(r == Result.OK, message(r, (type.equals("asset_assign") ? "Assigned to " : "Released from ") + id + "."));
             }
+            case "agreement_grant" -> {
+                String grantor = str(req, "grantor"), grantee = str(req, "grantee"), kind = str(req, "kind");
+                if (reg.get(grantor).isEmpty() || reg.get(grantee).isEmpty()) return result(false, "No such operator.");
+                String bad = refusal(v, false, grantor);
+                if (bad != null) return result(false, bad);
+                int hours = req.has("hours") ? req.get("hours").getAsInt() : 0;
+                if (hours < 0 || hours > 24 * 365) return result(false, "Hours must be between 0 (until revoked) and 8760.");
+                long expires = hours == 0 ? 0 : now + hours * 3_600_000L;
+                AssetRef station = kind.equals("track") ? null : assetOf(v, "station", str(req, "station"));
+                if (!kind.equals("track") && station == null) return result(false, "Choose a station in this dimension.");
+                var g = switch (kind) {
+                    case "hold" -> reg.grantHold(actor, grantor, grantee, station, expires, now);
+                    case "platform" -> reg.grantPlatformAccess(actor, grantor, grantee, station, expires, now);
+                    case "track" -> reg.grantTrackAccess(actor, grantor, grantee, v.dimension(), expires, now);
+                    default -> null;
+                };
+                if (g == null) return result(false, "Kind must be hold, platform or track.");
+                return switch (g.result()) {
+                    case OK -> result(true, "Agreement " + g.id() + " created" + (hours == 0 ? ", until revoked." : " for " + hours + " hours."));
+                    case SAME_OPERATOR -> result(false, "An agreement needs two different companies.");
+                    case STATION_NOT_OWNED_BY_GRANTEE -> result(false, "For a hold agreement the station must belong to " + grantee + ".");
+                    case STATION_NOT_OWNED_BY_GRANTOR -> result(false, "The station must belong to " + grantor + ".");
+                    default -> result(false, "Could not create the agreement: " + g.result());
+                };
+            }
+            case "agreement_revoke" -> {
+                String id = str(req, "id");
+                var ag = reg.agreements().stream().filter(a -> a.id().equals(id)).findFirst().orElse(null);
+                if (ag == null) return result(false, "No such agreement.");
+                String bad = refusal(v, false, ag.grantor());
+                if (bad != null) return result(false, bad);
+                var r = reg.revokeAgreement(actor, id, now);
+                return result(r == io.github.alexpitcher.railwaylink.core.operator.OperatorRegistry.GrantResult.OK, r == io.github.alexpitcher.railwaylink.core.operator.OperatorRegistry.GrantResult.OK ? "Revoked " + id + "." : "Already revoked.");
+            }
             default -> { return result(false, "Unknown action " + type); }
         }
     }
 
-    public static boolean handles(String type) { return type.startsWith("operator_") || type.startsWith("member_") || type.startsWith("asset_"); }
+    public static boolean handles(String type) { return type.startsWith("operator_") || type.startsWith("member_") || type.startsWith("asset_") || type.startsWith("agreement_"); }
 
 
     private static String message(Result r, String ok) {

@@ -107,6 +107,8 @@ public final class DashboardService {
             j.addProperty("grantee", a.grantee());
             j.addProperty("station", a.kind() == Agreement.Kind.TRACK_ACCESS ? "all track" : stationName(stations, a.station()));
             j.addProperty("state", a.revoked() ? "revoked" : a.activeAt(System.currentTimeMillis()) ? "active" : "expired");
+            j.addProperty("leftMillis", a.expiresMillis() == 0 ? -1 : Math.max(0, a.expiresMillis() - System.currentTimeMillis()));
+            j.addProperty("canRevoke", v.scope() == null && reg.canManage(v.id(), v.serverAdmin(), a.grantor()));
             ags.add(j);
         }
         root.add("agreements", ags);
@@ -221,7 +223,7 @@ public final class DashboardService {
                 case "depot" -> depotOp(v, req);
                 case "dwell" -> dwell(v, req);
                 case "withdraw" -> withdraw(v, req);
-                case "operator_create", "operator_edit", "operator_delete", "member_set", "member_remove", "asset_assign", "asset_unassign" -> AdminActions.act(v, type, req);
+                case "operator_create", "operator_edit", "operator_delete", "member_set", "member_remove", "agreement_grant", "agreement_revoke", "asset_assign", "asset_unassign" -> AdminActions.act(v, type, req);
                 default -> result(false, "Unknown action " + type);
             };
         } catch (RuntimeException e) {

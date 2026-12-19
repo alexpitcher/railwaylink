@@ -283,6 +283,22 @@ public final class DashboardScreen extends Screen {
         add(insp, arr(o, "depots").size() + " depots, " + arr(o, "stations").size() + " stations, " + arr(o, "routes").size() + " routes", Palette.TEXT_DIM);
         if (arr(o, "depots").size() + arr(o, "stations").size() + arr(o, "routes").size() == 0) setupHint(o);
         if (admin()) add(insp, "Select a grey item to assign it here.", Palette.TEXT_DIM);
+        head(insp, "Agreements");
+        int shown = 0;
+        for (JsonElement e : arr(snap, "agreements")) {
+            var a = e.getAsJsonObject();
+            if (!s(a, "grantor").equals(id) && !s(a, "grantee").equals(id)) continue;
+            shown++;
+            String what = switch (s(a, "kind")) { case "HOLD" -> "hold"; case "PLATFORM_ACCESS" -> "platforms"; default -> "track"; };
+            String state = s(a, "state"), until = "";
+            long left = a.get("leftMillis").getAsLong();
+            if (state.equals("active") && left >= 0) until = left < 3_600_000L ? ", " + Math.max(1, left / 60_000L) + " min left" : ", " + left / 3_600_000L + " h left";
+            int col = state.equals("active") ? (left >= 0 && left < 86_400_000L ? Palette.WARN : Palette.TEXT) : Palette.TEXT_DIM;
+            Row r = add(insp, what + ": " + s(a, "grantor") + " > " + s(a, "grantee") + (s(a, "station").isEmpty() ? "" : " @ " + s(a, "station")) + " (" + state + until + ")", col);
+            if (a.get("canRevoke").getAsBoolean() && state.equals("active")) btn(r, "Revoke", 46, b -> { var q = req("agreement_revoke"); q.addProperty("id", s(a, "id")); send(q); });
+        }
+        if (shown == 0) add(insp, "None. Agreements let another company hold services, use platforms or run over track.", Palette.TEXT_DIM);
+        if (manage && !snap.has("scope")) btn(add(insp, "", 0), "+ Agreement", 80, b -> minecraft.setScreen(new AgreementForm(this, o)));
     }
 
     private void assetInspector() {
