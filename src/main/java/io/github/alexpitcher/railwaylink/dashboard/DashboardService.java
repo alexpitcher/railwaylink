@@ -210,6 +210,9 @@ public final class DashboardService {
         j.addProperty("name", s.name());
         long dwell = MtrNetwork.stationDwellMillis(v.dimension(), s.ref().mtrId());
         j.addProperty("dwellSeconds", dwell < 0 ? -1 : dwell / 1000);
+        JsonArray ps = new JsonArray();
+        for (var p : MtrNetwork.platformsOf(v.dimension(), s.ref().mtrId(), 40)) { JsonObject pj = new JsonObject(); pj.addProperty("name", p.name()); JsonArray rs = new JsonArray(); p.routes().forEach(rs::add); pj.add("routes", rs); ps.add(pj); }
+        j.add("platforms", ps);
         return j;
     }
 

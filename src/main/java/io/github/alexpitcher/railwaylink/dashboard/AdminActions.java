@@ -227,7 +227,7 @@ public final class AdminActions {
         JsonArray ds = new JsonArray(), ss = new JsonArray(), rs = new JsonArray();
         for (var r : MtrNetwork.routes(v.dimension())) if (reg.ownerOf(r.ref()).isEmpty()) { JsonObject j = new JsonObject(); j.addProperty("hex", r.hexId()); j.addProperty("name", r.name()); rs.add(j); }
         for (var d : MtrNetwork.depots(v.dimension())) if (reg.ownerOf(d.ref()).isEmpty()) { JsonObject j = new JsonObject(); j.addProperty("hex", d.hexId()); j.addProperty("name", d.name()); ds.add(j); }
-        for (var s : MtrNetwork.stations(v.dimension())) if (reg.ownerOf(s.ref()).isEmpty()) { JsonObject j = new JsonObject(); j.addProperty("hex", s.hexId()); j.addProperty("name", s.name()); ss.add(j); }
+        for (var s : MtrNetwork.stations(v.dimension())) if (reg.ownerOf(s.ref()).isEmpty()) { JsonObject j = new JsonObject(); j.addProperty("hex", s.hexId()); j.addProperty("name", s.name()); JsonArray ps = new JsonArray(); for (var p : MtrNetwork.platformsOf(v.dimension(), s.ref().mtrId(), 40)) { JsonObject pj = new JsonObject(); pj.addProperty("name", p.name()); JsonArray prs = new JsonArray(); p.routes().forEach(prs::add); pj.add("routes", prs); ps.add(pj); } j.add("platforms", ps); ss.add(j); }
         out.add("depots", ds);
         out.add("stations", ss);
         out.add("routes", rs);
