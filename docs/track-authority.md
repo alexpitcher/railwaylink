@@ -24,8 +24,15 @@ by id and by node are refused; the owner's delete works.
   operator that is neither the depot's own operator nor granted access, the departure does not start. A `DEPARTURE_BLOCKED` event
   (CONFIRMED, once per departure, detail names the track owners) is published. Unowned rails never block; unowned depots are not restricted.
 - The answer is cached per depot for 5 s and nothing is computed while no rail is owned.
-- Limits: the check uses the depot's main-route path (siding-to-main and return paths are not checked); a blocked service is
-  skipped, not rerouted. Granting access applies within 5 s.
+- Covered rails: the depot's main route **and** each siding's own legs (to the main route and back). A blocked service is skipped, not
+  rerouted. Granting access applies within 5 s.
+- Every way of starting a service is gated: the scheduled departure, MTR's own instant-deploy (including its packet), and RailwayLink's
+  deploy from the dashboard, command or a scheduled operation. A refused deploy places nothing and is reported (`DEPARTURE_BLOCKED`, detail
+  "instant deploy refused").
+- Failure is never a permit: track state is computed only on MTR's simulator thread and no monitor is held while MTR is asked anything. The
+  server thread (boards) reads the last verdict and never waits on the simulator; if a verdict cannot be established (no simulator, error) dispatch
+  is refused and the event says "track access could not be verified". Depots and sidings MTR no longer has, and unowned legacy depots, stay
+  unrestricted.
 
 Evidence: `TrackAccessTest` (ownership, agreement, expiry, revoke, dimension) and the GameTest `servicesNeedAccessToOtherOperatorsTrack`:
 real generated depot path, owned by another operator, run through MTR's real departure hook: runs with no owned track, blocked with

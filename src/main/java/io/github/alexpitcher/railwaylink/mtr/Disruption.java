@@ -15,7 +15,7 @@ public final class Disruption {
         var sidings = Set.copyOf(MtrNetwork.sidingsCallingAt(dim, stationId));
         if (sidings.isEmpty()) return null;
         boolean blocked = false, held = false, cancelled = false;
-        for (long s : sidings) if (TrackGate.wouldBlock(dim, s)) { blocked = true; break; }
+        for (long s : sidings) if (TrackGate.wouldBlock(dim, s)) { blocked = true; break; } // cached verdicts only: the server thread never waits on the simulator for this
         for (var e : Holds.book().snapshot().entrySet()) {
             var k = e.getKey();
             if (k.dimension().equals(dim) && sidings.contains(k.sidingId()) && e.getValue() != HoldBook.State.PENDING) held = true;
