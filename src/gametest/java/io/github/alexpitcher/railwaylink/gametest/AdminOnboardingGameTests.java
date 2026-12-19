@@ -1,0 +1,64 @@
+package io.github.alexpitcher.railwaylink.gametest;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import io.github.alexpitcher.railwaylink.RailwayLink;
+import io.github.alexpitcher.railwaylink.ServerState;
+import io.github.alexpitcher.railwaylink.core.operator.Role;
+import io.github.alexpitcher.railwaylink.dashboard.AdminActions;
+import io.github.alexpitcher.railwaylink.dashboard.DashboardService;
+import io.github.alexpitcher.railwaylink.dashboard.DashboardService.Viewer;
+import java.util.Optional;
+import java.util.UUID;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraftforge.gametest.GameTestHolder;
+import net.minecraftforge.gametest.PrefixGameTestTemplate;
+
+/** The first-run path: the world owner builds the railway company from the administration block alone, and nobody else can. */
+@GameTestHolder(RailwayLink.MOD_ID)
+@PrefixGameTestTemplate(false)
+public class AdminOnboardingGameTests {
+    private static JsonObject act(Viewer v, String json) { return DashboardService.act(v, JsonParser.parseString(json).getAsJsonObject()); }
+
+    @GameTest(template = "empty", timeoutTicks = 800_000)
+    public static void theOwnerCreatesAndManagesACompanyWithoutCommands(GameTestHelper h) {
+        TwoOperatorFixture.build(h, f -> {
+            var reg = ServerState.operators();
+            String dim = f.sim.dimension, id = "ob" + f.suffixDigits();
+            UUID owner = new UUID(5, 5), guest = new UUID(5, 6), sam = new UUID(5, 7);
+            AdminActions.players(new AdminActions.Players() {
+                public Optional<UUID> uuidOf(String n) { return n.equals("sam") ? Optional.of(sam) : Optional.empty(); }
+                public String nameOf(UUID u) { return u.equals(owner) ? "owner" : u.equals(sam) ? "sam" : "guest"; }
+            });
+            var ownerV = new Viewer(owner, "owner", true, dim);
+            var guestV = new Viewer(guest, "guest", false, dim);
+            var snap = DashboardService.snapshot(ownerV);
+            if (!snap.get("canAdminister").getAsBoolean()) { h.fail("an administrator in a fresh world may administer"); return; }
+            if (DashboardService.snapshot(guestV).get("canAdminister").getAsBoolean()) { h.fail("a guest must not be offered administration"); return; }
+            if (act(guestV, "{\"type\":\"operator_create\",\"id\":\"" + id + "\",\"name\":\"X\"}").get("ok").getAsBoolean()) { h.fail("a guest must not create a company"); return; }
+            var made = act(ownerV, "{\"type\":\"operator_create\",\"id\":\"" + id + "\",\"name\":\"Blue Line\",\"colour\":" + 0x4FA3FF + "}");
+            if (!made.get("ok").getAsBoolean()) { h.fail("owner creates a company: " + made); return; }
+            var op = reg.get(id).orElseThrow();
+            if (op.colour() != 0x4FA3FF || op.members().get(owner) != Role.ADMIN) { h.fail("colour kept and the creator runs the company"); return; }
+            if (act(ownerV, "{\"type\":\"operator_create\",\"id\":\"" + id + "\",\"name\":\"Dup\"}").get("ok").getAsBoolean()) { h.fail("duplicate id refused"); return; }
+            if (!act(ownerV, "{\"type\":\"member_set\",\"operator\":\"" + id + "\",\"player\":\"sam\",\"role\":\"dispatcher\"}").get("ok").getAsBoolean()) { h.fail("add staff by name"); return; }
+            if (act(ownerV, "{\"type\":\"member_set\",\"operator\":\"" + id + "\",\"player\":\"nobody\",\"role\":\"dispatcher\"}").get("ok").getAsBoolean()) { h.fail("unknown player refused"); return; }
+            if (act(new Viewer(sam, "sam", false, dim), "{\"type\":\"member_remove\",\"operator\":\"" + id + "\",\"player\":\"sam\"}").get("ok").getAsBoolean()) { h.fail("a dispatcher must not manage staff"); return; }
+            // assets: depot is unassigned in the snapshot, then assignable, then no longer unassigned
+            var depot = f.sim.depots.stream().filter(d -> d.getName().equals(f.alphaDepot)).findFirst().orElseThrow();
+            h.runAfterDelay(5, () -> {
+                var before = DashboardService.snapshot(ownerV).getAsJsonObject("unassigned").getAsJsonArray("depots").toString();
+                if (!before.contains(depot.getHexId())) { h.fail("the unowned depot is listed as unassigned: " + before); return; }
+                String assign = "{\"type\":\"asset_assign\",\"operator\":\"" + id + "\",\"kind\":\"depot\",\"hex\":\"" + depot.getHexId() + "\"}";
+                if (act(new Viewer(sam, "sam", false, dim), assign).get("ok").getAsBoolean()) { h.fail("staff must not take assets"); return; }
+                if (!act(ownerV, assign).get("ok").getAsBoolean()) { h.fail("owner assigns the depot"); return; }
+                var after = DashboardService.snapshot(ownerV);
+                if (after.getAsJsonObject("unassigned").getAsJsonArray("depots").toString().contains(depot.getHexId())) { h.fail("assigned depot is no longer unassigned"); return; }
+                if (DashboardService.snapshot(guestV).toString().contains(id)) { h.fail("a guest must see nothing of the company"); return; }
+                if (!act(ownerV, "{\"type\":\"operator_delete\",\"operator\":\"" + id + "\"}").get("ok").getAsBoolean() || reg.get(id).isPresent()) { h.fail("owner deletes it"); return; }
+                h.succeed();
+            });
+        });
+    }
+}

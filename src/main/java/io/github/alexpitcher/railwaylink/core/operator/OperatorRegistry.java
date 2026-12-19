@@ -35,6 +35,17 @@ public final class OperatorRegistry {
         return Result.OK;
     }
 
+    /** Rename an operator and/or set its map colour (-1 leaves it). The id never changes. */
+    public synchronized Result edit(String actor, String id, String name, int colour, long now) {
+        Operator op = operators.get(id);
+        if (op == null) return Result.UNKNOWN_OPERATOR;
+        if (name == null || name.isBlank()) return Result.INVALID_ID;
+        op.name = name.trim();
+        if (colour >= 0) op.colour = colour & 0xFFFFFF;
+        record(now, actor, "edit", id + " (" + op.name + ")");
+        return Result.OK;
+    }
+
     public synchronized Result delete(String actor, String id, long now) {
         if (operators.remove(id) == null) return Result.UNKNOWN_OPERATOR;
         // Nothing that named the operator may outlive it: a new operator reusing the id must not inherit its agreements or queued work.

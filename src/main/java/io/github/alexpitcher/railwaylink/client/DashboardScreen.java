@@ -3,43 +3,91 @@ package io.github.alexpitcher.railwaylink.client;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import io.github.alexpitcher.railwaylink.core.map.MapView;
 import io.github.alexpitcher.railwaylink.network.DashboardNet;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 
 /**
- * The Railway Administration screen. It is a thin view: every list, state and permission comes from the server's snapshot, and every
- * button sends a request the server checks again. Nothing here decides what a player may do.
- *
- * <p>Layout: two panes (operator's depots and stations on the left; the selected depot's departures, controls in force and trains on the
- * right), each a vertically scrollable list of fixed-height rows. Rows and their buttons are positioned from the window size, so every
- * depot, station, train and control is reachable at any GUI scale by scrolling (mouse wheel over the pane). Long text is clipped to the
- * space left of a row's buttons, so labels never run under them. The selected operator and depot are remembered by id, not position,
- * so a refresh that reorders the lists keeps the selection.
+ * Railway Administration, in the same family as BorderLink's Country Administration: a searchable list on the left, the real MTR network
+ * on the map in the middle, an inspector on the right. Companies, staff and asset ownership are managed here; services of a selected
+ * depot are operated from its inspector. It is a thin view: every list, state and permission comes from the server's snapshot and every
+ * button sends a request the server checks again. Layout adapted from BorderLink's DashboardScreen (same author).
  */
 public final class DashboardScreen extends Screen {
-    private static final int REFRESH_TICKS = 40, ROW = 16, TOP = 34, MARGIN = 12;
+    private static final int REFRESH_TICKS = 40, ROW = 16, MARGIN = 6, TOP = 24, BOTTOM = 26;
 
-    /** One line of a pane: clipped text, then right-aligned buttons. */
-    private static final class Row {
-        final String text; final int colour; final boolean header; final List<Button> buttons = new ArrayList<>();
-        Row(String text, int colour, boolean header) { this.text = text; this.colour = colour; this.header = header; }
+    /** One line of a pane. */
+    static final class Row {
+        final String text; final int colour; final int swatch; final Runnable click; final boolean selected; final boolean header;
+        final List<Button> buttons = new ArrayList<>();
+        Row(String text, int colour, int swatch, Runnable click, boolean selected, boolean header) { this.text = text; this.colour = colour; this.swatch = swatch; this.click = click; this.selected = selected; this.header = header; }
+    }
+
+    /** A vertically scrollable column of rows. */
+    private final class Pane {
+        int x, y, w, h, scroll;
+        final List<Row> rows = new ArrayList<>();
+        void clamp() { scroll = Math.max(0, Math.min(scroll, Math.max(0, rows.size() * ROW - h))); }
+        void place() {
+            clamp();
+            for (int i = 0; i < rows.size(); i++) {
+                int ry = y + i * ROW - scroll;
+                boolean visible = ry >= y && ry + ROW <= y + h;
+                int bx = x + w - 2;
+                var bs = rows.get(i).buttons;
+                for (int k = bs.size() - 1; k >= 0; k--) { var b = bs.get(k); bx -= b.getWidth(); b.setX(bx); b.setY(ry + 1); b.visible = visible; bx -= 2; }
+            }
+        }
+        boolean contains(double mx, double my) { return mx >= x && mx < x + w + 4 && my >= y && my < y + h; }
+        void draw(GuiGraphics g, int mx, int my) {
+            g.fill(x - 2, y - 2, x + w + 4, y + h + 2, Palette.PANEL);
+            g.renderOutline(x - 2, y - 2, w + 6, h + 4, Palette.PANEL_EDGE);
+            g.enableScissor(x, y, x + w, y + h);
+            for (int i = 0; i < rows.size(); i++) {
+                int ry = y + i * ROW - scroll;
+                if (ry + ROW < y || ry > y + h) continue;
+                Row r = rows.get(i);
+                boolean hover = r.click != null && contains(mx, my) && my >= ry && my < ry + ROW;
+                if (r.selected) g.fill(x, ry, x + w, ry + ROW, Palette.ROW_SELECTED); else if (hover) g.fill(x, ry, x + w, ry + ROW, Palette.ROW_HOVER);
+                int tx = x + 3;
+                if (r.swatch >= 0) { g.fill(tx, ry + 4, tx + 8, ry + 12, Palette.opaque(r.swatch)); tx += 12; }
+                int bw = 0; for (Button b : r.buttons) bw += b.getWidth() + 2;
+                g.drawString(font, font.plainSubstrByWidth(r.text, Math.max(10, x + w - tx - bw - 2)), tx, ry + 4, r.header ? Palette.TEXT_DIM : r.colour);
+            }
+            g.disableScissor();
+            int content = rows.size() * ROW;
+            if (content > h) {
+                int bar = Math.max(10, h * h / content), by = y + (int) ((long) (h - bar) * scroll / Math.max(1, content - h));
+                g.fill(x + w + 1, by, x + w + 3, by + bar, 0xAAFFFFFF);
+            }
+        }
+        Row at(double mx, double my) { int i = (int) ((my - y + scroll) / ROW); return i >= 0 && i < rows.size() ? rows.get(i) : null; }
     }
 
     private final BlockPos pos;
     private JsonObject snap = new JsonObject();
     private String message = "";
     private boolean messageOk = true;
-    private String selOperator, selDepot;
-    private int tick, leftScroll, rightScroll;
-    private boolean initialised;
-    private final List<Row> left = new ArrayList<>(), right = new ArrayList<>();
-    private int leftW, rx, rw;
+    private String selKind = "", selId = "", curOperator;   // selKind: operator | depot | station
+    private boolean unassignedOnly;
+    private int tick;
+    private boolean initialised, framed;
+    private EditBox search;
+    private final Pane list = new Pane(), insp = new Pane();
+    private final MapView view = new MapView();
+    private int mapX, mapY, mapW, mapH;
+    private boolean panning; private double pressX, pressY; private boolean moved;
 
     public DashboardScreen(BlockPos pos) {
         super(Component.literal("Railway Administration"));
@@ -51,239 +99,339 @@ public final class DashboardScreen extends Screen {
     public void update(JsonObject reply) {
         if (reply.has("error")) { message = reply.get("error").getAsString(); messageOk = false; }
         if (reply.has("snapshot")) snap = reply.getAsJsonObject("snapshot");
-        if (reply.has("result")) {
-            message = reply.getAsJsonObject("result").get("message").getAsString();
-            messageOk = reply.getAsJsonObject("result").get("ok").getAsBoolean();
-        }
+        if (reply.has("result")) { message = reply.getAsJsonObject("result").get("message").getAsString(); messageOk = reply.getAsJsonObject("result").get("ok").getAsBoolean(); }
         if (initialised) rebuild();
     }
 
-    private void send(String json) { DashboardNet.CHANNEL.sendToServer(new DashboardNet.Msg(pos, json)); }
+    void send(JsonObject o) { DashboardNet.CHANNEL.sendToServer(new DashboardNet.Msg(pos, o.toString())); }
+    private JsonObject req(String type) { JsonObject o = new JsonObject(); o.addProperty("type", type); return o; }
 
-    @Override protected void init() { initialised = true; rebuild(); }
+    // ---- snapshot access ------------------------------------------------------------------------------------------------------------------
 
-    @Override public void tick() { if (++tick % REFRESH_TICKS == 0) send("{\"type\":\"refresh\"}"); }
+    private boolean admin() { return snap.has("canAdminister") && snap.get("canAdminister").getAsBoolean(); }
+    private JsonArray arr(JsonObject o, String k) { return o != null && o.has(k) ? o.getAsJsonArray(k) : new JsonArray(); }
+    private JsonObject operator(String id) { for (JsonElement e : arr(snap, "operators")) if (e.getAsJsonObject().get("id").getAsString().equals(id)) return e.getAsJsonObject(); return null; }
+    private JsonObject asset(String kind, String hex) { for (JsonElement e : arr(snap.has("map") ? snap.getAsJsonObject("map") : null, "assets")) { var a = e.getAsJsonObject(); if (a.get("kind").getAsString().equals(kind) && a.get("hex").getAsString().equals(hex)) return a; } return null; }
+    private JsonObject depotJson(String hex) {
+        for (JsonElement o : arr(snap, "operators")) for (JsonElement d : arr(o.getAsJsonObject(), "depots")) if (d.getAsJsonObject().get("hex").getAsString().equals(hex)) return d.getAsJsonObject();
+        for (JsonElement d : arr(snap, "visiting")) if (d.getAsJsonObject().get("hex").getAsString().equals(hex)) return d.getAsJsonObject();
+        return null;
+    }
+    private static String s(JsonObject o, String k) { return o.has(k) ? o.get(k).getAsString() : ""; }
+    private boolean matches(String name) { String q = search == null ? "" : search.getValue().trim().toLowerCase(Locale.ROOT); return q.isEmpty() || name.toLowerCase(Locale.ROOT).contains(q); }
 
+    // ---- layout ---------------------------------------------------------------------------------------------------------------------------
+
+    @Override protected void init() {
+        initialised = true;
+        boolean wide = width >= 520;
+        int sideW = Math.max(110, Math.min(180, width * 28 / 100));
+        int rightW = wide ? Math.max(150, Math.min(220, width * 26 / 100)) : 0;
+        search = new EditBox(font, MARGIN, TOP, sideW, 18, Component.literal("Search"));
+        search.setHint(Component.literal("Search companies, depots, stations").withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
+        search.setResponder(t -> { list.scroll = 0; rebuild(); });
+        list.x = MARGIN + 2; list.y = TOP + 24; list.w = sideW - 6; list.h = height - BOTTOM - 6 - list.y - 24;
+        mapX = MARGIN + sideW + MARGIN;
+        mapW = (wide ? width - MARGIN - rightW - MARGIN : width - MARGIN) - mapX;
+        mapY = TOP; mapH = height - BOTTOM - 6 - TOP;
+        view.setViewport(mapX, mapY, Math.max(40, mapW), mapH);
+        insp.x = width - MARGIN - rightW + 2; insp.y = TOP + 2; insp.w = Math.max(0, rightW - 8); insp.h = height - BOTTOM - 6 - TOP - 2;
+        rebuild();
+    }
+
+    @Override public void tick() { if (++tick % REFRESH_TICKS == 0) send(req("refresh")); }
     @Override public boolean isPauseScreen() { return false; }
 
-    private JsonArray ops() { return snap.has("operators") ? snap.getAsJsonArray("operators") : new JsonArray(); }
-
-    /** The selected operator, found by id; the first one if the selection is gone or none was made. */
-    private JsonObject op() {
-        var all = ops();
-        if (all.size() == 0) return null;
-        for (JsonElement e : all) if (e.getAsJsonObject().get("id").getAsString().equals(selOperator)) return e.getAsJsonObject();
-        return all.get(0).getAsJsonObject();
+    private Button btn(Row r, String label, int w, Button.OnPress p) {
+        Button b = Button.builder(Component.literal(label), p).bounds(0, 0, w, 14).build();
+        r.buttons.add(b); addRenderableWidget(b); return b;
     }
 
-    /** Own depots first, then visiting services held under an agreement. */
-    private List<JsonObject> depots() {
-        var out = new ArrayList<JsonObject>();
-        var o = op();
-        if (o != null) for (JsonElement e : o.getAsJsonArray("depots")) out.add(e.getAsJsonObject());
-        if (snap.has("visiting")) for (JsonElement e : snap.getAsJsonArray("visiting")) out.add(e.getAsJsonObject());
-        return out;
-    }
-
-    private JsonObject depot() {
-        var all = depots();
-        if (all.isEmpty()) return null;
-        for (var d : all) if (d.get("hex").getAsString().equals(selDepot)) return d;
-        return all.get(0);
-    }
-
-    private Button button(Row row, String label, int w, Button.OnPress press) {
-        Button b = Button.builder(Component.literal(label), press).bounds(0, 0, w, 14).build();
-        row.buttons.add(b);
-        addRenderableWidget(b);
-        return b;
-    }
+    private Row add(Pane p, String text, int colour) { Row r = new Row(text, colour, -1, null, false, false); p.rows.add(r); return r; }
+    private Row head(Pane p, String text) { Row r = new Row(text.toUpperCase(Locale.ROOT), Palette.TEXT_DIM, -1, null, false, true); p.rows.add(r); return r; }
 
     private void rebuild() {
         clearWidgets();
-        left.clear(); right.clear();
-        leftW = Math.max(120, Math.min(190, width / 3));
-        rx = MARGIN + leftW + 10;
-        rw = Math.max(80, width - rx - 8);
-        var o = op();
-        if (ops().size() > 1) {
-            addRenderableWidget(Button.builder(Component.literal("Operator: " + o.get("name").getAsString() + " >"), b -> {
-                var all = ops();
-                int at = 0;
-                for (int i = 0; i < all.size(); i++) if (all.get(i).getAsJsonObject().get("id").getAsString().equals(o.get("id").getAsString())) at = i;
-                selOperator = all.get((at + 1) % all.size()).getAsJsonObject().get("id").getAsString();
-                selDepot = null; leftScroll = rightScroll = 0;
-                rebuild();
-            }).bounds(MARGIN, 12, Math.min(leftW, 170), 16).build());
-        }
-        var depots = depots();
-        var sel = depot();
-        if (!depots.isEmpty()) {
-            left.add(new Row("Depots", 0xBBBBBB, true));
-            for (var d : depots) {
-                String hex = d.get("hex").getAsString();
-                Row r = new Row("", 0, false);
-                String label = (d.has("via") ? "> " : "") + d.get("name").getAsString() + "  (" + d.get("vehicles").getAsInt() + ")";
-                Button b = button(r, font.plainSubstrByWidth(label, leftW - 8), leftW, x -> { selDepot = hex; rightScroll = 0; rebuild(); });
-                b.active = d != sel;
-                left.add(r);
-            }
-        }
-        if (o != null && o.getAsJsonArray("stations").size() > 0) {
-            left.add(new Row("Stations (dwell)", 0xBBBBBB, true));
-            for (JsonElement e : o.getAsJsonArray("stations")) {
-                var s = e.getAsJsonObject();
-                long dwell = s.get("dwellSeconds").getAsLong();
-                String hex = s.get("hex").getAsString();
-                Row r = new Row(s.get("name").getAsString() + " " + dwell + "s", 0xFFFFFF, false);
-                button(r, "-5", 24, x -> dwell(hex, dwell - 5));
-                button(r, "+5", 24, x -> dwell(hex, dwell + 5));
-                left.add(r);
-            }
-        }
-        if (sel != null) buildRight(sel);
-        layout();
+        list.rows.clear(); insp.rows.clear();
+        addRenderableWidget(search);
+        if (width < 520) { insp.w = 0; }
+        if (!snap.has("operators")) { layoutAll(); return; }
+        buildList();
+        if (insp.w > 0) buildInspector();
+        // map controls
+        int bx = mapX + Math.max(40, mapW) - 20;
+        addRenderableWidget(Button.builder(Component.literal("+"), b -> view.zoomAt(mapX + mapW / 2.0, mapY + mapH / 2.0, 1.5)).bounds(bx, mapY + 4, 16, 16).build());
+        addRenderableWidget(Button.builder(Component.literal("-"), b -> view.zoomAt(mapX + mapW / 2.0, mapY + mapH / 2.0, 1 / 1.5)).bounds(bx, mapY + 22, 16, 16).build());
+        addRenderableWidget(Button.builder(Component.literal("Centre me"), b -> centreMe()).bounds(bx - 58, mapY + 4, 54, 16).tooltip(Tooltip.create(Component.literal("Centre the map on you"))).build());
+        addRenderableWidget(Button.builder(Component.literal(unassignedOnly ? "Unassigned only: on" : "Unassigned only"), b -> { unassignedOnly = !unassignedOnly; rebuild(); }).bounds(mapX + 4, mapY + 4, 110, 16).tooltip(Tooltip.create(Component.literal("Show only depots and stations nobody owns yet"))).build());
+        addRenderableWidget(Button.builder(Component.literal("Fit"), b -> fit()).bounds(mapX + 118, mapY + 4, 30, 16).build());
+        int bw = Math.max(54, Math.min(80, width / 8));
+        addRenderableWidget(Button.builder(Component.literal("Close"), b -> onClose()).bounds(width - MARGIN - bw, height - BOTTOM, bw, 20).build());
+        if (admin()) addRenderableWidget(Button.builder(Component.literal("+ Create company"), b -> minecraft.setScreen(new CompanyForm(this, null))).bounds(MARGIN, list.y + list.h + 4, list.w + 4, 20).build());
+        if (!framed && snap.has("map")) { framed = true; fit(); }
+        layoutAll();
     }
 
-    private void buildRight(JsonObject d) {
-        String hex = d.get("hex").getAsString();
+    private void layoutAll() { list.place(); insp.place(); }
+
+    private void buildList() {
+        JsonArray ops = arr(snap, "operators");
+        if (ops.size() > 0) head(list, "Companies");
+        for (JsonElement e : ops) {
+            var o = e.getAsJsonObject();
+            String id = s(o, "id"), name = s(o, "name");
+            if (!matches(name) && !matches(id)) continue;
+            Row r = new Row(name + "   " + arr(o, "staff").size() + " staff", Palette.TEXT, o.get("colour").getAsInt(), () -> selectOperator(id), selKind.equals("operator") && selId.equals(id), false);
+            list.rows.add(r);
+            if (id.equals(curOperator)) {
+                for (JsonElement d : arr(o, "depots")) listAsset("depot", d.getAsJsonObject(), o.get("colour").getAsInt());
+                for (JsonElement d : arr(o, "stations")) listAsset("station", d.getAsJsonObject(), o.get("colour").getAsInt());
+            }
+        }
+        if (admin() && snap.has("unassigned")) {
+            var un = snap.getAsJsonObject("unassigned");
+            int n = arr(un, "depots").size() + arr(un, "stations").size();
+            if (n > 0) head(list, "Unassigned in this world");
+            for (JsonElement d : arr(un, "depots")) listAsset("depot", d.getAsJsonObject(), -2);
+            for (JsonElement d : arr(un, "stations")) listAsset("station", d.getAsJsonObject(), -2);
+        }
+        if (list.rows.isEmpty()) add(list, admin() ? "Nothing yet. Create a company." : "No companies you can see.", Palette.TEXT_DIM);
+    }
+
+    private void listAsset(String kind, JsonObject a, int colour) {
+        String hex = s(a, "hex"), name = s(a, "name");
+        if (!matches(name)) return;
+        list.rows.add(new Row("  " + name + "  (" + kind + ")", colour == -2 ? Palette.TEXT_DIM : Palette.TEXT, colour == -2 ? Palette.UNOWNED & 0xFFFFFF : colour, () -> selectAsset(kind, hex), selKind.equals(kind) && selId.equals(hex), false));
+    }
+
+    private void selectOperator(String id) { selKind = "operator"; selId = id; curOperator = id; insp.scroll = 0; rebuild(); }
+    private void selectAsset(String kind, String hex) {
+        selKind = kind; selId = hex; insp.scroll = 0;
+        var a = asset(kind, hex);
+        if (a != null && a.has("owner")) curOperator = s(a, "owner");
+        rebuild();
+    }
+
+    // ---- inspector ------------------------------------------------------------------------------------------------------------------------
+
+    private void buildInspector() {
+        if (selKind.equals("operator")) { var o = operator(selId); if (o != null) { operatorInspector(o); return; } }
+        if (selKind.equals("depot") || selKind.equals("station")) { assetInspector(); return; }
+        head(insp, "Inspector");
+        add(insp, "Select a company, depot or station.", Palette.TEXT_DIM);
+        if (admin()) add(insp, "You administer everything here.", Palette.TEXT_DIM);
+    }
+
+    private void operatorInspector(JsonObject o) {
+        String id = s(o, "id");
+        boolean manage = o.get("canManage").getAsBoolean();
+        Row title = new Row(s(o, "name"), Palette.TEXT, o.get("colour").getAsInt(), null, false, false); insp.rows.add(title);
+        add(insp, "id: " + id, Palette.TEXT_DIM);
+        if (manage) {
+            Row r = add(insp, "", 0);
+            btn(r, "Edit", 40, b -> minecraft.setScreen(new CompanyForm(this, o)));
+            if (admin()) btn(r, "Delete", 46, b -> minecraft.setScreen(new ConfirmScreen(yes -> { minecraft.setScreen(this); if (yes) { var q = req("operator_delete"); q.addProperty("operator", id); send(q); selKind = ""; } }, Component.literal("Delete " + s(o, "name") + "?"), Component.literal("Its depots and stations become unassigned again. Agreements and scheduled operations of this company are removed."))));
+        }
+        head(insp, "Staff");
+        for (JsonElement e : arr(o, "staff")) {
+            var m = e.getAsJsonObject();
+            Row r = add(insp, s(m, "name") + "  " + s(m, "role").toLowerCase(Locale.ROOT), Palette.TEXT);
+            if (manage) btn(r, "x", 16, b -> { var q = req("member_remove"); q.addProperty("operator", id); q.addProperty("player", s(m, "name")); send(q); }).setTooltip(Tooltip.create(Component.literal("Remove from staff")));
+        }
+        if (manage) btn(add(insp, "", 0), "+ Add player", 80, b -> minecraft.setScreen(new PlayerForm(this, id)));
+        head(insp, "Assets");
+        add(insp, arr(o, "depots").size() + " depots, " + arr(o, "stations").size() + " stations", Palette.TEXT_DIM);
+        if (admin()) add(insp, "Select a grey item to assign it here.", Palette.TEXT_DIM);
+    }
+
+    private void assetInspector() {
+        var a = asset(selKind, selId);
+        if (a == null) { add(insp, "That item no longer exists.", Palette.WARN); return; }
+        boolean owned = a.has("owner"), taken = a.has("taken");
+        head(insp, selKind);
+        insp.rows.add(new Row(s(a, "name"), Palette.TEXT, owned ? a.get("colour").getAsInt() : Palette.UNOWNED & 0xFFFFFF, null, false, false));
+        if (owned) add(insp, "Owner: " + s(a, "owner"), Palette.TEXT_DIM);
+        else if (taken) add(insp, "Owned by another company.", Palette.TEXT_DIM);
+        else add(insp, "Unassigned: nobody owns it yet.", Palette.WARN);
+        if (admin()) {
+            if (!owned && !taken) {
+                var co = curOperator == null ? null : operator(curOperator);
+                if (co != null) btn(add(insp, "", 0), "Assign to " + s(co, "name"), Math.min(insp.w - 6, 130), b -> assign("asset_assign", co)).active = true;
+                else add(insp, "Select a company first, then this item.", Palette.TEXT_DIM);
+            } else if (owned) {
+                var co = operator(s(a, "owner"));
+                if (co != null) btn(add(insp, "", 0), "Release from " + s(co, "name"), Math.min(insp.w - 6, 130), b -> assign("asset_unassign", co));
+            }
+        }
+        if (selKind.equals("depot") && owned) { var d = depotJson(selId); if (d != null) depotServices(d); }
+        if (selKind.equals("depot") && !owned) { var d = depotJson(selId); if (d != null) depotServices(d); }
+    }
+
+    private void assign(String type, JsonObject company) { var q = req(type); q.addProperty("operator", s(company, "id")); q.addProperty("kind", selKind); q.addProperty("hex", selId); send(q); }
+
+    private void depotServices(JsonObject d) {
+        String hex = s(d, "hex");
         boolean visiting = d.has("via");
-        right.add(new Row(d.get("name").getAsString() + "  vehicles " + d.get("vehicles").getAsInt() + "  generation " + d.get("generation").getAsString()
-                + (visiting ? "  (visiting, agreement " + d.get("via").getAsString() + ")" : ""), 0xFFFFFF, true));
+        head(insp, "Services");
+        add(insp, "vehicles " + d.get("vehicles").getAsInt() + "  generation " + s(d, "generation") + (visiting ? "  (visiting)" : ""), Palette.TEXT_DIM);
         if (!visiting) {
-            Row r = new Row("", 0, false);
-            button(r, "Regenerate", 64, b -> depotOp(hex, "generate"));
-            button(r, "Clear", 40, b -> depotOp(hex, "clear"));
-            button(r, "Deploy", 46, b -> depotOp(hex, "deploy"));
-            right.add(r);
+            Row r = add(insp, "", 0);
+            btn(r, "Regen", 38, b -> depotOp(hex, "generate")); btn(r, "Clear", 34, b -> depotOp(hex, "clear")); btn(r, "Deploy", 40, b -> depotOp(hex, "deploy"));
         }
-        JsonArray controls = d.has("controls") ? d.getAsJsonArray("controls") : new JsonArray();
-        if (controls.size() > 0) {
-            right.add(new Row("Controls in force", 0xBBBBBB, true));
-            for (JsonElement e : controls) {
-                var c = e.getAsJsonObject();
-                int siding = c.get("siding").getAsInt(), index = c.get("index").getAsInt();
-                boolean cancel = c.get("kind").getAsString().equals("cancelled");
-                long in = c.get("inSeconds").getAsLong();
-                Row r = new Row("s" + siding + " #" + index + "  " + c.get("kind").getAsString() + " (" + c.get("state").getAsString() + ")  " + (in < 0 ? "not in timetable" : "in " + in + "s"), cancel ? 0xFF6666 : 0xFFCC55, false);
-                if (cancel) { if (!visiting) button(r, "Undo", 34, b -> service(hex, "reinstate", siding, index)); }
-                else button(r, "Go", 26, b -> service(hex, "release", siding, index));
-                right.add(r);
-            }
+        JsonArray controls = arr(d, "controls");
+        if (controls.size() > 0) head(insp, "Controls in force");
+        for (JsonElement e : controls) {
+            var c = e.getAsJsonObject();
+            int siding = c.get("siding").getAsInt(), index = c.get("index").getAsInt();
+            boolean cancel = s(c, "kind").equals("cancelled");
+            long in = c.get("inSeconds").getAsLong();
+            Row r = add(insp, "s" + siding + " #" + index + " " + s(c, "kind") + " " + (in < 0 ? "" : "in " + in + "s"), cancel ? Palette.BAD : Palette.WARN);
+            if (cancel) { if (!visiting) btn(r, "Undo", 34, b -> service(d, "reinstate", c)); } else btn(r, "Go", 26, b -> service(d, "release", c));
         }
-        right.add(new Row("Departures", 0xBBBBBB, true));
-        JsonArray services = d.getAsJsonArray("services");
-        for (JsonElement e : services) {
-            var s = e.getAsJsonObject();
-            int siding = s.get("siding").getAsInt(), index = s.get("index").getAsInt();
-            String st = s.get("state").getAsString();
-            int colour = st.equals("cancelled") ? 0xFF6666 : st.startsWith("hold") ? 0xFFCC55 : 0xDDDDDD;
-            Row r = new Row("s" + siding + " #" + index + "  in " + s.get("inSeconds").getAsLong() + "s  " + st, colour, false);
-            button(r, "Hold", 32, b -> service(hex, "hold", siding, index));
-            button(r, "Go", 24, b -> service(hex, "release", siding, index));
-            if (!visiting) {
-                button(r, "Cancel", 42, b -> service(hex, "cancel", siding, index));
-                button(r, "Undo", 32, b -> service(hex, "reinstate", siding, index));
-            }
-            right.add(r);
+        head(insp, "Departures");
+        for (JsonElement e : arr(d, "services")) {
+            var sv = e.getAsJsonObject();
+            String st = s(sv, "state");
+            Row r = add(insp, "s" + sv.get("siding").getAsInt() + " #" + sv.get("index").getAsInt() + " in " + sv.get("inSeconds").getAsLong() + "s " + st, st.equals("cancelled") ? Palette.BAD : st.startsWith("hold") ? Palette.WARN : Palette.TEXT);
+            btn(r, "Hold", 30, b -> service(d, "hold", sv)); btn(r, "Go", 22, b -> service(d, "release", sv));
+            if (!visiting) { btn(r, "X", 16, b -> service(d, "cancel", sv)).setTooltip(Tooltip.create(Component.literal("Cancel this departure"))); }
         }
         if (!visiting) {
-            right.add(new Row("Trains", 0xBBBBBB, true));
-            for (JsonElement e : d.getAsJsonArray("trains")) {
+            head(insp, "Trains");
+            for (JsonElement e : arr(d, "trains")) {
                 var t = e.getAsJsonObject();
-                boolean parked = t.get("state").getAsString().equals("parked");
-                String line = parked ? "parked  #" + t.get("index").getAsLong()
-                        : t.get("state").getAsString() + " " + t.get("route").getAsString() + ": " + t.get("at").getAsString() + " > " + t.get("next").getAsString();
-                Row r = new Row(line, 0xDDDDDD, false);
-                if (!parked) {
-                    int tsiding = t.get("siding").getAsInt();
-                    long tindex = t.get("index").getAsLong();
-                    button(r, "Withdraw", 50, b -> send("{\"type\":\"withdraw\",\"depot\":\"" + hex + "\",\"siding\":" + tsiding + ",\"index\":" + tindex + "}"));
-                }
-                right.add(r);
+                boolean parked = s(t, "state").equals("parked");
+                Row r = add(insp, parked ? "parked #" + t.get("index").getAsLong() : s(t, "state") + " " + s(t, "route") + ": " + s(t, "at") + " > " + s(t, "next"), Palette.TEXT);
+                if (!parked) { var q = req("withdraw"); q.addProperty("depot", hex); q.addProperty("siding", t.get("siding").getAsInt()); q.addProperty("index", t.get("index").getAsLong()); btn(r, "Withdraw", 50, b -> send(q)); }
             }
         }
     }
 
-    private int viewBottom() { return height - 20; }
-
-    private int maxScroll(List<Row> rows) { return Math.max(0, rows.size() * ROW - (viewBottom() - TOP)); }
-
-    /** Positions every row's buttons for the current scroll offsets and hides the ones outside the viewport. */
-    private void layout() {
-        leftScroll = Math.max(0, Math.min(leftScroll, maxScroll(left)));
-        rightScroll = Math.max(0, Math.min(rightScroll, maxScroll(right)));
-        place(left, MARGIN, leftW, leftScroll);
-        place(right, rx, rw, rightScroll);
+    private void service(JsonObject d, String action, JsonObject sv) {
+        var q = req("service"); q.addProperty("action", action); q.addProperty("depot", s(d, "hex")); q.addProperty("siding", sv.get("siding").getAsInt()); q.addProperty("index", sv.get("index").getAsInt()); send(q);
     }
 
-    private void place(List<Row> rows, int x0, int w, int scroll) {
-        for (int i = 0; i < rows.size(); i++) {
-            int y = TOP + i * ROW - scroll;
-            boolean visible = y >= TOP && y + ROW <= viewBottom();
-            int bx = x0 + w;
-            var bs = rows.get(i).buttons;
-            for (int k = bs.size() - 1; k >= 0; k--) {
-                var b = bs.get(k);
-                bx -= b.getWidth();
-                b.setX(bx); b.setY(y + 1);
-                b.visible = visible;
-                bx -= 2;
+    private void depotOp(String hex, String op) { var q = req("depot"); q.addProperty("op", op); q.addProperty("depot", hex); send(q); }
+
+    // ---- map ------------------------------------------------------------------------------------------------------------------------------
+
+    private void centreMe() { var p = Minecraft.getInstance().player; if (p != null) view.centreOn(p.getX(), p.getZ()); }
+
+    private void fit() {
+        double[] b = {Double.MAX_VALUE, Double.MAX_VALUE, -Double.MAX_VALUE, -Double.MAX_VALUE};
+        if (snap.has("map")) for (JsonElement e : arr(snap.getAsJsonObject("map"), "assets")) {
+            var a = e.getAsJsonObject();
+            b[0] = Math.min(b[0], a.get("minX").getAsInt()); b[1] = Math.min(b[1], a.get("minZ").getAsInt()); b[2] = Math.max(b[2], a.get("maxX").getAsInt()); b[3] = Math.max(b[3], a.get("maxZ").getAsInt());
+        }
+        if (b[0] > b[2]) { centreMe(); view.setScale(1); return; }
+        view.fit(b[0], b[1], b[2], b[3], 40);
+        if (view.scale() > 4) view.setScale(4);
+    }
+
+    private void drawMap(GuiGraphics g, int mx, int my) {
+        g.fill(mapX, mapY, mapX + mapW, mapY + mapH, Palette.MAP_BG);
+        g.renderOutline(mapX, mapY, mapW, mapH, Palette.PANEL_EDGE);
+        g.enableScissor(mapX, mapY, mapX + mapW, mapY + mapH);
+        long step = view.gridStep(64);
+        long x0 = (long) Math.floor(view.toWorldX(mapX) / step) * step, x1 = (long) Math.ceil(view.toWorldX(mapX + mapW));
+        for (long x = x0; x <= x1; x += step) { int sx = (int) view.toScreenX(x); g.fill(sx, mapY, sx + 1, mapY + mapH, x % (step * 5) == 0 ? Palette.GRID_MAJOR : Palette.GRID); }
+        long z0 = (long) Math.floor(view.toWorldZ(mapY) / step) * step, z1 = (long) Math.ceil(view.toWorldZ(mapY + mapH));
+        for (long z = z0; z <= z1; z += step) { int sy = (int) view.toScreenY(z); g.fill(mapX, sy, mapX + mapW, sy + 1, z % (step * 5) == 0 ? Palette.GRID_MAJOR : Palette.GRID); }
+        if (snap.has("map")) {
+            var map = snap.getAsJsonObject("map");
+            if (!unassignedOnly) for (JsonElement e : arr(map, "lines")) {
+                var l = e.getAsJsonObject(); var xz = l.getAsJsonArray("xz"); int rgb = Palette.opaque(l.get("rgb").getAsInt());
+                for (int i = 0; i + 3 < xz.size(); i += 2) line(g, view.toScreenX(xz.get(i).getAsInt()), view.toScreenY(xz.get(i + 1).getAsInt()), view.toScreenX(xz.get(i + 2).getAsInt()), view.toScreenY(xz.get(i + 3).getAsInt()), rgb);
+            }
+            for (JsonElement e : arr(map, "assets")) {
+                var a = e.getAsJsonObject();
+                boolean owned = a.has("owner");
+                if (unassignedOnly && (owned || a.has("taken"))) continue;
+                int col = owned ? Palette.opaque(a.get("colour").getAsInt()) : Palette.UNOWNED;
+                int ax0 = (int) view.toScreenX(a.get("minX").getAsInt()), ay0 = (int) view.toScreenY(a.get("minZ").getAsInt());
+                int ax1 = Math.max(ax0 + 6, (int) view.toScreenX(a.get("maxX").getAsInt() + 1)), ay1 = Math.max(ay0 + 6, (int) view.toScreenY(a.get("maxZ").getAsInt() + 1));
+                boolean sel = s(a, "kind").equals(selKind) && s(a, "hex").equals(selId);
+                boolean station = s(a, "kind").equals("station");
+                g.fill(ax0, ay0, ax1, ay1, station ? 0xFFFFFFFF : col);
+                g.renderOutline(ax0 - 1, ay0 - 1, ax1 - ax0 + 2, ay1 - ay0 + 2, sel ? Palette.ACCENT : station ? col : 0xFF000000);
+                if (view.scale() >= 0.35 || sel) g.drawString(font, s(a, "name"), ax1 + 3, ay0, Palette.TEXT, false);
             }
         }
-    }
-
-    /** Pixels a row's buttons take, so its text can be clipped to what is left. */
-    private static int buttonsWidth(Row r) { int w = 0; for (Button b : r.buttons) w += b.getWidth() + 2; return w; }
-
-    private void draw(GuiGraphics g, List<Row> rows, int x0, int w, int scroll) {
-        g.enableScissor(x0, TOP, x0 + w, viewBottom());
-        for (int i = 0; i < rows.size(); i++) {
-            int y = TOP + i * ROW - scroll;
-            if (y + ROW < TOP || y > viewBottom()) continue;
-            Row r = rows.get(i);
-            if (r.text.isEmpty()) continue;
-            g.drawString(font, font.plainSubstrByWidth(r.text, Math.max(10, w - buttonsWidth(r) - 2)), x0, y + 4, r.colour);
-        }
+        var p = Minecraft.getInstance().player;
+        if (p != null) { int px = (int) view.toScreenX(p.getX()), py = (int) view.toScreenY(p.getZ()); g.fill(px - 2, py - 2, px + 3, py + 3, Palette.OK); }
         g.disableScissor();
-        int content = rows.size() * ROW, view = viewBottom() - TOP;
-        if (content > view) {
-            int bar = Math.max(10, view * view / content);
-            int by = TOP + (int) ((long) (view - bar) * scroll / Math.max(1, content - view));
-            g.fill(x0 + w + 2, TOP, x0 + w + 3, viewBottom(), 0x55FFFFFF);
-            g.fill(x0 + w + 1, by, x0 + w + 4, by + bar, 0xCCFFFFFF);
+    }
+
+    private static void line(GuiGraphics g, double x0, double y0, double x1, double y1, int rgb) {
+        double dx = x1 - x0, dy = y1 - y0; int n = (int) Math.min(4000, Math.max(Math.abs(dx), Math.abs(dy)));
+        for (int i = 0; i <= n; i++) { double t = n == 0 ? 0 : (double) i / n; int x = (int) (x0 + dx * t), y = (int) (y0 + dy * t); g.fill(x, y, x + 2, y + 2, rgb); }
+    }
+
+    private JsonObject assetAt(double sx, double sy) {
+        if (!snap.has("map")) return null;
+        for (JsonElement e : arr(snap.getAsJsonObject("map"), "assets")) {
+            var a = e.getAsJsonObject();
+            int ax0 = (int) view.toScreenX(a.get("minX").getAsInt()), ay0 = (int) view.toScreenY(a.get("minZ").getAsInt());
+            int ax1 = Math.max(ax0 + 6, (int) view.toScreenX(a.get("maxX").getAsInt() + 1)), ay1 = Math.max(ay0 + 6, (int) view.toScreenY(a.get("maxZ").getAsInt() + 1));
+            if (sx >= ax0 - 2 && sx <= ax1 + 2 && sy >= ay0 - 2 && sy <= ay1 + 2) return a;
         }
+        return null;
     }
 
-    @Override
-    public boolean mouseScrolled(double mx, double my, double delta) {
-        if (my < TOP || my > viewBottom()) return super.mouseScrolled(mx, my, delta);
-        if (mx < rx - 5) leftScroll -= (int) Math.signum(delta) * ROW * 2; else rightScroll -= (int) Math.signum(delta) * ROW * 2;
-        layout();
-        return true;
+    // ---- input ----------------------------------------------------------------------------------------------------------------------------
+
+    @Override public boolean mouseClicked(double mx, double my, int button) {
+        if (super.mouseClicked(mx, my, button)) return true;
+        if (view.inViewport(mx, my)) { panning = true; pressX = mx; pressY = my; moved = false; return true; }
+        for (Pane p : List.of(list, insp)) if (p.contains(mx, my)) { Row r = p.at(mx, my); if (r != null && r.click != null) { r.click.run(); return true; } }
+        return false;
     }
 
-
-    private void service(String depot, String action, int siding, int index) {
-        send("{\"type\":\"service\",\"action\":\"" + action + "\",\"depot\":\"" + depot + "\",\"siding\":" + siding + ",\"index\":" + index + "}");
+    @Override public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+        if (panning) { view.panPixels(dx, dy); if (Math.abs(mx - pressX) + Math.abs(my - pressY) > 4) moved = true; return true; }
+        return super.mouseDragged(mx, my, button, dx, dy);
     }
 
-    private void depotOp(String depot, String op) { send("{\"type\":\"depot\",\"op\":\"" + op + "\",\"depot\":\"" + depot + "\"}"); }
+    @Override public boolean mouseReleased(double mx, double my, int button) {
+        if (panning) {
+            panning = false;
+            if (!moved) { var a = assetAt(mx, my); if (a != null) selectAsset(s(a, "kind"), s(a, "hex")); }
+            return true;
+        }
+        return super.mouseReleased(mx, my, button);
+    }
 
-    private void dwell(String station, long seconds) { send("{\"type\":\"dwell\",\"station\":\"" + station + "\",\"seconds\":" + Math.max(1, Math.min(600, seconds)) + "}"); }
+    @Override public boolean mouseScrolled(double mx, double my, double delta) {
+        if (view.inViewport(mx, my)) { view.zoomAt(mx, my, delta > 0 ? 1.25 : 1 / 1.25); return true; }
+        for (Pane p : List.of(list, insp)) if (p.contains(mx, my)) { p.scroll -= (int) Math.signum(delta) * ROW * 2; p.place(); return true; }
+        return super.mouseScrolled(mx, my, delta);
+    }
 
-    @Override
-    public void render(GuiGraphics g, int mx, int my, float pt) {
+    // ---- render ---------------------------------------------------------------------------------------------------------------------------
+
+    @Override public void render(GuiGraphics g, int mx, int my, float pt) {
         renderBackground(g);
-        g.drawString(font, title, width / 2 - font.width(title) / 2, 2, 0xFFFFFF);
-        var o = op();
-        if (!snap.has("operators")) g.drawString(font, "Loading...", MARGIN, 40, 0xAAAAAA);
-        else if (!snap.get("mtrAvailable").getAsBoolean()) g.drawString(font, "MTR has no data for this dimension yet.", MARGIN, 40, 0xFFAA55);
-        else if (o == null && depots().isEmpty()) g.drawString(font, "You belong to no railway operator. Ask a server admin to add you.", MARGIN, 40, 0xFFAA55);
-        if (o != null) g.drawString(font, font.plainSubstrByWidth(o.get("name").getAsString() + "  [" + o.get("role").getAsString().toLowerCase().replace('_', ' ') + "]", Math.max(40, width - rx - 8)), rx, 14, 0x88CCFF);
-        draw(g, left, MARGIN, leftW, leftScroll);
-        draw(g, right, rx, rw, rightScroll);
-        if (!message.isEmpty()) g.drawString(font, font.plainSubstrByWidth(message, width - 2 * MARGIN), MARGIN, height - 14, messageOk ? 0x77DD77 : 0xFF7777);
+        g.fill(0, 0, width, height, 0xC0101418);
+        g.drawString(font, title, width / 2 - font.width(title) / 2, 8, Palette.TEXT);
+        drawMap(g, mx, my);
+        list.draw(g, mx, my);
+        if (insp.w > 0) insp.draw(g, mx, my);
+        if (!snap.has("operators")) g.drawCenteredString(font, "Loading...", mapX + mapW / 2, mapY + mapH / 2, Palette.TEXT_DIM);
+        else if (!snap.get("mtrAvailable").getAsBoolean()) g.drawCenteredString(font, "MTR has no data for this dimension yet.", mapX + mapW / 2, mapY + 30, Palette.WARN);
+        else if (arr(snap, "operators").size() == 0) emptyCard(g);
+        if (!message.isEmpty()) g.drawString(font, font.plainSubstrByWidth(message, width - 120), MARGIN, height - BOTTOM + 6, messageOk ? Palette.OK : Palette.BAD);
         super.render(g, mx, my, pt);
+    }
+
+    private void emptyCard(GuiGraphics g) {
+        int cw = Math.min(300, mapW - 20), cx = mapX + (mapW - cw) / 2, cy = mapY + mapH / 2 - 50;
+        g.fill(cx, cy, cx + cw, cy + 100, Palette.PANEL);
+        g.renderOutline(cx, cy, cw, 100, Palette.PANEL_EDGE);
+        String t1 = admin() ? "Set up your railway" : "You're not on a railway company";
+        g.drawCenteredString(font, t1, cx + cw / 2, cy + 8, Palette.TEXT);
+        String body = admin() ? "MTR's network is shown in grey: nobody owns it yet. Create a company, then assign depots and stations to it. Use the button at the bottom left."
+                : "Ask an administrator of a company to add you, or ask the server owner. Nothing about other companies is shown here.";
+        var lines = font.split(Component.literal(body), cw - 16);
+        for (int i = 0; i < Math.min(lines.size(), 6); i++) g.drawString(font, lines.get(i), cx + 8, cy + 24 + i * 11, Palette.TEXT_DIM, false);
     }
 }

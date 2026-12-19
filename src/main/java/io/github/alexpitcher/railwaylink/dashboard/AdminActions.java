@@ -1,0 +1,148 @@
+package io.github.alexpitcher.railwaylink.dashboard;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import io.github.alexpitcher.railwaylink.ServerState;
+import io.github.alexpitcher.railwaylink.core.operator.AssetRef;
+import io.github.alexpitcher.railwaylink.core.operator.OperatorRegistry.Result;
+import io.github.alexpitcher.railwaylink.core.operator.Role;
+import io.github.alexpitcher.railwaylink.mtr.MtrNetwork;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * Establishing and managing the railway world from the administration block: create or delete a company, manage its staff, assign or release
+ * existing MTR depots and stations. Same registry, checks and audit trail as the commands; the viewer's authority is decided on the server
+ * ({@code Viewer.serverAdmin}, scope) and never read from the request.
+ */
+public final class AdminActions {
+    /** Resolves player names for staff management. Installed by the server glue; tests install their own. */
+    public interface Players {
+        Optional<UUID> uuidOf(String name);
+        String nameOf(UUID id);
+    }
+
+    private static volatile Players players = new Players() {
+        public Optional<UUID> uuidOf(String name) { return Optional.empty(); }
+        public String nameOf(UUID id) { return id.toString(); }
+    };
+
+    private AdminActions() {}
+
+    public static void players(Players p) { players = p; }
+
+    public static String nameOf(UUID id) { return players.nameOf(id); }
+
+    private static JsonObject result(boolean ok, String message) {
+        JsonObject j = new JsonObject();
+        j.addProperty("ok", ok);
+        j.addProperty("message", message);
+        return j;
+    }
+
+    /** The unscoped administration block only: a bound workstation is a dispatch console, not the place to build the company. */
+    private static String refusal(DashboardService.Viewer v, boolean adminOnly, String operator) {
+        if (v.scope() != null) return "This workstation is for dispatching. Use a Railway Administration block to manage companies.";
+        var reg = ServerState.operators();
+        if (adminOnly ? !v.serverAdmin() : !reg.canManage(v.id(), v.serverAdmin(), operator)) {
+            return adminOnly ? "Only a server administrator can do that." : "Only an administrator of " + operator + " can do that.";
+        }
+        return null;
+    }
+
+    public static JsonObject act(DashboardService.Viewer v, String type, JsonObject req) {
+        var reg = ServerState.operators();
+        long now = System.currentTimeMillis();
+        String actor = v.label();
+        switch (type) {
+            case "operator_create" -> {
+                String bad = refusal(v, true, null);
+                if (bad != null) return result(false, bad);
+                String id = str(req, "id"), name = str(req, "name");
+                Result r = reg.create(actor, id, name, now);
+                if (r == Result.OK && req.has("colour")) reg.edit(actor, id, name, req.get("colour").getAsInt(), now);
+                if (r == Result.INVALID_ID) return result(false, "The id must be 2-24 characters: lowercase letters, digits, - or _. The name cannot be empty.");
+                if (r == Result.ALREADY_EXISTS) return result(false, "An operator called " + id + " already exists.");
+                if (v.id() != null) reg.setMember(actor, id, v.id(), Role.ADMIN, now); // the creator runs it; they can still add others
+                return result(true, "Created " + name + " (" + id + "). Assign its depots and stations next.");
+            }
+            case "operator_delete" -> {
+                String id = str(req, "operator");
+                String bad = refusal(v, true, id);
+                if (bad != null) return result(false, bad);
+                return result(reg.delete(actor, id, now) == Result.OK, reg.get(id).isEmpty() ? "Deleted " + id + "; its assets are unowned again." : "No such operator.");
+            }
+            case "operator_edit" -> {
+                String id = str(req, "operator");
+                if (reg.get(id).isEmpty()) return result(false, "No such operator.");
+                String bad = refusal(v, false, id);
+                if (bad != null) return result(false, bad);
+                Result r = reg.edit(actor, id, str(req, "name"), req.has("colour") ? req.get("colour").getAsInt() : -1, now);
+                return result(r == Result.OK, message(r, "Saved " + id + "."));
+            }
+            case "member_set", "member_remove" -> {
+                String id = str(req, "operator");
+                if (reg.get(id).isEmpty()) return result(false, "No such operator.");
+                String bad = refusal(v, false, id);
+                if (bad != null) return result(false, bad);
+                String name = str(req, "player");
+                var uuid = players.uuidOf(name);
+                if (uuid.isEmpty()) return result(false, "No player called " + name + " is known to this server.");
+                if (type.equals("member_remove")) { Result rr = reg.removeMember(actor, id, uuid.get(), now); return result(rr == Result.OK, message(rr, "Removed " + name + " from " + id + ".")); }
+                Role role;
+                try { role = Role.valueOf(str(req, "role").toUpperCase(Locale.ROOT)); } catch (IllegalArgumentException e) { return result(false, "Role must be admin or dispatcher."); }
+                Result r = reg.setMember(actor, id, uuid.get(), role, now);
+                return result(r == Result.OK, message(r, name + " is now " + role.name().toLowerCase(Locale.ROOT) + " of " + id + "."));
+            }
+            case "asset_assign", "asset_unassign" -> {
+                String id = str(req, "operator");
+                if (reg.get(id).isEmpty()) return result(false, "No such operator.");
+                // Taking an existing asset into a company, or releasing it, is the administrator's decision, as with /railwaylink operator assign.
+                String bad = refusal(v, true, id);
+                if (bad != null) return result(false, bad);
+                AssetRef ref = assetOf(v, str(req, "kind"), str(req, "hex"));
+                if (ref == null) return result(false, "No such depot or station in this dimension.");
+                Result r = type.equals("asset_assign") ? reg.assign(actor, id, ref, now) : reg.unassign(actor, id, ref, now);
+                return result(r == Result.OK, message(r, (type.equals("asset_assign") ? "Assigned to " : "Released from ") + id + "."));
+            }
+            default -> { return result(false, "Unknown action " + type); }
+        }
+    }
+
+    public static boolean handles(String type) { return type.startsWith("operator_") || type.startsWith("member_") || type.startsWith("asset_"); }
+
+
+    private static String message(Result r, String ok) {
+        return switch (r) {
+            case OK -> ok;
+            case UNKNOWN_OPERATOR -> "No such operator.";
+            case UNKNOWN_MEMBER -> "That player is not on the staff.";
+            case ALREADY_EXISTS -> "That already exists.";
+            case INVALID_ID -> "Invalid id.";
+            case ASSET_OWNED_BY_OTHER -> "Another operator already owns that.";
+            case NOT_ASSIGNED -> "That is not assigned to this operator.";
+            case LAST_ADMIN -> "An operator must keep at least one administrator.";
+        };
+    }
+
+    private static String str(JsonObject o, String k) { return o.has(k) && !o.get(k).isJsonNull() ? o.get(k).getAsString().trim() : ""; }
+
+    private static AssetRef assetOf(DashboardService.Viewer v, String kind, String hex) {
+        if (kind.equals("depot")) for (var d : MtrNetwork.depots(v.dimension())) if (d.hexId().equalsIgnoreCase(hex)) return d.ref();
+        if (kind.equals("station")) for (var s : MtrNetwork.stations(v.dimension())) if (s.hexId().equalsIgnoreCase(hex)) return s.ref();
+        return null;
+    }
+
+    /** What the unscoped administrator needs in the snapshot: unowned depots and stations of this dimension, and each operator's staff. */
+    public static JsonObject unassigned(DashboardService.Viewer v) {
+        var reg = ServerState.operators();
+        JsonObject out = new JsonObject();
+        JsonArray ds = new JsonArray(), ss = new JsonArray();
+        for (var d : MtrNetwork.depots(v.dimension())) if (reg.ownerOf(d.ref()).isEmpty()) { JsonObject j = new JsonObject(); j.addProperty("hex", d.hexId()); j.addProperty("name", d.name()); ds.add(j); }
+        for (var s : MtrNetwork.stations(v.dimension())) if (reg.ownerOf(s.ref()).isEmpty()) { JsonObject j = new JsonObject(); j.addProperty("hex", s.hexId()); j.addProperty("name", s.name()); ss.add(j); }
+        out.add("depots", ds);
+        out.add("stations", ss);
+        return out;
+    }
+}
