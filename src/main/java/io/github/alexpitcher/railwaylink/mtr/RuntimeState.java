@@ -17,5 +17,6 @@ public final class RuntimeState {
         TrackGate.reset();
         NativeEditHooks.reset();
         MapFeed.clear();
+        StationAnnouncer.reset();
     }
 }

@@ -1,0 +1,42 @@
+package io.github.alexpitcher.railwaylink.core.announce;
+
+import io.github.alexpitcher.railwaylink.core.event.ServiceEvent;
+import java.util.HashMap;
+import java.util.Map;
+
+/**
+ * Station public-address wording, only from service events MTR has confirmed. Nothing here invents a delay length, a platform or a time:
+ * it says that a service is held, cancelled, released or unable to leave, and that is all the data supports.
+ */
+public final class Announcements {
+    private Announcements() {}
+
+    /** The announcement for this event at this station, or null if the event is not one passengers should be told about (or not confirmed). */
+    public static String text(ServiceEvent e, String station) {
+        if (e.status() != ServiceEvent.Status.CONFIRMED) return null;
+        return switch (e.type()) {
+            case DEPARTURE_HELD -> "Attention please. A service calling at " + station + " is being held and will leave late. We apologise for the delay.";
+            case DEPARTURE_RELEASED -> "A delayed service calling at " + station + " is now departing.";
+            case DEPARTURE_CANCELLED -> "Attention please. A service calling at " + station + " has been cancelled. We apologise for the inconvenience.";
+            case DEPARTURE_BLOCKED -> "Attention please. A service calling at " + station + " is unable to depart at present.";
+            default -> null;
+        };
+    }
+
+    /** Stops the same announcement being repeated at one station when several departures change at once. */
+    public static final class Throttle {
+        private final long windowMillis;
+        private final Map<String, Long> last = new HashMap<>();
+
+        public Throttle(long windowMillis) { this.windowMillis = windowMillis; }
+
+        public synchronized boolean allow(String key, long now) {
+            Long prev = last.get(key);
+            if (prev != null && now - prev < windowMillis) return false;
+            last.put(key, now);
+            return true;
+        }
+
+        public synchronized void clear() { last.clear(); }
+    }
+}

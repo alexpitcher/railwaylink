@@ -22,6 +22,15 @@ public final class StationBoardBlockEntity extends BlockEntity {
     private String stationName = "";
     private List<String> lines = List.of();
 
+    private static final java.util.Set<StationBoardBlockEntity> LOADED = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** Boards currently loaded in any world (server side use: the station announcer finds its stations through them). */
+    public static java.util.List<StationBoardBlockEntity> loaded() { return java.util.List.copyOf(LOADED); }
+
+    @Override public void onLoad() { super.onLoad(); LOADED.add(this); }
+
+    @Override public void setRemoved() { super.setRemoved(); LOADED.remove(this); }
+
     public StationBoardBlockEntity(BlockPos pos, BlockState state) { super(Content.STATION_BOARD_ENTITY.get(), pos, state); }
 
     public long stationId() { return stationId; }

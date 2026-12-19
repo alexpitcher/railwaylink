@@ -96,3 +96,9 @@ The screen is two scrollable panes (mouse wheel over a pane): depots and station
 departures (next 24) and trains on the right. Every depot, station, train and active control is reachable at any GUI scale; text is clipped
 to the room left of a row's buttons; the selected operator and depot are kept by id across refreshes. Not verified: no real client was available
 to capture screenshots at GUI scales 2-4 (see the PR for the manual check to do).
+
+## Station announcements
+Players within 32 blocks of a bound station board are told, in chat and on the action bar, about **confirmed** holds, releases, cancellations
+and blocked departures of services that call at that board's station. Wording never contains a time, delay length or platform (MTR data does
+not give a revised time for a held service, so none is invented), the same announcement is not repeated at a station within 20 s, and an unconfirmed request
+announces nothing. No board, no announcement. Staff notices (`NoticeDelivery`) are separate and unchanged.
