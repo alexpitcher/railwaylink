@@ -100,6 +100,11 @@ public final class RailwayCommands {
                         .then(Commands.literal("cancel").then(Commands.argument("id", StringArgumentType.word()).executes(c -> scheduleCancel(c))))
                         .then(Commands.literal("depot").then(Commands.argument("op", StringArgumentType.word()).then(Commands.argument("minutes", IntegerArgumentType.integer(1, 7 * 24 * 60))
                                 .then(Commands.argument("depot", StringArgumentType.string()).executes(c -> scheduleDepot(c)))))))
+                .then(Commands.literal("interchange")
+                        .then(Commands.literal("list").executes(c -> interchangeList(c)))
+                        .then(Commands.literal("add").then(Commands.argument("a", StringArgumentType.string()).then(Commands.argument("b", StringArgumentType.string()).then(Commands.argument("seconds", IntegerArgumentType.integer(1, 3600)).executes(c -> interchangeEdit(c, true))))))
+                        .then(Commands.literal("remove").then(Commands.argument("a", StringArgumentType.string()).then(Commands.argument("b", StringArgumentType.string()).executes(c -> interchangeEdit(c, false))))))
+                .then(Commands.literal("connections").then(Commands.argument("station", StringArgumentType.string()).executes(c -> connections(c))))
                 .then(Commands.literal("announce").requires(s -> s.hasPermission(2))
                         .then(Commands.literal("on").executes(c -> announce(c, true)))
                         .then(Commands.literal("off").executes(c -> announce(c, false))))
@@ -418,6 +423,50 @@ public final class RailwayCommands {
         board2.bind(station.ref().mtrId(), station.name());
         reg().log(actorLabel(s), "board", "bound " + board2.getBlockPos().toShortString() + " to " + station.name(), now());
         return say(c, "This board now shows " + station.name() + "'s predicted services.");
+    }
+
+    private static int interchangeEdit(CommandContext<CommandSourceStack> c, boolean add) throws CommandSyntaxException {
+        var s = c.getSource();
+        var a = oneStation(c, StringArgumentType.getString(c, "a")).ref();
+        var b = oneStation(c, StringArgumentType.getString(c, "b")).ref();
+        var result = add ? reg().addInterchange(actorLabel(s), actorId(s), s.hasPermission(2), a, b, IntegerArgumentType.getInteger(c, "seconds"), now())
+                : reg().removeInterchange(actorLabel(s), actorId(s), s.hasPermission(2), a, b, now());
+        switch (result) {
+            case OK -> { return say(c, (add ? "Interchange added: " : "Interchange removed: ") + stationName(a) + " <-> " + stationName(b) + "."); }
+            case DENIED -> fail(c, "Only an administrator of an operator that owns one of those stations (or a server admin) can change that interchange.");
+            case DUPLICATE -> fail(c, "Those stations are already linked; remove the link first to change the walking time.");
+            case BAD_WALK_TIME -> fail(c, "Walking time must be " + OperatorRegistry.MIN_WALK_SECONDS + " to " + OperatorRegistry.MAX_WALK_SECONDS + " seconds.");
+            case UNKNOWN -> fail(c, "No such interchange.");
+            default -> fail(c, "Interchanges join two stations in the same dimension.");
+        }
+        return 0;
+    }
+
+    private static int interchangeList(CommandContext<CommandSourceStack> c) {
+        int n = 0;
+        for (var i : reg().interchanges()) { say(c, i.id() + ": " + stationName(i.a()) + " <-> " + stationName(i.b()) + ", " + i.walkSeconds() + " s"); n++; }
+        if (n == 0) say(c, "No interchanges defined.");
+        return n;
+    }
+
+    /** For trains arriving at a station, the onward services reachable at linked stations after the walking time. */
+    private static int connections(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+        var station = oneStation(c, StringArgumentType.getString(c, "station"));
+        var links = reg().interchangesOf(station.ref());
+        if (links.isEmpty()) { say(c, station.name() + " has no interchanges. Define one with /railwaylink interchange add."); return 0; }
+        var arrivals = MtrNetwork.arrivals(station.ref().dimension(), station.ref().mtrId(), 6);
+        int n = 0;
+        for (var link : links) {
+            var other = link.other(station.ref());
+            String otherName = stationName(other);
+            var plan = io.github.alexpitcher.railwaylink.core.interchange.Connections.plan(arrivals, otherName, link.walkSeconds(), MtrNetwork.arrivals(other.dimension(), other.mtrId(), 12), false);
+            for (var k : plan) {
+                say(c, k.from().routeName() + " (due " + k.from().secondsAway() + " s) -> walk " + k.walkSeconds() + " s to " + otherName + " -> " + k.change().routeName() + " to " + k.change().destination() + " in " + k.change().secondsAway() + " s (wait " + k.waitSeconds() + " s)");
+                n++;
+            }
+        }
+        if (n == 0) say(c, "No catchable connections right now.");
+        return n;
     }
 
     private static int scheduleDepot(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {

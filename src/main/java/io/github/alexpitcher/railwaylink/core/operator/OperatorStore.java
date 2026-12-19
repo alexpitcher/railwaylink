@@ -63,6 +63,18 @@ public final class OperatorStore {
         root.add("agreements", agreements);
         root.addProperty("agreementCounter", registry.agreementCounter());
         root.addProperty("scheduledCounter", registry.scheduledCounter());
+        root.addProperty("interchangeCounter", registry.interchangeCounter());
+        JsonArray ics = new JsonArray();
+        for (Interchange i : registry.interchanges()) {
+            JsonObject j = new JsonObject();
+            j.addProperty("id", i.id());
+            j.addProperty("dimension", i.a().dimension());
+            j.addProperty("a", i.a().mtrId());
+            j.addProperty("b", i.b().mtrId());
+            j.addProperty("walk", i.walkSeconds());
+            ics.add(j);
+        }
+        root.add("interchanges", ics);
         JsonArray sched = new JsonArray();
         for (ScheduledOp s : registry.scheduled()) {
             JsonObject j = new JsonObject();
@@ -130,6 +142,13 @@ public final class OperatorStore {
                     io.github.alexpitcher.railwaylink.core.control.OperationControls.DepotOp.valueOf(j.get("op").getAsString()), j.get("runAt").getAsLong(), j.has("operator") ? j.get("operator").getAsString() : null, j.get("createdBy").getAsString()));
         }
         reg.restoreScheduled(sched, root.has("scheduledCounter") ? root.get("scheduledCounter").getAsInt() : sched.size());
+        List<Interchange> ics = new ArrayList<>();
+        if (root.has("interchanges")) for (var el : root.getAsJsonArray("interchanges")) {
+            JsonObject j = el.getAsJsonObject();
+            String dim = j.get("dimension").getAsString();
+            ics.add(new Interchange(j.get("id").getAsString(), new AssetRef(AssetRef.Kind.STATION, dim, j.get("a").getAsLong()), new AssetRef(AssetRef.Kind.STATION, dim, j.get("b").getAsLong()), j.get("walk").getAsInt()));
+        }
+        reg.restoreInterchanges(ics, root.has("interchangeCounter") ? root.get("interchangeCounter").getAsInt() : ics.size());
         return reg;
     }
 

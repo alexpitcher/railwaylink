@@ -162,4 +162,33 @@ public class OperationsGameTests {
             });
         });
     }
+
+    /** Interchanges are defined through the command, gated by ownership, and the connections command reads MTR's real predictions at both ends. */
+    @GameTest(template = "empty", timeoutTicks = 800_000)
+    public static void interchangesAreOwnerGatedAndConnectionsUseRealPredictions(GameTestHelper h) {
+        TwoOperatorFixture.build(h, f -> {
+            var level = h.getLevel();
+            var admin = level.getServer().createCommandSourceStack();
+            var bob = FakePlayerFactory.get(level, new GameProfile(UUID.nameUUIDFromBytes("ic-bob".getBytes()), "ic_bob"));
+            var reg = ServerState.operators();
+            String opb = "icb" + f.suffixDigits();
+            String a = "\"" + f.stationA + "\"", b = "\"" + f.stationB + "\"";
+            if (!run(h, admin, "railwaylink operator create " + opb + " Interchange Rail").ok()) { h.fail("setup"); return; }
+            reg.setMember("test", opb, bob.getUUID(), Role.ADMIN, 0);
+            if (run(h, bob.createCommandSourceStack(), "railwaylink interchange add " + a + " " + b + " 90").ok()) { h.fail("an administrator of an operator owning neither station must be refused"); return; }
+            if (!reg.interchanges().stream().noneMatch(i -> i.walkSeconds() == 90)) { h.fail("a refused link defines nothing"); return; }
+            if (run(h, admin, "railwaylink interchange add " + a + " " + b + " 5000").ok()) { h.fail("walk time out of range accepted"); return; }
+            if (!run(h, admin, "railwaylink interchange add " + a + " " + b + " 90").ok()) { h.fail("a server admin should be able to link"); return; }
+            if (run(h, admin, "railwaylink interchange add " + b + " " + a + " 30").ok()) { h.fail("a reverse duplicate must be refused"); return; }
+            var list = run(h, admin, "railwaylink interchange list");
+            if (list.lines().stream().noneMatch(l -> l.contains("90 s"))) { h.fail("list shows the link: " + list.lines()); return; }
+            h.runAfterDelay(60, () -> {
+                var out = run(h, admin, "railwaylink connections " + a);
+                if (!out.ok()) { h.fail("connections failed: " + out.lines()); return; }
+                if (out.lines().stream().noneMatch(l -> l.contains("walk 90 s") || l.contains("No catchable connections"))) { h.fail("expected a planned connection or an honest none: " + out.lines()); return; }
+                if (!run(h, admin, "railwaylink interchange remove " + a + " " + b).ok()) { h.fail("remove"); return; }
+                h.succeed();
+            });
+        });
+    }
 }
