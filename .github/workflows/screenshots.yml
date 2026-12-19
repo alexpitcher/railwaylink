@@ -32,6 +32,7 @@ jobs:
           MESA_GLSL_VERSION_OVERRIDE: '450'
         run: |
           mkdir -p run/screenshots
+          printf "onboardAccessibility:false\nskipMultiplayerWarning:true\n" > run/options.txt
           xvfb-run -a -s "-screen 0 1280x720x24" bash -c '
             timeout 1500 ./gradlew runClient -Pshowcase --stacktrace &
             GP=$!

@@ -155,7 +155,7 @@ public final class ShowcaseHarness {
         Minecraft mc = mc();
         tick++;
         if (mc.level == null) {
-            if (!worldRequested && mc.screen instanceof TitleScreen && tick > 60) {
+            if (!worldRequested && mc.getOverlay() == null && (mc.screen instanceof TitleScreen || mc.screen instanceof net.minecraft.client.gui.screens.AccessibilityOnboardingScreen) && tick > 60) {
                 worldRequested = true;
                 mc.createWorldOpenFlows().createFreshLevel("rl_shots",
                         new LevelSettings("rl_shots", GameType.CREATIVE, false, Difficulty.PEACEFUL, false, new GameRules(), WorldDataConfiguration.DEFAULT), // cheats OFF
