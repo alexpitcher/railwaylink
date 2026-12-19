@@ -10,7 +10,16 @@ public final class Board {
     public static final int MAX_TEXT = 24;
 
     /** One predicted call, as MTR reports it. {@code secondsAway} is relative to MTR's current time. */
-    public record Arrival(String routeNumber, String routeName, String destination, String platform, long secondsAway, boolean realtime, boolean terminating) {}
+    public record Arrival(String routeNumber, String routeName, String destination, String platform, long secondsAway, boolean realtime, boolean terminating,
+                          long arrivalSeconds, long routeId, long platformId, long departureIndex) {
+        /** For callers with no separate arrival time or service identity (arrival is taken as the departure time). */
+        public Arrival(String routeNumber, String routeName, String destination, String platform, long secondsAway, boolean realtime, boolean terminating) {
+            this(routeNumber, routeName, destination, platform, secondsAway, realtime, terminating, secondsAway, 0, 0, 0);
+        }
+
+        /** The same call: MTR gives one call a route, platform, departure index and arrival time that no other call shares. */
+        public boolean sameCallAs(Arrival o) { return routeId == o.routeId && platformId == o.platformId && departureIndex == o.departureIndex && arrivalSeconds == o.arrivalSeconds; }
+    }
 
     private Board() {}
 

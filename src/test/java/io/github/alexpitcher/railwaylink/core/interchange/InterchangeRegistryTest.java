@@ -54,4 +54,19 @@ class InterchangeRegistryTest {
         assertEquals(InterchangeResult.OK, back.addInterchange("srv", null, true, s1, new AssetRef(AssetRef.Kind.STATION, DIM, 7), 60, 2));
         assertEquals("ic2", back.interchanges().get(1).id(), "ids keep counting after a restart");
     }
+
+    @Test void aStaleLinkCanBeRemovedByItsIdAndIsForgottenWhenAStationIsConfirmedGone() {
+        reg.addInterchange("alice", alice, false, s1, s2, 60, 1);
+        var gone = new AssetRef(AssetRef.Kind.STATION, DIM, 77); // a station MTR has since deleted: no command can resolve it by name
+        reg.addInterchange("srv", null, true, s1, gone, 90, 2);
+        String staleId = reg.interchanges().get(1).id();
+        assertEquals(InterchangeResult.DENIED, reg.removeInterchangeById("bob", bob, false, staleId, 3), "a dispatcher may not");
+        assertEquals(InterchangeResult.OK, reg.removeInterchangeById("alice", alice, false, staleId, 4), "an administrator of an owning operator may, by id, though one end no longer resolves");
+        assertEquals(InterchangeResult.UNKNOWN, reg.removeInterchangeById("srv", null, true, staleId, 5));
+        reg.addInterchange("srv", null, true, s1, gone, 90, 6);
+        reg.addInterchange("srv", null, true, gone, new AssetRef(AssetRef.Kind.STATION, DIM, 88), 90, 7);
+        assertEquals(2, reg.forgetInterchangesOf(gone, 8));
+        assertEquals(1, reg.interchanges().size(), "the unrelated link stays");
+        assertTrue(reg.interchanges().get(0).connects(s1, s2));
+    }
 }

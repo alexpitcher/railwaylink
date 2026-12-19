@@ -319,19 +319,31 @@ public final class MtrNetwork {
 
     /** MTR's own arrival predictions for a station's platforms (the data its PIDS uses), soonest first. */
     public static List<io.github.alexpitcher.railwaylink.core.board.Board.Arrival> arrivals(String dimension, long stationId, int max) {
+        return arrivalsFor(dimension, List.of(stationId), max).getOrDefault(stationId, List.of());
+    }
+
+    /**
+     * Predictions for several stations read in one simulator pass, so every time shares one basis (seconds from the same MTR "now").
+     * {@code secondsAway} is the departure, {@code arrivalSeconds} the arrival; they differ by the dwell.
+     */
+    public static java.util.Map<Long, List<io.github.alexpitcher.railwaylink.core.board.Board.Arrival>> arrivalsFor(String dimension, java.util.Collection<Long> stationIds, int max) {
         return query(dimension, sim -> {
-            var platformIds = new org.mtr.libraries.it.unimi.dsi.fastutil.longs.LongArrayList();
-            for (var p : sim.platforms) if (p.area != null && p.area.getId() == stationId) platformIds.add(p.getId());
-            if (platformIds.isEmpty()) return List.<io.github.alexpitcher.railwaylink.core.board.Board.Arrival>of();
-            var response = new org.mtr.core.operation.ArrivalsRequest(new org.mtr.libraries.it.unimi.dsi.fastutil.longs.LongImmutableList(platformIds), max, max).getArrivals(sim);
-            long now = response.getCurrentTime();
-            List<io.github.alexpitcher.railwaylink.core.board.Board.Arrival> out = new ArrayList<>();
-            for (var a : response.getArrivals()) {
-                out.add(new io.github.alexpitcher.railwaylink.core.board.Board.Arrival(a.getRouteNumber(), a.getRouteName(), a.getDestination(), a.getPlatformName(),
-                        (a.getDeparture() - now) / 1000, a.getRealtime(), a.getIsTerminating()));
+            var result = new java.util.HashMap<Long, List<io.github.alexpitcher.railwaylink.core.board.Board.Arrival>>();
+            for (long stationId : stationIds) {
+                var platformIds = new org.mtr.libraries.it.unimi.dsi.fastutil.longs.LongArrayList();
+                for (var p : sim.platforms) if (p.area != null && p.area.getId() == stationId) platformIds.add(p.getId());
+                if (platformIds.isEmpty()) { result.put(stationId, List.of()); continue; }
+                var response = new org.mtr.core.operation.ArrivalsRequest(new org.mtr.libraries.it.unimi.dsi.fastutil.longs.LongImmutableList(platformIds), max, max).getArrivals(sim);
+                long now = response.getCurrentTime();
+                List<io.github.alexpitcher.railwaylink.core.board.Board.Arrival> out = new ArrayList<>();
+                for (var a : response.getArrivals()) {
+                    out.add(new io.github.alexpitcher.railwaylink.core.board.Board.Arrival(a.getRouteNumber(), a.getRouteName(), a.getDestination(), a.getPlatformName(),
+                            (a.getDeparture() - now) / 1000, a.getRealtime(), a.getIsTerminating(), (a.getArrival() - now) / 1000, a.getRouteId(), a.getPlatformId(), a.getDepartureIndex()));
+                }
+                result.put(stationId, out);
             }
-            return out;
-        }).orElse(List.of());
+            return result;
+        }).orElse(new java.util.HashMap<>());
     }
 
     /** Next departures across a depot's sidings, soonest first. */

@@ -24,7 +24,8 @@ import net.minecraftforge.network.simple.SimpleChannel;
  * viewer from the connection, never from anything the client says about itself.
  */
 public final class DashboardNet {
-    private static final String PROTOCOL = "1";
+    /** Bumped whenever the messages change incompatibly (2: separate request and reply messages with fixed directions). A mismatched client or server is refused when connecting. */
+    private static final String PROTOCOL = "2";
     private static final int MAX_JSON = 1 << 18;
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(new ResourceLocation(RailwayLink.MOD_ID, "main"), () -> PROTOCOL, PROTOCOL::equals, PROTOCOL::equals);
 
