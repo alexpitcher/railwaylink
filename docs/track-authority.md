@@ -30,3 +30,15 @@ by id and by node are refused; the owner's delete works.
 Evidence: `TrackAccessTest` (ownership, agreement, expiry, revoke, dimension) and the GameTest `servicesNeedAccessToOtherOperatorsTrack`:
 real generated depot path, owned by another operator, run through MTR's real departure hook: runs with no owned track, blocked with
 exactly one event, runs under an agreement, blocked again after revocation.
+
+## Claims are settled after MTR acts
+Ownership of something a player creates is no longer taken when the packet is allowed. MTR applies the request afterwards, so the claim is
+queued and checked against what MTR really has (every second, three times): an asset that did not exist before and now does is claimed for
+the player's only operator (none or several operators: it stays unassigned); one MTR refused is never claimed. The same pass **forgets**
+owned assets MTR no longer has, whether deleted directly or by a cascade, so a rail rebuilt between the same two points (its id comes from
+its end points) starts unowned or belongs to its new builder instead of inheriting a ghost. Unassigned legacy assets stay unassigned.
+
+## Platform access follows the route's operator
+A route stopping at another operator's station needs that station operator's platform-access agreement **for the route's operator**: the
+owner of an existing route, or, for a new route, the player's only operator (what a claim would assign). Being a member of some other
+operator that has access does not help, and a player with several operators gets no access for a new route (it would stay unassigned).

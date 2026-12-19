@@ -56,12 +56,17 @@ public final class MtrNetwork {
 
     /** Does MTR already know this depot, route or station? */
     public static boolean exists(AssetRef asset) {
-        return query(asset.dimension(), sim -> switch (asset.kind()) {
+        return query(asset.dimension(), sim -> existsOn(sim, asset)).orElse(true);
+    }
+
+    /** As {@link #exists} for code already running on the simulator thread. */
+    public static boolean existsOn(Simulator sim, AssetRef asset) {
+        return switch (asset.kind()) {
             case DEPOT -> sim.depots.stream().anyMatch(d -> d.getId() == asset.mtrId());
             case ROUTE -> sim.routes.stream().anyMatch(r -> r.getId() == asset.mtrId());
             case STATION -> sim.stations.stream().anyMatch(s -> s.getId() == asset.mtrId());
             case RAIL -> sim.railIdMap.keySet().stream().anyMatch(h -> railKey(h) == asset.mtrId());
-        }).orElse(true);
+        };
     }
 
     /** A rail's MTR id is a string (two position hashes); ownership is keyed by a stable 64-bit hash of it (FNV-1a). */

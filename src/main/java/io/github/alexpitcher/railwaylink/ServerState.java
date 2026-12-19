@@ -59,6 +59,7 @@ public final class ServerState {
         Events.deliver();
         if (e.getServer().getTickCount() % 1200 == 0) io.github.alexpitcher.railwaylink.mtr.AgreementNotices.tick(System.currentTimeMillis());
         if (e.getServer().getTickCount() % 20 == 0) io.github.alexpitcher.railwaylink.mtr.ScheduledRunner.tick(System.currentTimeMillis());
+        io.github.alexpitcher.railwaylink.mtr.NativeEditHooks.tick(e.getServer().getTickCount());
         if (e.getServer().getTickCount() % SAVE_CHECK_TICKS == 0) saveIfDirty();
     }
 

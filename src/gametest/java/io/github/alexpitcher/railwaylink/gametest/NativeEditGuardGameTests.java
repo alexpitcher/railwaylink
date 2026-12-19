@@ -237,7 +237,7 @@ public class NativeEditGuardGameTests {
             String hex = rail.getHexId();
             var ref = new AssetRef(AssetRef.Kind.RAIL, dim, io.github.alexpitcher.railwaylink.mtr.MtrNetwork.railKey(hex));
             send(h, builder, new PacketUpdateData(new UpdateDataRequest(new ClientData()).addRail(rail)));
-            h.runAfterDelay(40, () -> {
+            h.runAfterDelay(90, () -> {
                 if (!io.github.alexpitcher.railwaylink.mtr.MtrNetwork.exists(ref)) { h.fail("the builder's rail should have been created"); return; }
                 if (reg.ownerOf(ref).map(o -> !o.id().equals(opa)).orElse(true)) { h.fail("a new rail belongs to its builder's operator, owner was " + reg.ownerOf(ref)); return; }
                 send(h, rival, new PacketDeleteData(new DeleteDataRequest().addRailId(hex)));
@@ -245,9 +245,15 @@ public class NativeEditGuardGameTests {
                 h.runAfterDelay(40, () -> {
                     if (!io.github.alexpitcher.railwaylink.mtr.MtrNetwork.exists(ref)) { h.fail("another operator must not be able to delete the rail"); return; }
                     send(h, builder, new PacketDeleteData(new DeleteDataRequest().addRailId(hex)));
-                    h.runAfterDelay(40, () -> {
+                    h.runAfterDelay(90, () -> {
                         if (io.github.alexpitcher.railwaylink.mtr.MtrNetwork.exists(ref)) { h.fail("the owner should be able to delete its own rail"); return; }
-                        h.succeed();
+                        if (reg.ownerOf(ref).isPresent()) { h.fail("a deleted rail leaves no ghost ownership, still owned by " + reg.ownerOf(ref)); return; }
+                        send(h, rival, new PacketUpdateData(new UpdateDataRequest(new ClientData()).addRail(rail)));
+                        h.runAfterDelay(90, () -> {
+                            if (!io.github.alexpitcher.railwaylink.mtr.MtrNetwork.exists(ref)) { h.fail("the rival may rebuild the freed endpoints"); return; }
+                            if (reg.ownerOf(ref).map(o -> !o.id().equals(opb)).orElse(true)) { h.fail("a rebuilt rail belongs to its new builder, owner was " + reg.ownerOf(ref)); return; }
+                            h.succeed();
+                        });
                     });
                 });
             });
