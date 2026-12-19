@@ -189,6 +189,22 @@ public final class MtrNetwork {
         return out;
     }).orElse(List.of()); }
 
+    /** Ids of every siding whose depot runs at least one route calling at the station (unlike {@link #depotServesStation}, partial service counts). */
+    public static List<Long> sidingsCallingAt(String dimension, long stationId) {
+        return query(dimension, sim -> {
+            List<Long> out = new ArrayList<>();
+            for (Depot d : sim.depots) {
+                boolean calls = false;
+                for (long routeId : d.getRouteIds()) for (Route r : sim.routes) {
+                    if (r.getId() != routeId) continue;
+                    for (var rp : r.getRoutePlatforms()) if (rp.platform != null && rp.platform.area != null && rp.platform.area.getId() == stationId) calls = true;
+                }
+                if (calls) for (Siding s : d.savedRails) out.add(s.getId());
+            }
+            return out;
+        }).orElse(List.of());
+    }
+
     /**
      * True when the depot has routes and EVERY one of them has a platform of this station in its stopping pattern (read from live MTR
      * data). A depot-wide right is only safe when no departure of the depot can be a service that never calls at the station; MTR does

@@ -56,7 +56,7 @@ public final class StationBoardBlockEntity extends BlockEntity {
     public void refresh(Level level, BlockPos pos, BlockState state) {
         if (!bound) return;
         String dim = MtrNetwork.dimensionId(level.dimension().location().toString());
-        List<String> next = Board.lines(MtrNetwork.arrivals(dim, stationId, Board.LINES * 2));
+        List<String> next = Board.lines(MtrNetwork.arrivals(dim, stationId, Board.LINES * 2), io.github.alexpitcher.railwaylink.mtr.Disruption.at(dim, stationId));
         if (next.equals(lines)) return;
         lines = next;
         level.sendBlockUpdated(pos, state, state, 2);

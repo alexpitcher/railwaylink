@@ -26,7 +26,7 @@ import java.util.UUID;
  */
 public final class DashboardService {
     public static final int SCHEMA = 1;
-    private static final int SERVICES_PER_DEPOT = 8;
+    private static final int SERVICES_PER_DEPOT = 24;
 
     /** @param dimension the MTR dimension id the viewer is in; the dashboard shows that dimension's network */
     public record Viewer(UUID id, String label, boolean serverAdmin, String dimension, String scope) {

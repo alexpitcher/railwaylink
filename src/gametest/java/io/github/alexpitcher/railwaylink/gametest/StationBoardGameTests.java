@@ -55,4 +55,38 @@ public class StationBoardGameTests {
             });
         });
     }
+
+    /** Held and cancelled departures are removed from MTR's predictions, so the board must say so rather than look like normal service. */
+    @GameTest(template = "empty", batch = "board-disruption", timeoutTicks = 800_000)
+    public static void boardSaysWhenServiceIsHeldOrCancelledAndClearsWhenRestored(GameTestHelper h) {
+        TwoOperatorFixture.build(h, f -> {
+            var level = h.getLevel();
+            var station = f.sim.stations.stream().filter(s -> s.getName().equals(f.stationA)).findFirst().orElseThrow();
+            var rel = new net.minecraft.core.BlockPos(1, 2, 1);
+            h.setBlock(rel, Content.STATION_BOARD.get());
+            var abs = h.absolutePos(rel);
+            var board = (StationBoardBlockEntity) level.getBlockEntity(abs);
+            board.bind(station.getId(), station.getName());
+            awaitLines(h, board, abs, 20, () -> {
+                if (board.lines().stream().anyMatch(l -> l.startsWith("!"))) { h.fail("no notice while nothing is held or cancelled: " + board.lines()); return; }
+                var key = new io.github.alexpitcher.railwaylink.core.cancel.CancellationBook.Key(f.sim.dimension, f.alphaSiding.getId(), 0);
+                io.github.alexpitcher.railwaylink.mtr.Cancellations.book().cancel(key);
+                board.refresh(level, abs, level.getBlockState(abs));
+                if (board.lines().isEmpty() || !board.lines().get(0).equals("! Cancellations")) { h.fail("a cancelled service must be announced: " + board.lines()); return; }
+                if (board.lines().size() > Board.LINES) { h.fail("still bounded: " + board.lines()); return; }
+                io.github.alexpitcher.railwaylink.mtr.Cancellations.book().reinstate(key);
+                var before = io.github.alexpitcher.railwaylink.mtr.Holds.book().snapshot();
+                var withHeld = new java.util.HashMap<>(before);
+                withHeld.put(key, io.github.alexpitcher.railwaylink.core.cancel.HoldBook.State.HELD);
+                io.github.alexpitcher.railwaylink.mtr.Holds.book().restore(withHeld);
+                board.refresh(level, abs, level.getBlockState(abs));
+                boolean heldShown = !board.lines().isEmpty() && board.lines().get(0).equals("! Trains held");
+                io.github.alexpitcher.railwaylink.mtr.Holds.book().restore(before);
+                if (!heldShown) { h.fail("a held vehicle must be announced: " + board.lines()); return; }
+                board.refresh(level, abs, level.getBlockState(abs));
+                if (board.lines().stream().anyMatch(l -> l.startsWith("!"))) { h.fail("the notice must clear once service is restored: " + board.lines()); return; }
+                h.succeed();
+            });
+        });
+    }
 }

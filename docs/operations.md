@@ -85,3 +85,14 @@ Static state (cancellations, holds, pins, the event journal, agreement notices, 
 simulator references) is wiped when a server starts and when it stops; only what the new world loads from its own `railwaylink/` folder is put
 back. The registry is replaced at stop. Not verified here: a real singleplayer world switch; covered by a GameTest that proves the wipe, and a unit
 test that proves the books reset completely.
+
+## Boards say when service is disrupted
+MTR's predictions have held, cancelled and track-blocked departures removed (no time is invented for them). A bound station board therefore
+shows a first line while anything at that station is affected: `! Services suspended` (a depot running there is blocked for lack of track
+access), `! Trains held`, or `! Cancellations`; it clears by itself when service is restored. It says that service is affected, not by how much.
+
+## Dashboard layout
+The screen is two scrollable panes (mouse wheel over a pane): depots and stations on the left, the selected depot's controls in force,
+departures (next 24) and trains on the right. Every depot, station, train and active control is reachable at any GUI scale; text is clipped
+to the room left of a row's buttons; the selected operator and depot are kept by id across refreshes. Not verified: no real client was available
+to capture screenshots at GUI scales 2-4 (see the PR for the manual check to do).
