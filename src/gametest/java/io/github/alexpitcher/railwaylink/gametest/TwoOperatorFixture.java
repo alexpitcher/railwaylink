@@ -24,7 +24,7 @@ import org.mtr.libraries.it.unimi.dsi.fastutil.objects.ObjectArrayList;
  *
  * <p>Test-only (it reads MTR's private simulator via {@link MtrAccess}).
  */
-final class TwoOperatorFixture {
+public final class TwoOperatorFixture {
     private static int instances;
     /** Each fixture lives 5000 blocks from the previous one and carries its own name suffix, so tests in one world never see each other's railway. */
     final int dx;
@@ -52,13 +52,15 @@ final class TwoOperatorFixture {
     }
 
     /** Builds the railway and calls {@code ready} once both depots generated paths and have scheduled departures, or fails the test. */
-    static void build(GameTestHelper h, Consumer<TwoOperatorFixture> ready) {
-        h.runAfterDelay(20, () -> {
-            Simulator sim = MtrAccess.overworld(h.getLevel());
+    static void build(GameTestHelper h, Consumer<TwoOperatorFixture> ready) { build(Stage.of(h), ready); }
+
+    public static void build(Stage h, Consumer<TwoOperatorFixture> ready) {
+        h.after(20, () -> {
+            Simulator sim = MtrAccess.overworld(h.level());
             if (sim == null) { h.fail("MTR has no simulator for the overworld; simulators=" + MtrAccess.simulators().size()); return; }
             TwoOperatorFixture f = new TwoOperatorFixture(sim);
             f.network(h);
-            h.runAfterDelay(40, () -> f.services(h, ready));
+            h.after(40, () -> f.services(h, ready));
         });
     }
 
@@ -72,7 +74,7 @@ final class TwoOperatorFixture {
         };
     }
 
-    private void network(GameTestHelper h) {
+    private void network(Stage h) {
         ClientData scratch = new ClientData();
         UpdateDataRequest req = new UpdateDataRequest(scratch);
         String[] names = {stationA, stationB};
@@ -90,7 +92,7 @@ final class TwoOperatorFixture {
         req.addRail(rail(-20, 20, 0));    // Alpha siding -> platform A
         req.addRail(rail(60, 120, 0));    // A -> B
         req.addRail(rail(160, 200, 0));   // beyond B
-        MtrAccess.update(h.getLevel().getServer(), h.getLevel(), req);
+        MtrAccess.update(h.level().getServer(), h.level(), req);
     }
 
     private Depot depot(ClientData scratch, String name, Route route, int minX, int maxX, int perHour) {
@@ -112,7 +114,7 @@ final class TwoOperatorFixture {
         return r;
     }
 
-    private void services(GameTestHelper h, Consumer<TwoOperatorFixture> ready) {
+    private void services(Stage h, Consumer<TwoOperatorFixture> ready) {
         List<Platform> plats = new ArrayList<>();
         for (Platform p : sim.platforms) if (inMine(p.getMidPosition())) plats.add(p);
         long mySidings = sim.sidings.stream().filter(sd -> inMine(sd.getMidPosition())).count();
@@ -129,8 +131,8 @@ final class TwoOperatorFixture {
         UpdateDataRequest req = new UpdateDataRequest(scratch).addRoute(alpha).addRoute(beta)
                 .addDepot(depot(scratch, alphaDepot, alpha, -65, -15, 12))
                 .addDepot(depot(scratch, betaDepot, beta, -135, -85, 10));
-        MtrAccess.update(h.getLevel().getServer(), h.getLevel(), req);
-        h.runAfterDelay(40, () -> {
+        MtrAccess.update(h.level().getServer(), h.level(), req);
+        h.after(40, () -> {
             sim.run(() -> {
                 for (Siding sd : sim.sidings) {
                     if (!inMine(sd.getMidPosition())) continue;
@@ -148,8 +150,8 @@ final class TwoOperatorFixture {
 
     private boolean inMine(Position p) { return Math.abs(p.getX() - dx - 30) < 2500; }
 
-    private void poll(GameTestHelper h, Consumer<TwoOperatorFixture> ready, int n) {
-        h.runAfterDelay(40, () -> {
+    private void poll(Stage h, Consumer<TwoOperatorFixture> ready, int n) {
+        h.after(40, () -> {
             Depot a = null, b = null;
             for (Depot d : sim.depots) { if (d.getName().equals(alphaDepot)) a = d; else if (d.getName().equals(betaDepot)) b = d; }
             boolean ok = a != null && b != null && a.getLastGeneratedStatus() == Depot.GeneratedStatus.SUCCESSFUL

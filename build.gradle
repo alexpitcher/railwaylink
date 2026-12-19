@@ -30,7 +30,13 @@ minecraft {
             property 'mixin.env.refMapRemappingFile', "${projectDir}/build/createSrgToMcp/output.srg"
             mods { "${mod_id}" { source sourceSets.main; source sourceSets.gametest } }
         }
-        client {}
+        client {
+            // Dev/CI screenshot harness (src/gametest/.../ShowcaseHarness): ./gradlew runClient -Pshowcase
+            if (project.hasProperty("showcase")) {
+                property "railwaylink.showcase", "true"
+                args "--width", "1280", "--height", "720"
+            }
+        }
         server {
             property 'forge.enabledGameTestNamespaces', mod_id
             args '--nogui'

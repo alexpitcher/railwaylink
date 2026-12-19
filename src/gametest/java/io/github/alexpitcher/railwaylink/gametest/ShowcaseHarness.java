@@ -1,0 +1,177 @@
+package io.github.alexpitcher.railwaylink.gametest;
+
+import io.github.alexpitcher.railwaylink.Content;
+import io.github.alexpitcher.railwaylink.RailwayLink;
+import io.github.alexpitcher.railwaylink.client.DashboardScreen;
+import io.github.alexpitcher.railwaylink.core.operator.AssetRef;
+import io.github.alexpitcher.railwaylink.dashboard.DashboardService;
+import io.github.alexpitcher.railwaylink.dashboard.DashboardService.Viewer;
+import io.github.alexpitcher.railwaylink.network.DashboardNet;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.BooleanSupplier;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.LevelSettings;
+import net.minecraft.world.level.WorldDataConfiguration;
+import net.minecraft.world.level.levelgen.WorldOptions;
+import net.minecraft.world.level.levelgen.presets.WorldPresets;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+
+/**
+ * DEV ONLY (gametest source set, never shipped). With {@code -Drailwaylink.showcase=true} it creates a fresh singleplayer world with cheats
+ * OFF, as a new player would, and walks the Railway Administration screen through first run, a real MTR network (the same fixture the
+ * GameTests build), company creation and asset assignment, saving screenshots at GUI scales 2, 3 and 4 to {@code run/screenshots}. Meant
+ * for CI (xvfb + software GL) and for a developer machine: {@code ./gradlew runClient -Pshowcase}.
+ */
+@Mod.EventBusSubscriber(modid = RailwayLink.MOD_ID, value = Dist.CLIENT)
+public final class ShowcaseHarness {
+    private static final boolean ON = Boolean.getBoolean("railwaylink.showcase");
+    private static final BlockPos ADMIN = new BlockPos(3, -60, 0);
+
+    private record Job(int delay, BooleanSupplier run) {}
+
+    private static final ArrayDeque<Job> JOBS = new ArrayDeque<>();
+    private static int wait, tick, serverTick, joinedAt = -1, waited;
+    private static boolean worldRequested, queued;
+    private static final List<Runnable> DUE = new ArrayList<>();
+    private static final List<Integer> DUE_AT = new ArrayList<>();
+    private static volatile TwoOperatorFixture fixture;
+    private static volatile String failure;
+
+    private ShowcaseHarness() {}
+
+    private static void job(int delay, Runnable r) { JOBS.add(new Job(delay, () -> { r.run(); return true; })); }
+    private static void until(int delay, BooleanSupplier ok) { JOBS.add(new Job(delay, ok)); }
+
+    private static Minecraft mc() { return Minecraft.getInstance(); }
+    private static ServerLevel level() { return mc().getSingleplayerServer().overworld(); }
+    private static DashboardScreen screen() { return mc().screen instanceof DashboardScreen s ? s : null; }
+
+    private static Stage stage() {
+        return new Stage() {
+            public ServerLevel level() { return ShowcaseHarness.level(); }
+            public void after(int ticks, Runnable r) { synchronized (DUE) { DUE.add(r); DUE_AT.add(serverTick + ticks); } }
+            public void fail(String message) { failure = message; }
+        };
+    }
+
+    @SubscribeEvent
+    public static void onServerTick(TickEvent.ServerTickEvent e) {
+        if (!ON || e.phase != TickEvent.Phase.END) return;
+        serverTick++;
+        List<Runnable> run = new ArrayList<>();
+        synchronized (DUE) {
+            for (int i = DUE.size() - 1; i >= 0; i--) if (DUE_AT.get(i) <= serverTick) { run.add(0, DUE.remove(i)); DUE_AT.remove(i); }
+        }
+        run.forEach(Runnable::run);
+    }
+
+    private static Viewer owner() { return new Viewer(mc().player.getUUID(), "owner", true, fixture.sim.dimension); }
+
+    private static void act(String json) {
+        var r = DashboardService.act(owner(), com.google.gson.JsonParser.parseString(json).getAsJsonObject());
+        if (!r.get("ok").getAsBoolean()) failure = "action failed: " + json + " -> " + r;
+    }
+
+    /** One screenshot at each common GUI scale. */
+    private static void shoot(String name) {
+        for (int scale : new int[] {2, 3, 4}) {
+            job(2, () -> { mc().options.guiScale().set(scale); mc().resizeDisplay(); });
+            job(40, () -> grab(name + "_gui" + scale));
+        }
+    }
+
+    private static void grab(String name) {
+        Screenshot.grab(mc().gameDirectory, name + ".png", mc().getMainRenderTarget(), c -> {});
+    }
+
+    private static void script() {
+        job(60, () -> {
+            level().setBlockAndUpdate(ADMIN, Content.RAILWAY_ADMIN.get().defaultBlockState());
+            mc().options.pauseOnLostFocus = false;
+        });
+        job(10, () -> DashboardNet.open(mc().getSingleplayerServer().getPlayerList().getPlayers().get(0), ADMIN));
+        until(10, () -> screen() != null);
+        job(60, () -> {});
+        shoot("01_first_run_empty_world");
+        job(5, () -> TwoOperatorFixture.build(stage(), f -> fixture = f));
+        until(20, () -> fixture != null || failure != null);
+        job(100, () -> {});
+        shoot("02_network_unassigned");
+        job(5, () -> act("{\"type\":\"operator_create\",\"id\":\"blue-line\",\"name\":\"Blue Line Rail\",\"colour\":" + 0x4FA3FF + "}"));
+        job(2, () -> act("{\"type\":\"operator_create\",\"id\":\"red-line\",\"name\":\"Red Express\",\"colour\":" + 0xE5484D + "}"));
+        job(60, () -> {});
+        shoot("03_companies_created");
+        job(2, () -> {
+            var reg = io.github.alexpitcher.railwaylink.ServerState.operators();
+            String dim = fixture.sim.dimension;
+            var alpha = fixture.sim.depots.stream().filter(d -> d.getName().equals(fixture.alphaDepot)).findFirst().orElseThrow();
+            var beta = fixture.sim.depots.stream().filter(d -> d.getName().equals(fixture.betaDepot)).findFirst().orElseThrow();
+            for (var s : fixture.sim.stations) reg.assign("showcase", s.getName().equals(fixture.stationA) ? "blue-line" : "red-line", new AssetRef(AssetRef.Kind.STATION, dim, s.getId()), 0);
+            reg.assign("showcase", "blue-line", new AssetRef(AssetRef.Kind.DEPOT, dim, alpha.getId()), 0);
+            reg.assign("showcase", "red-line", new AssetRef(AssetRef.Kind.DEPOT, dim, beta.getId()), 0);
+            reg.assign("showcase", "blue-line", new AssetRef(AssetRef.Kind.ROUTE, dim, fixture.alphaRoute.getId()), 0);
+        });
+        job(60, () -> screen().showcaseSelect("operator", "blue-line"));
+        job(20, () -> {});
+        shoot("04_company_inspector_map");
+        job(2, () -> {
+            var alpha = fixture.sim.depots.stream().filter(d -> d.getName().equals(fixture.alphaDepot)).findFirst().orElseThrow();
+            screen().showcaseSelect("depot", alpha.getHexId());
+        });
+        job(20, () -> {});
+        shoot("05_depot_services");
+        job(2, () -> {
+            var beta = fixture.sim.stations.stream().filter(s -> s.getName().equals(fixture.stationB)).findFirst().orElseThrow();
+            screen().showcaseSelect("station", beta.getHexId());
+        });
+        job(20, () -> {});
+        shoot("06_station_inspector");
+        job(2, () -> screen().showcaseOpenCompanyForm());
+        job(20, () -> {});
+        shoot("07_company_form");
+        job(2, () -> mc().setScreen(null));
+        job(20, () -> {
+            try { java.nio.file.Files.writeString(mc().gameDirectory.toPath().resolve("screenshots/DONE.txt"), failure == null ? "ok" : failure); } catch (java.io.IOException ignored) { }
+            mc().stop();
+        });
+    }
+
+    @SubscribeEvent
+    public static void onTick(TickEvent.ClientTickEvent e) {
+        if (!ON || e.phase != TickEvent.Phase.END) return;
+        Minecraft mc = mc();
+        tick++;
+        if (mc.level == null) {
+            if (!worldRequested && mc.screen instanceof TitleScreen && tick > 60) {
+                worldRequested = true;
+                mc.createWorldOpenFlows().createFreshLevel("rl_shots",
+                        new LevelSettings("rl_shots", GameType.CREATIVE, false, Difficulty.PEACEFUL, false, new GameRules(), WorldDataConfiguration.DEFAULT), // cheats OFF
+                        new WorldOptions(1L, false, false),
+                        reg -> reg.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(WorldPresets.FLAT).value().createWorldDimensions());
+            }
+            return;
+        }
+        if (mc.player == null || mc.getSingleplayerServer() == null) return;
+        if (joinedAt < 0) joinedAt = tick;
+        if (!queued) { queued = true; script(); }
+        if (failure != null && !failure.startsWith("action failed")) { try { java.nio.file.Files.createDirectories(mc.gameDirectory.toPath().resolve("screenshots")); java.nio.file.Files.writeString(mc.gameDirectory.toPath().resolve("screenshots/DONE.txt"), failure); } catch (java.io.IOException ignored) { } mc.stop(); return; }
+        if (wait > 0) { wait--; return; }
+        Job j = JOBS.peek();
+        if (j == null) return;
+        if (waited < j.delay()) { waited++; return; }
+        if (j.run().getAsBoolean()) { JOBS.poll(); waited = 0; } else if (++waited > j.delay() + 6000) { failure = "timed out waiting for a showcase step"; }
+    }
+}

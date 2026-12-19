@@ -1,0 +1,48 @@
+name: Screenshots
+# Boots the real Minecraft client under a virtual display with software OpenGL, creates a fresh singleplayer world (cheats off), builds the
+# GameTest railway and saves screenshots of Railway Administration at GUI scales 2/3/4. Evidence for UI review; the images are an artifact.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: shots-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  screenshots:
+    name: Real-client screenshots (xvfb, software GL)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install virtual display and Mesa software rendering
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libgl1-mesa-dri libglx-mesa0 libglu1-mesa libopenal1 libxxf86vm1 libxrandr2 libxcursor1 libxi6
+      - name: Run the client showcase
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          MESA_GL_VERSION_OVERRIDE: '4.5'
+          MESA_GLSL_VERSION_OVERRIDE: '450'
+        run: xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew runClient -Pshowcase --stacktrace
+      - name: Show the result marker
+        if: always()
+        run: |
+          ls -la run/screenshots || true
+          cat run/screenshots/DONE.txt || true
+      - name: Upload screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: railwaylink-screenshots
+          path: |
+            run/screenshots
+            run/logs/latest.log
+            run/crash-reports
+          if-no-files-found: warn
