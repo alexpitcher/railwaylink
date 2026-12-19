@@ -41,3 +41,7 @@ A second block, **Control Room Workstation** (`railwaylink:railway_workstation`)
 Evidence: GameTest `workstationIsScopedToItsOperator`: unbound shows nothing; bound shows only its operator for a two-operator player;
 non-member refused; cross-operator action refused through the workstation but allowed from an unscoped console; binding saves and loads.
 Not verified: placing and using it in a real client, and the `workstation bind` command's look-at targeting (needs a real player).
+
+## Agreements from the administration block
+
+A company's inspector lists its agreements (hold/release, platform use, track access) with state and time left (amber inside the last day), a **Revoke** button for the granting company's administrators, and **+ Agreement** to grant one (right, company, station, duration: until revoked / 1 / 3 / 7 / 30 days). Actions `agreement_grant` and `agreement_revoke` run on the server with the same checks as the `/railwaylink agreement` commands (granting company's administrators or a server administrator; station ownership rules; refused on a bound workstation). Evidence: GameTest `agreementsAreGrantedShownAndRevokedFromTheDashboard` (guest, grantee and wrong-station refusals, server-reported time left, revoke ends platform access). Not yet checked in a real client: the form layout (the Screenshots workflow does not cover it yet).
