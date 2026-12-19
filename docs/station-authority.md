@@ -36,3 +36,9 @@ A **station operator controls which operators' services stop at its platforms.**
   again for new edits (existing routes keep running: this governs edits, not the live simulation).
 - Persisted with the other agreements; the two agreement kinds (hold, platform access) never imply each other.
 - Evidence: `AgreementTest` (kinds, expiry, revocation, persistence) and the GameTest `routesMayStopAtAnotherOperatorsStationOnlyWithAccess` sending real route updates through MTR's packet as a train operator: vetoed without access, applied with it, vetoed again after revocation.
+
+## Agreement expiry notices
+Agreements with an expiry are watched once a minute: when one enters its last 24 hours, and when it lapses (only if it lapsed within the last
+10 minutes, so a restart does not replay old news), a CONFIRMED `AGREEMENT_EXPIRING` / `AGREEMENT_EXPIRED` event is published (subject
+`agreement:<id>`) and the staff of both operators are told in chat. Revoked and never-ending agreements are silent. State is in memory: a
+restart re-warns once for agreements still inside their last day. Evidence: `AgreementWatchTest`; the chat delivery is not exercised in-world.

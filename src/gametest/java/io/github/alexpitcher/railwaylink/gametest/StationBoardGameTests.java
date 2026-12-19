@@ -19,7 +19,7 @@ public class StationBoardGameTests {
         var level = h.getLevel();
         board.refresh(level, abs, level.getBlockState(abs));
         if (!board.lines().isEmpty()) { then.run(); return; }
-        if (triesLeft <= 0) { h.fail("MTR gave the board no predictions for a station its routes serve"); return; }
+        if (triesLeft <= 0) { h.fail("MTR gave the board no predictions for a station its routes serve; formatted=" + Board.lines(io.github.alexpitcher.railwaylink.mtr.MtrNetwork.arrivals(level.dimension().location().toString().replace(":", "/"), board.stationId(), 12)) + " dimId=" + io.github.alexpitcher.railwaylink.mtr.MtrNetwork.dimensionId(level.dimension().location().toString()) + " vs " + level.dimension().location().toString().replace(":", "/") + " stationId=" + board.stationId()); return; }
         h.runAfterDelay(20, () -> awaitLines(h, board, abs, triesLeft - 1, then));
     }
 
@@ -34,6 +34,11 @@ public class StationBoardGameTests {
             var board = (StationBoardBlockEntity) level.getBlockEntity(abs);
             board.refresh(level, abs, level.getBlockState(abs));
             if (!board.lines().isEmpty()) { h.fail("an unbound board shows nothing"); return; }
+            // MTR ids are random longs and half of them are negative: a negative id must count as bound and survive a save.
+            board.bind(-5L, "Negative");
+            var negative = new StationBoardBlockEntity(abs, level.getBlockState(abs));
+            negative.load(board.saveWithFullMetadata());
+            if (!board.bound() || !negative.bound() || negative.stationId() != -5L) { h.fail("a negative station id must be a valid binding"); return; }
             board.bind(station.getId(), station.getName());
             awaitLines(h, board, abs, 20, () -> {
                 if (board.lines().size() > Board.LINES) { h.fail("board lines: " + board.lines()); return; }
@@ -42,8 +47,8 @@ public class StationBoardGameTests {
                 if (!client.lines().equals(board.lines()) || !client.stationName().equals(station.getName())) { h.fail("clients must receive exactly the board's text: " + client.lines()); return; }
                 var reloaded = new StationBoardBlockEntity(abs, level.getBlockState(abs));
                 reloaded.load(board.saveWithFullMetadata());
-                if (reloaded.stationId() != station.getId()) { h.fail("the binding must persist"); return; }
-                board.bind(-1, "");
+                if (!reloaded.bound() || reloaded.stationId() != station.getId()) { h.fail("the binding must persist"); return; }
+                board.unbind();
                 board.refresh(level, abs, level.getBlockState(abs));
                 if (!board.lines().isEmpty()) { h.fail("after unbinding it shows nothing"); return; }
                 h.succeed();
