@@ -1,5 +1,6 @@
 package io.github.alexpitcher.railwaylink.command;
 
+import io.github.alexpitcher.railwaylink.Authority;
 import com.mojang.authlib.GameProfile;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
@@ -52,10 +53,10 @@ public final class RailwayCommands {
     public static void register(CommandDispatcher<CommandSourceStack> d) {
         // See docs/permissions.md. Creating, deleting and assigning are server-wide and need vanilla permission 2; an operator's own
         // administrators may list/inspect it and manage its staff without it (checked per operator in the handlers).
-        LiteralArgumentBuilder<CommandSourceStack> admin = Commands.literal("operator").requires(s -> s.hasPermission(2) || s.getEntity() instanceof net.minecraft.server.level.ServerPlayer);
-        admin.then(Commands.literal("create").requires(s -> s.hasPermission(2)).then(Commands.argument("id", StringArgumentType.word())
+        LiteralArgumentBuilder<CommandSourceStack> admin = Commands.literal("operator").requires(s -> Authority.isAdmin(s) || s.getEntity() instanceof net.minecraft.server.level.ServerPlayer);
+        admin.then(Commands.literal("create").requires(s -> Authority.isAdmin(s)).then(Commands.argument("id", StringArgumentType.word())
                 .then(Commands.argument("name", StringArgumentType.greedyString()).executes(c -> create(c)))));
-        admin.then(Commands.literal("delete").requires(s -> s.hasPermission(2)).then(Commands.argument("id", StringArgumentType.word()).executes(c -> delete(c))));
+        admin.then(Commands.literal("delete").requires(s -> Authority.isAdmin(s)).then(Commands.argument("id", StringArgumentType.word()).executes(c -> delete(c))));
         admin.then(Commands.literal("list").executes(c -> list(c)));
         admin.then(Commands.literal("info").then(Commands.argument("id", StringArgumentType.word()).executes(c -> info(c))));
         admin.then(Commands.literal("member").then(Commands.argument("id", StringArgumentType.word())
@@ -66,12 +67,12 @@ public final class RailwayCommands {
         for (AssetRef.Kind kind : AssetRef.Kind.values()) {
             if (kind == AssetRef.Kind.RAIL) continue; // track is claimed by area (claimtrack), not by name
             String word = kind.name().toLowerCase(Locale.ROOT);
-            admin.then(Commands.literal("assign").requires(s -> s.hasPermission(2)).then(Commands.argument("id", StringArgumentType.word())
+            admin.then(Commands.literal("assign").requires(s -> Authority.isAdmin(s)).then(Commands.argument("id", StringArgumentType.word())
                     .then(Commands.literal(word).then(Commands.argument("name", StringArgumentType.string()).executes(c -> assign(c, kind, true))))));
-            admin.then(Commands.literal("unassign").requires(s -> s.hasPermission(2)).then(Commands.argument("id", StringArgumentType.word())
+            admin.then(Commands.literal("unassign").requires(s -> Authority.isAdmin(s)).then(Commands.argument("id", StringArgumentType.word())
                     .then(Commands.literal(word).then(Commands.argument("name", StringArgumentType.string()).executes(c -> assign(c, kind, false))))));
         }
-        admin.then(Commands.literal("claimtrack").requires(s -> s.hasPermission(2)).then(Commands.argument("id", StringArgumentType.word())
+        admin.then(Commands.literal("claimtrack").requires(s -> Authority.isAdmin(s)).then(Commands.argument("id", StringArgumentType.word())
                 .then(Commands.argument("radius", IntegerArgumentType.integer(1, 2000)).executes(c -> claimTrack(c, true))))
                 .then(Commands.literal("release").then(Commands.argument("radius", IntegerArgumentType.integer(1, 2000)).executes(c -> claimTrack(c, false)))));
         LiteralArgumentBuilder<CommandSourceStack> agreement = Commands.literal("agreement");
@@ -108,7 +109,7 @@ public final class RailwayCommands {
                         .then(Commands.literal("delete").then(Commands.argument("id", StringArgumentType.word()).executes(c -> interchangeDelete(c))))
                         .then(Commands.literal("remove").then(Commands.argument("a", StringArgumentType.string()).then(Commands.argument("b", StringArgumentType.string()).executes(c -> interchangeEdit(c, false))))))
                 .then(Commands.literal("connections").then(Commands.argument("station", StringArgumentType.string()).executes(c -> connections(c))))
-                .then(Commands.literal("announce").requires(s -> s.hasPermission(2))
+                .then(Commands.literal("announce").requires(s -> Authority.isAdmin(s))
                         .then(Commands.literal("on").executes(c -> announce(c, true)))
                         .then(Commands.literal("off").executes(c -> announce(c, false))))
                 .then(Commands.literal("events").executes(c -> events(c)).then(Commands.argument("count", IntegerArgumentType.integer(1, 100)).executes(c -> events(c))))
@@ -136,7 +137,7 @@ public final class RailwayCommands {
                 .then(Commands.literal("release").then(Commands.argument("depot", StringArgumentType.string())
                         .then(Commands.argument("siding", IntegerArgumentType.integer(1))
                                 .then(Commands.argument("index", IntegerArgumentType.integer(0)).executes(c -> control(c, Action.RELEASE))))))
-                .then(Commands.literal("audit").requires(s -> s.hasPermission(2)).executes(c -> audit(c))));
+                .then(Commands.literal("audit").requires(s -> Authority.isAdmin(s)).executes(c -> audit(c))));
     }
 
     // ---- helpers -------------------------------------------------------------------------------------------------
@@ -200,15 +201,15 @@ public final class RailwayCommands {
 
     private static int list(CommandContext<CommandSourceStack> c) {
         var s = c.getSource();
-        var all = reg().all().stream().filter(o -> s.hasPermission(2) || o.members().containsKey(actorId(s))).toList();
-        if (all.isEmpty()) return say(c, s.hasPermission(2) ? "No operators yet. /railwaylink operator create <id> <name>" : "You are not a member of any operator.");
+        var all = reg().all().stream().filter(o -> Authority.isAdmin(s) || o.members().containsKey(actorId(s))).toList();
+        if (all.isEmpty()) return say(c, Authority.isAdmin(s) ? "No operators yet. /railwaylink operator create <id> <name>" : "You are not a member of any operator.");
         for (Operator o : all) say(c, o.id() + ": " + o.name() + " (" + o.members().size() + " members, " + o.assets().size() + " assets)");
         return all.size();
     }
 
     private static int info(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
         var op = reg().get(StringArgumentType.getString(c, "id")).orElse(null);
-        if (op == null || (!c.getSource().hasPermission(2) && !op.members().containsKey(actorId(c.getSource())))) fail(c, "Unknown operator.");
+        if (op == null || (!Authority.isAdmin(c.getSource()) && !op.members().containsKey(actorId(c.getSource())))) fail(c, "Unknown operator.");
         say(c, op.id() + ": " + op.name());
         op.members().forEach((u, r) -> say(c, "  " + r.name().toLowerCase(Locale.ROOT) + " " + name(c, u)));
         op.assets().stream().filter(a -> a.kind() != AssetRef.Kind.RAIL).forEach(a -> say(c, "  " + a.kind().name().toLowerCase(Locale.ROOT) + " " + assetName(a)));
@@ -236,7 +237,7 @@ public final class RailwayCommands {
     private static void requireManager(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
         var s = c.getSource();
         String id = StringArgumentType.getString(c, "id");
-        if (reg().canManage(actorId(s), s.hasPermission(2), id)) return;
+        if (reg().canManage(actorId(s), Authority.isAdmin(s), id)) return;
         reg().log(actorLabel(s), "denied", "manage members of " + id, now());
         fail(c, "Only an administrator of that operator (or a server admin) can manage its staff.");
     }
@@ -320,7 +321,7 @@ public final class RailwayCommands {
     private static int agreementGrant(CommandContext<CommandSourceStack> c, int hours) throws CommandSyntaxException {
         String grantor = StringArgumentType.getString(c, "grantor"), grantee = StringArgumentType.getString(c, "grantee");
         var s = c.getSource();
-        if (!reg().canManageAgreement(actorId(s), s.hasPermission(2), grantor)) fail(c, "Only an administrator of " + grantor + " (or a server admin) can grant rights over its services.");
+        if (!reg().canManageAgreement(actorId(s), Authority.isAdmin(s), grantor)) fail(c, "Only an administrator of " + grantor + " (or a server admin) can grant rights over its services.");
         var station = oneStation(c, StringArgumentType.getString(c, "station"));
         long expires = hours == 0 ? 0 : now() + hours * 3_600_000L;
         var g = reg().grantHold(actorLabel(s), grantor, grantee, station.ref(), expires, now());
@@ -336,7 +337,7 @@ public final class RailwayCommands {
     private static int agreementAccess(CommandContext<CommandSourceStack> c, int hours) throws CommandSyntaxException {
         String stationOp = StringArgumentType.getString(c, "stationOperator"), trainOp = StringArgumentType.getString(c, "trainOperator");
         var s = c.getSource();
-        if (!reg().canManageAgreement(actorId(s), s.hasPermission(2), stationOp)) fail(c, "Only an administrator of " + stationOp + " (or a server admin) can let others use its platforms.");
+        if (!reg().canManageAgreement(actorId(s), Authority.isAdmin(s), stationOp)) fail(c, "Only an administrator of " + stationOp + " (or a server admin) can let others use its platforms.");
         var station = oneStation(c, StringArgumentType.getString(c, "station"));
         long expires = hours == 0 ? 0 : now() + hours * 3_600_000L;
         var g = reg().grantPlatformAccess(actorLabel(s), stationOp, trainOp, station.ref(), expires, now());
@@ -357,7 +358,7 @@ public final class RailwayCommands {
     private static int agreementTrack(CommandContext<CommandSourceStack> c, int hours) throws CommandSyntaxException {
         String trackOp = StringArgumentType.getString(c, "trackOperator"), trainOp = StringArgumentType.getString(c, "trainOperator");
         var s = c.getSource();
-        if (!reg().canManageAgreement(actorId(s), s.hasPermission(2), trackOp)) fail(c, "Only an administrator of " + trackOp + " (or a server admin) can let others run over its track.");
+        if (!reg().canManageAgreement(actorId(s), Authority.isAdmin(s), trackOp)) fail(c, "Only an administrator of " + trackOp + " (or a server admin) can let others run over its track.");
         long expires = hours == 0 ? 0 : now() + hours * 3_600_000L;
         var g = reg().grantTrackAccess(actorLabel(s), trackOp, trainOp, dim(c), expires, now());
         if (g.result() != io.github.alexpitcher.railwaylink.core.operator.OperatorRegistry.GrantResult.OK) fail(c, "Could not create the agreement: " + g.result());
@@ -369,7 +370,7 @@ public final class RailwayCommands {
         var s = c.getSource();
         var ag = reg().agreements().stream().filter(a -> a.id().equals(id)).findFirst().orElse(null);
         if (ag == null) fail(c, "No agreement " + id + ".");
-        boolean allowed = s.hasPermission(2) || reg().canManageAgreement(actorId(s), false, ag.grantor()) || reg().canManageAgreement(actorId(s), false, ag.grantee());
+        boolean allowed = Authority.isAdmin(s) || reg().canManageAgreement(actorId(s), false, ag.grantor()) || reg().canManageAgreement(actorId(s), false, ag.grantee());
         if (!allowed) fail(c, "Only an administrator of " + ag.grantor() + " or " + ag.grantee() + " can revoke it.");
         var r = reg().revokeAgreement(actorLabel(s), id, now());
         if (r != OperatorRegistry.GrantResult.OK) fail(c, "Could not revoke " + id + ": " + r);
@@ -378,7 +379,7 @@ public final class RailwayCommands {
 
     private static int agreementList(CommandContext<CommandSourceStack> c) {
         var s = c.getSource();
-        var seeing = io.github.alexpitcher.railwaylink.core.operator.Visibility.operatorsOf(reg(), actorId(s), s.hasPermission(2), null);
+        var seeing = io.github.alexpitcher.railwaylink.core.operator.Visibility.operatorsOf(reg(), actorId(s), Authority.isAdmin(s), null);
         var list = reg().agreements().stream().filter(a -> io.github.alexpitcher.railwaylink.core.operator.Visibility.agreement(a, seeing, seeing == null ? null : dim(c))).toList();
         if (list.isEmpty()) return say(c, "No agreements.");
         for (var a : list) {
@@ -407,7 +408,7 @@ public final class RailwayCommands {
         var ws2 = (io.github.alexpitcher.railwaylink.block.WorkstationBlockEntity) player.level().getBlockEntity(bh2.getBlockPos());
         if (!bind) {
             String current = ws2.operator();
-            if (current != null && !reg().canManage(actorId(s), s.hasPermission(2), current)) fail(c, "Only an administrator of " + current + " (or a server admin) can unbind it.");
+            if (current != null && !reg().canManage(actorId(s), Authority.isAdmin(s), current)) fail(c, "Only an administrator of " + current + " (or a server admin) can unbind it.");
             ws2.bind(null);
             reg().log(actorLabel(s), "workstation", "unbound " + bh2.getBlockPos().toShortString(), now());
             return say(c, "Workstation unbound.");
@@ -415,11 +416,11 @@ public final class RailwayCommands {
         String op = StringArgumentType.getString(c, "operator");
         if (reg().get(op).isEmpty()) fail(c, "Unknown operator " + op + ".");
         String existing = ws2.operator();
-        if (existing != null && !existing.equals(op) && reg().get(existing).isPresent() && !reg().canManage(actorId(s), s.hasPermission(2), existing)) {
+        if (existing != null && !existing.equals(op) && reg().get(existing).isPresent() && !reg().canManage(actorId(s), Authority.isAdmin(s), existing)) {
             reg().log(actorLabel(s), "denied", "rebind workstation " + bh2.getBlockPos().toShortString() + " from " + existing, now());
             fail(c, "This workstation belongs to " + existing + "; only its administrator (or a server admin) can rebind it.");
         }
-        if (!reg().canManage(actorId(s), s.hasPermission(2), op)) fail(c, "Only an administrator of " + op + " (or a server admin) can bind a workstation to it.");
+        if (!reg().canManage(actorId(s), Authority.isAdmin(s), op)) fail(c, "Only an administrator of " + op + " (or a server admin) can bind a workstation to it.");
         ws2.bind(op, reg().get(op).map(Operator::uid).orElse(null));
         reg().log(actorLabel(s), "workstation", "bound " + bh2.getBlockPos().toShortString() + " to " + op, now());
         return say(c, "This workstation now belongs to " + op + ": only its staff can use it, and it shows only " + op + ".");
@@ -436,7 +437,7 @@ public final class RailwayCommands {
         if (board2.bound()) {
             var current = new AssetRef(AssetRef.Kind.STATION, dim(c), board2.stationId());
             var curOwner = reg().ownerOf(current);
-            boolean mayChange = s.hasPermission(2) || curOwner.map(o -> reg().canManage(actorId(s), false, o.id())).orElse(false);
+            boolean mayChange = Authority.isAdmin(s) || curOwner.map(o -> reg().canManage(actorId(s), false, o.id())).orElse(false);
             if (!mayChange) {
                 reg().log(actorLabel(s), "denied", (bind ? "rebind" : "unbind") + " board " + board2.getBlockPos().toShortString(), now());
                 fail(c, "This board shows " + board2.stationName() + (curOwner.isPresent() ? ", which belongs to " + curOwner.get().id() : "") + "; only that operator's administrator (or a server admin) can " + (bind ? "rebind" : "unbind") + " it.");
@@ -449,7 +450,7 @@ public final class RailwayCommands {
         }
         var station = oneStation(c, StringArgumentType.getString(c, "station"));
         var owner = reg().ownerOf(station.ref());
-        boolean allowed = s.hasPermission(2) || owner.map(o -> reg().canManage(actorId(s), false, o.id())).orElse(false);
+        boolean allowed = Authority.isAdmin(s) || owner.map(o -> reg().canManage(actorId(s), false, o.id())).orElse(false);
         if (!allowed) fail(c, "Only an administrator of " + owner.map(Operator::id).orElse("the server") + " (or a server admin) can put a board on " + station.name() + ".");
         board2.bind(station.ref().mtrId(), station.name());
         reg().log(actorLabel(s), "board", "bound " + board2.getBlockPos().toShortString() + " to " + station.name(), now());
@@ -460,8 +461,8 @@ public final class RailwayCommands {
         var s = c.getSource();
         var a = oneStation(c, StringArgumentType.getString(c, "a")).ref();
         var b = oneStation(c, StringArgumentType.getString(c, "b")).ref();
-        var result = add ? reg().addInterchange(actorLabel(s), actorId(s), s.hasPermission(2), a, b, IntegerArgumentType.getInteger(c, "seconds"), now())
-                : reg().removeInterchange(actorLabel(s), actorId(s), s.hasPermission(2), a, b, now());
+        var result = add ? reg().addInterchange(actorLabel(s), actorId(s), Authority.isAdmin(s), a, b, IntegerArgumentType.getInteger(c, "seconds"), now())
+                : reg().removeInterchange(actorLabel(s), actorId(s), Authority.isAdmin(s), a, b, now());
         switch (result) {
             case OK -> { return say(c, (add ? "Interchange added: " : "Interchange removed: ") + stationName(a) + " <-> " + stationName(b) + "."); }
             case DENIED -> fail(c, "Only an administrator of an operator that owns one of those stations (or a server admin) can change that interchange.");
@@ -477,7 +478,7 @@ public final class RailwayCommands {
     private static int interchangeDelete(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
         var s = c.getSource();
         String id = StringArgumentType.getString(c, "id");
-        switch (reg().removeInterchangeById(actorLabel(s), actorId(s), s.hasPermission(2), id, now())) {
+        switch (reg().removeInterchangeById(actorLabel(s), actorId(s), Authority.isAdmin(s), id, now())) {
             case OK -> { return say(c, "Interchange " + id + " removed."); }
             case DENIED -> fail(c, "Only an administrator of an operator that owns one of its stations (or a server admin) can remove " + id + ".");
             default -> fail(c, "No interchange " + id + ".");
@@ -522,7 +523,7 @@ public final class RailwayCommands {
         try { op = io.github.alexpitcher.railwaylink.core.control.OperationControls.DepotOp.valueOf(StringArgumentType.getString(c, "op").toUpperCase(Locale.ROOT)); }
         catch (IllegalArgumentException e) { fail(c, "Operation must be generate, clear or deploy."); return 0; }
         var depot = oneDepot(c, StringArgumentType.getString(c, "depot"));
-        if (!reg().canControl(actorId(s), s.hasPermission(2), depot.ref())) {
+        if (!reg().canControl(actorId(s), Authority.isAdmin(s), depot.ref())) {
             reg().log(actorLabel(s), "denied", "schedule " + op.name().toLowerCase() + " " + depot.ref(), now());
             fail(c, "You may not control " + depot.name() + ": it belongs to " + ownerLabel(depot.ref()) + ".");
         }
@@ -535,7 +536,7 @@ public final class RailwayCommands {
         var s = c.getSource();
         int n = 0;
         for (var so : reg().scheduledHistory()) {
-            if (!s.hasPermission(2) && !reg().canControl(actorId(s), false, so.depot())) continue;
+            if (!Authority.isAdmin(s) && !reg().canControl(actorId(s), false, so.depot())) continue;
             long mins = Math.max(0, (so.runAtMillis() - now()) / 60_000L);
             say(c, so.id() + ": " + so.op().name().toLowerCase(Locale.ROOT) + " " + assetName(so.depot()) + " " + (so.pending() ? "in " + mins + " min (" + ownerLabel(so.depot()) + ")" : so.status().name().toLowerCase(Locale.ROOT) + (so.result() == null ? "" : ": " + so.result())));
             n++;
@@ -547,7 +548,7 @@ public final class RailwayCommands {
     private static int scheduleCancel(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
         var s = c.getSource();
         String id = StringArgumentType.getString(c, "id");
-        if (!reg().cancelScheduled(actorLabel(s), actorId(s), s.hasPermission(2), id, now())) fail(c, "No scheduled operation " + id + " that you may cancel.");
+        if (!reg().cancelScheduled(actorLabel(s), actorId(s), Authority.isAdmin(s), id, now())) fail(c, "No scheduled operation " + id + " that you may cancel.");
         return say(c, "Cancelled " + id + ".");
     }
 
@@ -555,7 +556,7 @@ public final class RailwayCommands {
         var s = c.getSource();
         var depot = oneDepot(c, StringArgumentType.getString(c, "depot"));
         int siding = IntegerArgumentType.getInteger(c, "siding"), index = IntegerArgumentType.getInteger(c, "index");
-        var r = io.github.alexpitcher.railwaylink.core.control.OperationControls.withdraw(reg(), actorLabel(s), actorId(s), s.hasPermission(2), depot.ref(), siding, index, now());
+        var r = io.github.alexpitcher.railwaylink.core.control.OperationControls.withdraw(reg(), actorLabel(s), actorId(s), Authority.isAdmin(s), depot.ref(), siding, index, now());
         if (r != io.github.alexpitcher.railwaylink.core.control.OperationControls.Result.ACCEPTED)
             fail(c, "You may not withdraw trains of " + depot.name() + ": it belongs to " + ownerLabel(depot.ref()) + ".");
         boolean running = MtrNetwork.trains(dim(c), depot.ref().mtrId()).stream().anyMatch(t -> t.sidingOrdinal() == siding && t.departureIndex() == index && t.onRoute());
@@ -567,7 +568,7 @@ public final class RailwayCommands {
     private static int depotOp(CommandContext<CommandSourceStack> c, io.github.alexpitcher.railwaylink.core.control.OperationControls.DepotOp op) throws CommandSyntaxException {
         var s = c.getSource();
         var depot = oneDepot(c, StringArgumentType.getString(c, "depot"));
-        var r = io.github.alexpitcher.railwaylink.core.control.OperationControls.depot(reg(), actorLabel(s), actorId(s), s.hasPermission(2), depot.ref(), op, now());
+        var r = io.github.alexpitcher.railwaylink.core.control.OperationControls.depot(reg(), actorLabel(s), actorId(s), Authority.isAdmin(s), depot.ref(), op, now());
         if (r != io.github.alexpitcher.railwaylink.core.control.OperationControls.Result.ACCEPTED)
             fail(c, "You may not " + op.name().toLowerCase(Locale.ROOT) + " " + depot.name() + ": it belongs to " + ownerLabel(depot.ref()) + ".");
         Events.publish(ServiceEvent.of(switch (op) { case GENERATE -> ServiceEvent.Type.DEPOT_GENERATED; case CLEAR -> ServiceEvent.Type.DEPOT_CLEARED; case DEPLOY -> ServiceEvent.Type.DEPOT_DEPLOYED; },
@@ -584,7 +585,7 @@ public final class RailwayCommands {
         var s = c.getSource();
         var station = oneStation(c, StringArgumentType.getString(c, "station"));
         int seconds = IntegerArgumentType.getInteger(c, "seconds");
-        var r = io.github.alexpitcher.railwaylink.core.control.OperationControls.dwell(reg(), actorLabel(s), actorId(s), s.hasPermission(2), station.ref(), seconds, now());
+        var r = io.github.alexpitcher.railwaylink.core.control.OperationControls.dwell(reg(), actorLabel(s), actorId(s), Authority.isAdmin(s), station.ref(), seconds, now());
         if (r != io.github.alexpitcher.railwaylink.core.control.OperationControls.Result.ACCEPTED)
             fail(c, "You may not change " + station.name() + ": it belongs to " + ownerLabel(station.ref()) + ".");
         var out = c.getSource();
@@ -596,7 +597,7 @@ public final class RailwayCommands {
     private static int events(CommandContext<CommandSourceStack> c) {
         int count; try { count = IntegerArgumentType.getInteger(c, "count"); } catch (IllegalArgumentException ex) { count = 10; }
         var s = c.getSource();
-        var seeing = io.github.alexpitcher.railwaylink.core.operator.Visibility.operatorsOf(reg(), actorId(s), s.hasPermission(2), null);
+        var seeing = io.github.alexpitcher.railwaylink.core.operator.Visibility.operatorsOf(reg(), actorId(s), Authority.isAdmin(s), null);
         String only = seeing == null ? null : dim(c);
         var list = Events.log().recent(count, e -> io.github.alexpitcher.railwaylink.core.operator.Visibility.event(reg(), e, seeing, only));
         if (list.isEmpty()) return say(c, "No service events yet.");
@@ -658,7 +659,7 @@ public final class RailwayCommands {
         int index = IntegerArgumentType.getInteger(c, "index");
         var siding = depot.sidings().stream().filter(x -> x.ordinal() == ordinal).findFirst().orElse(null);
         // Authorisation first, so a stranger learns nothing about the depot's sidings or departures.
-        boolean admin = s.hasPermission(2);
+        boolean admin = Authority.isAdmin(s);
         var who = new ServiceActions.Actor(actorId(s), actorLabel(s), admin);
         var via = ServiceActions.authority(act, who, depot.ref(), dim(c));
         if (via == null && !reg().canControl(actorId(s), admin, depot.ref())) {

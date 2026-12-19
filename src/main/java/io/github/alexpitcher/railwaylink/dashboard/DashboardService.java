@@ -45,6 +45,10 @@ public final class DashboardService {
         root.addProperty("dimension", v.dimension());
         root.addProperty("serverAdmin", v.serverAdmin());
         root.addProperty("mtrAvailable", MtrNetwork.isAvailable(v.dimension()));
+        boolean administers = v.serverAdmin() && v.scope() == null;
+        root.addProperty("canAdminister", administers);
+        root.add("map", MapData.build(v));
+        if (administers) root.add("unassigned", AdminActions.unassigned(v));
         List<Operator> visible = reg.all().stream().filter(o -> v.scope() != null ? o.id().equals(v.scope()) : (v.serverAdmin() || o.members().containsKey(v.id()))).toList();
         if (v.scope() != null) root.addProperty("scope", v.scope());
         var depots = MtrNetwork.depots(v.dimension());
@@ -54,10 +58,14 @@ public final class DashboardService {
             JsonObject j = new JsonObject();
             j.addProperty("id", o.id());
             j.addProperty("name", o.name());
+            j.addProperty("colour", o.colour());
             var role = o.members().get(v.id());
             j.addProperty("role", role == null ? "SERVER_ADMIN" : role.name());
             j.addProperty("canManage", reg.canManage(v.id(), v.serverAdmin(), o.id()));
             j.addProperty("members", o.members().size());
+            JsonArray staff = new JsonArray();
+            o.members().forEach((uuid, memberRole) -> { JsonObject m = new JsonObject(); m.addProperty("name", AdminActions.nameOf(uuid)); m.addProperty("role", memberRole.name()); staff.add(m); });
+            j.add("staff", staff);
             JsonArray ds = new JsonArray();
             for (var d : depots) if (o.assets().contains(d.ref())) ds.add(depot(v, d, null));
             j.add("depots", ds);
@@ -171,6 +179,7 @@ public final class DashboardService {
                 case "depot" -> depotOp(v, req);
                 case "dwell" -> dwell(v, req);
                 case "withdraw" -> withdraw(v, req);
+                case "operator_create", "operator_edit", "operator_delete", "member_set", "member_remove", "asset_assign", "asset_unassign" -> AdminActions.act(v, type, req);
                 default -> result(false, "Unknown action " + type);
             };
         } catch (RuntimeException e) {

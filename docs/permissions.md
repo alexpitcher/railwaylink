@@ -1,7 +1,7 @@
 # Permission matrix
 
 Roles are exactly two, per operator: **ADMIN** and **DISPATCHER**. (An earlier README mentioned a third "member" role; it never existed.)
-"Server admin" means vanilla permission level 2 (or the console).
+"Server admin" means vanilla permission level 2 (or the console), **or the owner of the integrated singleplayer server** (cheats on or off), judged on the server from the live player by `Authority.isAdmin`, the same rule as BorderLink. LAN guests are not the owner and get nothing extra. Everything admin-gated (commands, the administration block, native-edit guards) uses that one helper.
 
 | Action | Server admin | Operator ADMIN | Operator DISPATCHER | No operator |
 |---|---|---|---|---|
@@ -24,3 +24,10 @@ Notes
   editing" from "dispatching" would add role semantics that the maintainers have not decided; it is left as an open owner decision (issue #55).
 - Operational events (including the acting player) and agreements are staff-only. What passengers are meant to see (boards, MTR's own map and
   arrival displays) does not come from these views.
+
+## Administration block (first-run and management)
+
+The block opens a BorderLink-style screen (design: `docs/design/admin-ux-mockup.html`): list, real MTR map, inspector. A server admin can, with no commands:
+create/edit/delete companies (name, id, map colour; the creator becomes its administrator), add or remove staff by name, and assign or release
+existing unowned depots and stations. A company's own administrator can edit it and manage its staff; dispatchers cannot. Players with no
+company get an honest empty state; other companies' owners and assets are not sent to them. Bound workstations do not offer any of this.

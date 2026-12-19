@@ -25,7 +25,7 @@ import net.minecraftforge.network.simple.SimpleChannel;
  */
 public final class DashboardNet {
     /** Bumped whenever the messages change incompatibly (2: separate request and reply messages with fixed directions). A mismatched client or server is refused when connecting. */
-    private static final String PROTOCOL = "2";
+    private static final String PROTOCOL = "3";
     private static final int MAX_JSON = 1 << 18;
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(new ResourceLocation(RailwayLink.MOD_ID, "main"), () -> PROTOCOL, PROTOCOL::equals, PROTOCOL::equals);
 
@@ -83,12 +83,12 @@ public final class DashboardNet {
         var reg = io.github.alexpitcher.railwaylink.ServerState.operators();
         String boundUid = be instanceof io.github.alexpitcher.railwaylink.block.WorkstationBlockEntity w2 ? w2.operatorUid() : null;
         if (reg.get(op).isEmpty() || (boundUid != null && !boundUid.equals(reg.get(op).get().uid()))) { why[0] = "This workstation is bound to an operator that no longer exists. An operator administrator binds it again with /railwaylink workstation bind."; return null; }
-        if (!p.hasPermissions(2) && !reg.get(op).get().members().containsKey(p.getUUID())) { why[0] = "You are not staff of " + op + "; this workstation is theirs."; return null; }
+        if (!io.github.alexpitcher.railwaylink.Authority.isAdmin(p) && !reg.get(op).get().members().containsKey(p.getUUID())) { why[0] = "You are not staff of " + op + "; this workstation is theirs."; return null; }
         return op;
     }
 
     public static DashboardService.Viewer viewerOf(ServerPlayer p, String scope) {
-        return new DashboardService.Viewer(p.getUUID(), p.getUUID().toString(), p.hasPermissions(2), MtrNetwork.dimensionId(p.level().dimension().location().toString()), scope == null || scope.isEmpty() ? null : scope);
+        return new DashboardService.Viewer(p.getUUID(), p.getUUID().toString(), io.github.alexpitcher.railwaylink.Authority.isAdmin(p), MtrNetwork.dimensionId(p.level().dimension().location().toString()), scope == null || scope.isEmpty() ? null : scope);
     }
 
     /** Builds the reply to a request. Separate from the packet plumbing so it can be tested. */
@@ -98,6 +98,7 @@ public final class DashboardNet {
         String[] why = {null};
         String scope = scopeFor(p, pos, why);
         if (scope == null) { out.addProperty("error", why[0]); return out; }
+        io.github.alexpitcher.railwaylink.dashboard.AdminActions.players(new ServerPlayers(p.getServer()));
         var viewer = viewerOf(p, scope);
         try {
             JsonObject req = JsonParser.parseString(requestJson).getAsJsonObject();
