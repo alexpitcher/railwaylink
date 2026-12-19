@@ -38,7 +38,7 @@ import net.minecraftforge.fml.common.Mod;
 @Mod.EventBusSubscriber(modid = RailwayLink.MOD_ID, value = Dist.CLIENT)
 public final class ShowcaseHarness {
     private static final boolean ON = Boolean.getBoolean("railwaylink.showcase");
-    private static final BlockPos ADMIN = new BlockPos(3, -60, 0);
+    private static volatile BlockPos ADMIN = new BlockPos(3, -60, 0);
 
     private record Job(int delay, BooleanSupplier run) {}
 
@@ -106,7 +106,7 @@ public final class ShowcaseHarness {
 
     private static void script() {
         job(60, () -> {
-            server(() -> level().setBlockAndUpdate(ADMIN, Content.RAILWAY_ADMIN.get().defaultBlockState()));
+            server(() -> { ADMIN = mc().getSingleplayerServer().getPlayerList().getPlayers().get(0).blockPosition().relative(net.minecraft.core.Direction.EAST, 2); level().setBlockAndUpdate(ADMIN, Content.RAILWAY_ADMIN.get().defaultBlockState()); });
             mc().options.pauseOnLostFocus = false;
         });
         until(10, () -> {
