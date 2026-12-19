@@ -199,7 +199,7 @@ public final class ShowcaseHarness {
                 desk.sit(player);
                 var view = io.github.alexpitcher.railwaylink.console.RailwayConsole.preview(new Viewer(player.getUUID(), "owner", true, fixture.sim.dimension, "blue-line"), "012");
                 var deps = view.getList("deps", 10);
-                if (!deps.isEmpty()) desk.handle(player, player.getVehicle().getId(), "select", deps.getCompound(0).getString("key"));
+                if (!deps.isEmpty()) { desk.handle(player, player.getVehicle().getId(), "select", deps.getCompound(2).getString("key")); desk.handle(player, player.getVehicle().getId(), "hold", ""); }
             }
         }));
         job(140, () -> {});

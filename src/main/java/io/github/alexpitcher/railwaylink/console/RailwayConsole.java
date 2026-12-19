@@ -27,7 +27,8 @@ public final class RailwayConsole implements ConsoleProvider {
     private final ConsoleDesk desk;
     private final String scope;
     private int depPage, trainPage;
-    private String selected = "";      // hex:sid:index:dep:due of the selected departure
+    private String selected = "";      // hex:sid:index of the selected departure (stable between snapshots)
+    private final java.util.Map<String, long[]> shown = new java.util.HashMap<>();   // key -> {dep, due} exactly as last shown to the operator
     private String confirmTrain = "";  // a withdraw needs a second press on the same train
     private String notice = "";
     private long noticeUntil, lastSend;
@@ -109,11 +110,12 @@ public final class RailwayConsole implements ConsoleProvider {
 
     private void service(ServerPlayer p, String action) {
         String[] f = selected.split(":");
-        if (f.length != 5) { notice = "Select a departure first."; noticeUntil = p.level().getGameTime() + 100; return; }
+        long[] seen = shown.get(selected);
+        if (f.length != 3 || seen == null) { notice = "Select a departure first."; noticeUntil = p.level().getGameTime() + 100; return; }
         var q = new JsonObject();
         q.addProperty("type", "service"); q.addProperty("action", action); q.addProperty("depot", f[0]);
         q.addProperty("siding", 0); q.addProperty("sid", f[1]); q.addProperty("index", Integer.parseInt(f[2]));
-        q.addProperty("dep", Long.parseLong(f[3])); q.addProperty("due", Long.parseLong(f[4]));
+        q.addProperty("dep", seen[0]); q.addProperty("due", seen[1]);   // the occurrence the operator was looking at, not whatever is next now
         say(p, DashboardService.act(viewer(p), q));
     }
 
@@ -150,6 +152,7 @@ public final class RailwayConsole implements ConsoleProvider {
         t.putBoolean("mtr", snap.has("mtrAvailable") && snap.get("mtrAvailable").getAsBoolean());
         ListTag deps = new ListTag(), trains = new ListTag(), depots = new ListTag(), controls = new ListTag();
         int hold = 0, cancelled = 0;
+        java.util.Map<String, long[]> shownNow = new java.util.HashMap<>();
         JsonObject mine = new JsonObject();
         for (JsonElement oe0 : arr(snap, "operators")) if (s(oe0.getAsJsonObject(), "id").equals(scope)) mine = oe0.getAsJsonObject();
         for (JsonElement de : arr(mine, "depots")) {
@@ -165,7 +168,9 @@ public final class RailwayConsole implements ConsoleProvider {
                 x.putString("depot", name); x.putString("hex", hex);
                 x.putInt("index", sv.get("index").getAsInt()); x.putString("sid", s(sv, "sid")); x.putLong("dep", sv.get("dep").getAsLong());
                 x.putLong("due", sv.get("due").getAsLong()); x.putLong("in", sv.get("inSeconds").getAsLong()); x.putString("state", s(sv, "state"));
-                x.putString("key", hex + ":" + s(sv, "sid") + ":" + sv.get("index").getAsInt() + ":" + sv.get("dep").getAsLong() + ":" + sv.get("due").getAsLong());
+                String key = hex + ":" + s(sv, "sid") + ":" + sv.get("index").getAsInt();
+                x.putString("key", key);
+                shownNow.put(key, new long[] {sv.get("dep").getAsLong(), sv.get("due").getAsLong()});
                 if (s(sv, "state").startsWith("hold")) hold++;
                 if (s(sv, "state").equals("cancelled")) cancelled++;
                 if (deps.size() < 64) deps.add(x);
@@ -186,6 +191,7 @@ public final class RailwayConsole implements ConsoleProvider {
                 if (controls.size() < 32) controls.add(x);
             }
         }
+        if (desk != null) { shown.clear(); shown.putAll(shownNow); }
         t.put("deps", deps); t.put("trains", trains); t.put("depots", depots); t.put("controls", controls);
         t.putInt("holds", hold); t.putInt("cancelled", cancelled);
         t.putInt("depPage", Math.max(0, Math.min(depPage, Math.max(0, (deps.size() - 1) / ROWS))));

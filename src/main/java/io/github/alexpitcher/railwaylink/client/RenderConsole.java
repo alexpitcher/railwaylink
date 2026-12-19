@@ -124,8 +124,9 @@ public final class RenderConsole implements BlockEntityRenderer<ConsoleDesk> {
             boolean asking = row.getString("key").equals(ask);
             p.rect(0, y, 640, 39, asking ? 0xff41262b : (i % 2 == 0 ? BAND : INK));
             p.rect(20, y + 15, 9, 9, row.getString("state").equals("running") ? GREEN : AMBER);
-            p.label(40, y + 19, 190, row.getString("route"), 2.1F, WHITE);
-            p.label(240, y + 19, 250, row.getString("at") + "  >  " + row.getString("next"), 1.9F, FAINT);
+            boolean leaving = row.getString("route").isEmpty();
+            p.label(40, y + 19, 190, leaving ? "Leaving depot" : row.getString("route"), 2.1F, leaving ? FAINT : WHITE);
+            if (!leaving) p.label(240, y + 19, 250, row.getString("at") + "  >  " + row.getString("next"), 1.9F, FAINT);
             p.rect(500, y + 4, 130, 31, asking ? RED : LINE);
             p.label(510, y + 19, 112, asking ? "Confirm" : "Withdraw", 1.9F, asking ? INK : WHITE);
             p.actions.add(new Action(500, y + 4, 130, 31, asking ? "withdraw" : "wdask", row.getString("key")));
