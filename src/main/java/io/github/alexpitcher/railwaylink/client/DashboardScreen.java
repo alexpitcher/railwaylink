@@ -488,11 +488,11 @@ public final class DashboardScreen extends Screen {
         if (admin()) {
             if (!owned && !taken) {
                 var co = curOperator == null ? null : operator(curOperator);
-                if (co != null) btn(add(insp, "", 0), "Assign to " + s(co, "name"), Math.min(insp.w - 6, 130), b -> assign("asset_assign", co)).active = true;
+                if (co != null) tip(btn(add(insp, "", 0), "Assign", 60, b -> assign("asset_assign", co)), "Give this to " + s(co, "name")).active = true;
                 else { add(insp, "Assign it to:", Palette.TEXT_DIM); for (JsonElement oe : arr(snap, "operators")) { var oo = oe.getAsJsonObject(); btn(add(insp, "", 0), s(oo, "name"), Math.min(insp.w - 6, 130), b -> assign("asset_assign", oo)); } }
             } else if (owned) {
                 var co = operator(s(a, "owner"));
-                if (co != null) btn(add(insp, "", 0), "Release from " + s(co, "name"), Math.min(insp.w - 6, 130), b -> assign("asset_unassign", co));
+                if (co != null) tip(btn(add(insp, "", 0), "Release", 60, b -> assign("asset_unassign", co)), "Take this away from " + s(co, "name") + " (it becomes unassigned)");
             }
         }
         if (selKind.equals("station")) {
@@ -569,7 +569,7 @@ public final class DashboardScreen extends Screen {
             var c = e.getAsJsonObject();
             boolean cancel = s(c, "kind").equals("cancelled");
             long in = c.get("inSeconds").getAsLong();
-            add(insp, "Siding " + c.get("siding").getAsInt() + ", departure " + c.get("index").getAsInt() + ": " + (cancel ? "cancelled" : "held") + (in < 0 ? "" : ", due in " + seconds(in)), cancel ? Palette.BAD : Palette.WARN);
+            note("Siding " + c.get("siding").getAsInt() + ", departure " + c.get("index").getAsInt() + ": " + (cancel ? "cancelled" : "held") + (in < 0 ? "" : ", due in " + seconds(in)), cancel ? Palette.BAD : Palette.WARN);
             Row r = add(insp, "", 0);
             if (cancel) { if (!visiting) tip(btn(r, "Reinstate", 54, b -> service(d, "reinstate", c)), "Put this departure back on the timetable"); }
             else tip(btn(r, "Release", 48, b -> service(d, "release", c)), "Let this held departure go");
@@ -579,7 +579,7 @@ public final class DashboardScreen extends Screen {
         for (JsonElement e : arr(d, "services")) {
             var sv = e.getAsJsonObject();
             String st = s(sv, "state");
-            add(insp, "Siding " + sv.get("siding").getAsInt() + ", departure " + sv.get("index").getAsInt() + ": " + st + ", due in " + seconds(sv.get("inSeconds").getAsLong()), st.equals("cancelled") ? Palette.BAD : st.startsWith("hold") ? Palette.WARN : Palette.TEXT);
+            note("Siding " + sv.get("siding").getAsInt() + ", departure " + sv.get("index").getAsInt() + ": " + st + ", due in " + seconds(sv.get("inSeconds").getAsLong()), st.equals("cancelled") ? Palette.BAD : st.startsWith("hold") ? Palette.WARN : Palette.TEXT);
             Row r = add(insp, "", 0);
             tip(btn(r, "Hold", 30, b -> service(d, "hold", sv)), "Keep this departure at the station until you release it");
             tip(btn(r, "Release", 48, b -> service(d, "release", sv)), "Let a held departure go");
