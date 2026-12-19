@@ -267,7 +267,7 @@ public final class MtrNetwork {
     }
 
 
-    public record TrainInfo(int sidingOrdinal, long departureIndex, boolean onRoute, boolean moving, String route, String at, String next) {}
+    public record TrainInfo(int sidingOrdinal, long sidingId, long vehicleId, long departureIndex, boolean onRoute, boolean moving, String route, String at, String next) {}
 
     /** Live vehicles of a depot, straight from MTR's simulation (nothing is cached or invented). */
     public static List<TrainInfo> trains(String dimension, long depotId) { return query(dimension, sim -> {
@@ -278,7 +278,7 @@ public final class MtrNetwork {
             sidings.sort(Comparator.comparingLong(Siding::getId));
             for (int i = 0; i < sidings.size(); i++) for (var v : DataAccess.vehiclesOf(sidings.get(i))) {
                 var x = v.vehicleExtraData;
-                out.add(new TrainInfo(i + 1, v.getDepartureIndex(), v.getIsOnRoute(), v.isMoving(), x.getThisRouteName(), x.getThisStationName(), x.getNextStationName()));
+                out.add(new TrainInfo(i + 1, sidings.get(i).getId(), v.getId(), v.getDepartureIndex(), v.getIsOnRoute(), v.isMoving(), x.getThisRouteName(), x.getThisStationName(), x.getNextStationName()));
             }
         }
         return out;
@@ -402,6 +402,33 @@ public final class MtrNetwork {
             }
             if (removed > 0) Events.publish(io.github.alexpitcher.railwaylink.core.event.ServiceEvent.of(io.github.alexpitcher.railwaylink.core.event.ServiceEvent.Type.TRAIN_WITHDRAWN,
                     io.github.alexpitcher.railwaylink.core.event.ServiceEvent.Status.CONFIRMED, dimension, "depot:" + Long.toHexString(depotId), -1, (int) departureIndex,
+                    Events.ownerOf(new AssetRef(AssetRef.Kind.DEPOT, dimension, depotId)), actor, "vehicle removed from service"));
+            done.accept(removed);
+        });
+    }
+
+    /**
+     * Removes exactly one running vehicle, named by its stable siding id and MTR vehicle id, checked again on the simulator thread:
+     * a siding reorder, a regeneration or a replacement vehicle at the same departure index cannot retarget it. Zero is passed to
+     * {@code done} when that vehicle is no longer there.
+     */
+    public static void withdrawVehicleById(String dimension, long depotId, long sidingId, long vehicleId, String actor, java.util.function.IntConsumer done) {
+        runOnSimulator(dimension, sim -> {
+            int removed = 0;
+            long index = -1;
+            for (Depot d : sim.depots) {
+                if (d.getId() != depotId) continue;
+                for (Siding s : d.savedRails) {
+                    if (s.getId() != sidingId) continue;
+                    var it = DataAccess.vehiclesOf(s).iterator();
+                    while (it.hasNext()) {
+                        var v = it.next();
+                        if (v.getId() == vehicleId && v.getIsOnRoute()) { index = v.getDepartureIndex(); it.remove(); removed++; break; }
+                    }
+                }
+            }
+            if (removed > 0) Events.publish(io.github.alexpitcher.railwaylink.core.event.ServiceEvent.of(io.github.alexpitcher.railwaylink.core.event.ServiceEvent.Type.TRAIN_WITHDRAWN,
+                    io.github.alexpitcher.railwaylink.core.event.ServiceEvent.Status.CONFIRMED, dimension, "depot:" + Long.toHexString(depotId), -1, (int) index,
                     Events.ownerOf(new AssetRef(AssetRef.Kind.DEPOT, dimension, depotId)), actor, "vehicle removed from service"));
             done.accept(removed);
         });

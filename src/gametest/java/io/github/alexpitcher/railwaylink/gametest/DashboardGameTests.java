@@ -46,6 +46,20 @@ public class DashboardGameTests {
             var va = new DashboardService.Viewer(alice, alice.toString(), false, dim);
             var vb = new DashboardService.Viewer(bob, bob.toString(), false, dim);
             var vadmin = new DashboardService.Viewer(new UUID(0, 0), "console", true, dim);
+            // 0c. withdraw names the actual vehicle and stable siding id: a stale or invented identity is refused, never retargeted
+            {
+                var dj = operatorOf(DashboardService.snapshot(va), opa).getAsJsonArray("depots").get(0).getAsJsonObject();
+                JsonObject tr = dj.getAsJsonArray("trains").get(0).getAsJsonObject();
+                var bad = new JsonObject();
+                bad.addProperty("type", "withdraw"); bad.addProperty("depot", dj.get("hex").getAsString()); bad.addProperty("sid", tr.get("sid").getAsString()); bad.addProperty("vid", "deadbeefdeadbeef");
+                if (DashboardService.act(va, bad).get("ok").getAsBoolean()) { h.fail("an unknown vehicle id must not be withdrawn"); return; }
+                var wrongSiding = bad.deepCopy(); wrongSiding.addProperty("sid", "1"); wrongSiding.addProperty("vid", tr.get("vid").getAsString());
+                if (DashboardService.act(va, wrongSiding).get("ok").getAsBoolean()) { h.fail("a vehicle id on the wrong siding must not be withdrawn"); return; }
+                if (!tr.get("state").getAsString().equals("parked")) {
+                    var good = bad.deepCopy(); good.addProperty("vid", tr.get("vid").getAsString());
+                    if (!DashboardService.act(va, good).get("ok").getAsBoolean()) { h.fail("the named running vehicle should be withdrawn"); return; }
+                }
+            }
             // 0b. the partner directory lets Alice (no membership in Station Co) pick it, with its station but nothing private
             {
                 var dir = DashboardService.snapshot(va).getAsJsonArray("directory");
