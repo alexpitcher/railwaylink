@@ -550,7 +550,7 @@ public final class DashboardScreen extends Screen {
         var p = Minecraft.getInstance().player;
         if (p != null) { int px = (int) view.toScreenX(p.getX()), py = (int) view.toScreenY(p.getZ()); g.fill(px - 2, py - 2, px + 3, py + 3, Palette.OK); }
         if (mapW > 200 && mapH > 110) {
-            String[][] rows = {{"Company colour", "c"}, {"Unassigned", "u"}, {"Station", "s"}, {"Depot", "d"}, {"Route", "r"}};
+            String[][] rows = {{"Company", "c"}, {"Unassigned", "u"}, {"Station", "s"}, {"Depot", "d"}, {"Route", "r"}};
             int lw = 84, lh = rows.length * 11 + 6, lx = mapX + mapW - lw - 4, ly = mapY + mapH - lh - 4;
             g.fill(lx, ly, lx + lw, ly + lh, 0xCC0B0F14);
             for (int i = 0; i < rows.length; i++) {
