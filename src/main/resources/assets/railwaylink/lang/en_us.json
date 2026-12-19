@@ -1,4 +1,5 @@
 {
+  "itemGroup.railwaylink.main": "RailwayLink",
   "block.railwaylink.railway_admin": "Railway Administration",
   "block.railwaylink.railway_workstation": "Control Room Workstation",
   "block.railwaylink.station_board": "Station Departure Board",
