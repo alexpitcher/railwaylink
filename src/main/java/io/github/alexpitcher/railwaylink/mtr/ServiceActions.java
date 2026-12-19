@@ -107,9 +107,9 @@ public final class ServiceActions {
             case REINSTATE -> { if (res != ServiceControls.Result.REINSTATED) return; type = ServiceEvent.Type.DEPARTURE_REINSTATED; status = ServiceEvent.Status.CONFIRMED; detail = "cancellation removed"; }
             case HOLD -> { if (res != ServiceControls.Result.HOLD_PENDING) return; type = ServiceEvent.Type.DEPARTURE_HELD; }
             case RELEASE -> {
-                if (res == ServiceControls.Result.HOLD_WITHDRAWN) { status = ServiceEvent.Status.CONFIRMED; detail = "withdrawn before it fell due"; }
+                if (res == ServiceControls.Result.HOLD_WITHDRAWN) { status = ServiceEvent.Status.CONFIRMED; detail = "hold withdrawn before it fell due; nothing was delayed"; type = ServiceEvent.Type.DEPARTURE_HOLD_WITHDRAWN; }
                 else if (res != ServiceControls.Result.RELEASING) return;
-                type = ServiceEvent.Type.DEPARTURE_RELEASED;
+                else type = ServiceEvent.Type.DEPARTURE_RELEASED;
             }
             default -> { return; }
         }
