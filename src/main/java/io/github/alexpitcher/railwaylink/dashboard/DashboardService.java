@@ -75,7 +75,7 @@ public final class DashboardService {
             Operator grantor = reg.get(a.grantor()).orElse(null);
             if (grantee == null || grantor == null || !(v.serverAdmin() || grantee.members().containsKey(v.id())) || (v.scope() != null && !grantee.id().equals(v.scope()))) continue;
             for (var d : depots) {
-                if (grantor.assets().contains(d.ref()) && MtrNetwork.depotServesStation(v.dimension(), d.ref().mtrId(), a.station().mtrId())) visiting.add(depot(v, d, a));
+                if (ServiceActions.covers(a, d.ref(), v.dimension(), System.currentTimeMillis())) visiting.add(depot(v, d, a));
             }
         }
         root.add("visiting", visiting);
@@ -202,7 +202,7 @@ public final class DashboardService {
         if (siding == null || index < 0 || index >= siding.departures().length) return result(false, "No such departure.");
         var res = ServiceActions.apply(act, who, depot.ref(), v.dimension(), siding.id(), index, via);
         boolean ok = switch (res) {
-            case PENDING, REINSTATED, HOLD_PENDING, RELEASING, HOLD_WITHDRAWN -> true;
+            case PENDING, REINSTATED, HOLD_PENDING, RELEASING, HOLD_WITHDRAWN, CANCELLED_WHILE_HELD -> true;
             default -> false;
         };
         return result(ok, describe(res));
@@ -222,6 +222,7 @@ public final class DashboardService {
             case ALREADY_RELEASING -> "Already released.";
             case NOT_HELD -> "It is not held.";
             case IS_CANCELLED -> "It is cancelled; reinstate it first.";
+            case CANCELLED_WHILE_HELD -> "Cancelled while held: the vehicle stays parked.";
             case DENIED -> "Not permitted.";
         };
     }

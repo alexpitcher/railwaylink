@@ -42,3 +42,20 @@ saved with the operators file. When due it runs through the same path and events
 server was down, is dropped and audited as `missed` rather than run late. Evidence: `ScheduledOpTest` (due once, late dropped,
 permissions, ownership change, restart round trip) and the GameTest `scheduledDepotOperationsRunWhenDueAndRespectOwnership` (refusal,
 not-yet-due, cancel, real MTR clear when due).
+
+## Hold, release, cancel and track access: one decision
+When MTR's scheduler asks which departure to start, RailwayLink answers once, in this order: cancellation, hold, then track access for whatever
+would start (the due departure, or a released one). A released departure that lacks track access when it would start **keeps its release** and
+nothing starts (no event); it starts when access returns. **Cancellation wins**: cancelling a hold that has not fallen due drops the hold
+and cancels the occurrence; cancelling a departure that is already held or released drops the hold, leaves the vehicle parked and queues nothing
+for the next day. Holding a released departure again returns it to held (same occurrence, not the next cycle).
+
+Passenger predictions: a held or released-not-started departure, and any departure of a depot that cannot run for lack of track access, is
+removed from MTR's arrival predictions rather than shown with a time it will not keep. There is no "service disrupted" text on the board yet.
+
+## What a hold agreement covers
+An active HOLD agreement lets the **station operator's** staff hold/release a visiting depot's departures only if: it is in the same dimension
+as the station and depot, the depot is still owned by the grantor, the station is still owned by the grantee, and **every** route of the
+depot calls at the station. MTR does not say which route a departure index belongs to, so a depot that also runs services that never call at
+the station is not covered (conservative; a per-departure right needs the in-station hold work in #8). The dashboard's "visiting" list and the
+action check use the same function (`ServiceActions.covers`).

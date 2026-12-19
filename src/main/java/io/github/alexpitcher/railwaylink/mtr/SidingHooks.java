@@ -17,27 +17,32 @@ public final class SidingHooks {
         return DataAccess.dimensionOf(siding);
     }
 
-    /** MTR says departure {@code due} (or -1) is due for this siding: return -1 instead if it has been cancelled or held, or a released index. */
+    /**
+     * MTR says departure {@code due} (or -1) is due for this siding: returns -1 instead if it has been cancelled, held or lacks track
+     * access, or a released index to start it late. One decision, in this order: cancellation, hold, then whether whatever would start
+     * (the due departure or a released one) still has track access; a released departure that may not start now keeps its release.
+     */
     public static int filterDue(Siding siding, int due) {
-        if (due >= 0) { String d = dimensionOf(siding); if (d != null && TrackGate.blocks(d, siding.getId(), due)) return -1; }
-        CancellationBook book = Cancellations.book();
-        var holds = Holds.book();
-        if (book.activeCount() == 0 && holds.activeCount() == 0) return due;
         String dim = dimensionOf(siding);
         if (dim == null) return due;
         long id = siding.getId();
+        if (due >= 0 && TrackGate.blocks(dim, id, due)) return -1;
+        CancellationBook book = Cancellations.book();
+        var holds = Holds.book();
+        if (book.activeCount() == 0 && holds.activeCount() == 0) return due;
         var key = due >= 0 ? new CancellationBook.Key(dim, id, due) : null;
         var cancelBefore = key == null ? null : book.stateOf(key);
         var holdBefore = key == null ? null : holds.stateOf(key);
         boolean sup = book.onDue(dim, id, due);
         int afterCancel = sup ? -1 : due;
-        int result = holds.onDue(dim, id, afterCancel);
+        int result = holds.onDue(dim, id, afterCancel, i -> book.stateOf(new CancellationBook.Key(dim, id, i)) == null && !TrackGate.blocks(dim, id, i));
         // Confirmed transitions: MTR's own scheduler tick has now actually suppressed, parked or started the departure.
         if (sup && cancelBefore == CancellationBook.State.PENDING) confirm(siding, dim, ServiceEvent.Type.DEPARTURE_CANCELLED, due, "MTR skipped the departure");
         if (holdBefore == HoldBook.State.PENDING && key != null && holds.stateOf(key) == HoldBook.State.HELD) confirm(siding, dim, ServiceEvent.Type.DEPARTURE_HELD, due, "vehicle held parked past its scheduled time");
         if (result >= 0 && (holdBefore == HoldBook.State.RELEASED && result == due || result != due)) confirm(siding, dim, ServiceEvent.Type.DEPARTURE_RELEASED, result, "vehicle started late");
         return result;
     }
+
 
     private static void confirm(Siding siding, String dim, ServiceEvent.Type type, int index, String detail) {
         Long depot = MtrNetwork.depotOfSiding(dim, siding.getId());
@@ -77,13 +82,16 @@ public final class SidingHooks {
      */
     public static Object filterArrivals(Siding siding, Object consumer) {
         CancellationBook book = Cancellations.book();
-        if (consumer == null || book.activeCount() == 0) return consumer;
+        var holds = Holds.book();
+        if (consumer == null) return consumer;
         String dim = dimensionOf(siding);
-        if (dim == null || !book.hasAnyFor(dim, siding.getId())) return consumer;
+        if (dim == null) return consumer;
+        boolean blocked = TrackGate.wouldBlock(dim, siding.getId());
+        if (!blocked && !book.hasAnyFor(dim, siding.getId()) && !holds.hasAnyFor(dim, siding.getId())) return consumer;
         long id = siding.getId();
         return Proxy.newProxyInstance(consumer.getClass().getClassLoader(), consumer.getClass().getInterfaces(), (proxy, method, args) -> {
             if ("accept".equals(method.getName()) && args != null && args.length == 9
-                    && args[7] instanceof Integer index && book.hidesFromPredictions(dim, id, index)) {
+                    && args[7] instanceof Integer index && (blocked || book.hidesFromPredictions(dim, id, index) || holds.hidesFromPredictions(dim, id, index))) {
                 return null;
             }
             method.setAccessible(true);

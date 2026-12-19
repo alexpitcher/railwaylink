@@ -152,22 +152,33 @@ public final class MtrNetwork {
         return out;
     }).orElse(List.of()); }
 
-    /** True when a route of this depot has a platform of this station in its stopping pattern (read from live MTR data). */
+    /**
+     * True when the depot has routes and EVERY one of them has a platform of this station in its stopping pattern (read from live MTR
+     * data). A depot-wide right is only safe when no departure of the depot can be a service that never calls at the station; MTR does
+     * not tell us which route a given departure index belongs to, so a depot that also runs other services does not qualify.
+     */
     public static boolean depotServesStation(String dimension, long depotId, long stationId) {
         return query(dimension, sim -> {
             for (Depot d : sim.depots) {
                 if (d.getId() != depotId) continue;
-                for (long routeId : d.getRouteIds()) for (Route r : sim.routes) {
-                    if (r.getId() != routeId) continue;
-                    for (var rp : r.getRoutePlatforms()) {
-                        var p = rp.platform;
-                        if (p != null && p.area != null && p.area.getId() == stationId) return true;
+                if (d.getRouteIds().isEmpty()) return false;
+                for (long routeId : d.getRouteIds()) {
+                    boolean serves = false;
+                    for (Route r : sim.routes) {
+                        if (r.getId() != routeId) continue;
+                        for (var rp : r.getRoutePlatforms()) {
+                            var p = rp.platform;
+                            if (p != null && p.area != null && p.area.getId() == stationId) serves = true;
+                        }
                     }
+                    if (!serves) return false;
                 }
+                return true;
             }
             return false;
         }).orElse(false);
     }
+
 
     public record TrainInfo(int sidingOrdinal, long departureIndex, boolean onRoute, boolean moving, String route, String at, String next) {}
 

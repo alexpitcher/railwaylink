@@ -66,4 +66,26 @@ class ServiceControlsTest {
         var actions = reg.audit().stream().map(e -> e.action()).toList();
         assertTrue(actions.contains("cancel") && actions.contains("denied"));
     }
+
+    @Test void cancellationWinsOverAHold() {
+        var holds = new io.github.alexpitcher.railwaylink.core.cancel.HoldBook();
+        var key = new CancellationBook.Key(DIM, 9, 3);
+        // a hold that has not fallen due is dropped and the cancellation goes ahead
+        assertEquals(Result.HOLD_PENDING, ServiceControls.hold(reg, book, holds, "o", owner, false, depot, DIM, 9, 3, 1));
+        assertEquals(Result.PENDING, ServiceControls.cancel(reg, book, holds, "o", owner, false, depot, DIM, 9, 3, 2));
+        assertNull(holds.stateOf(key));
+        assertEquals(CancellationBook.State.PENDING, book.stateOf(key));
+        ServiceControls.reinstate(reg, book, "o", owner, false, depot, DIM, 9, 3, 3);
+        // a departure already held is over: the hold goes and nothing is queued against tomorrow's occurrence
+        ServiceControls.hold(reg, book, holds, "o", owner, false, depot, DIM, 9, 3, 4);
+        holds.onDue(DIM, 9, 3);
+        assertEquals(Result.CANCELLED_WHILE_HELD, ServiceControls.cancel(reg, book, holds, "o", owner, false, depot, DIM, 9, 3, 5));
+        assertNull(holds.stateOf(key));
+        assertNull(book.stateOf(key), "the next occurrence is not cancelled");
+        assertEquals(-1, holds.onDue(DIM, 9, -1), "and the cancelled departure is never released later");
+        // a stranger cannot use cancel to undo someone else's hold
+        ServiceControls.hold(reg, book, holds, "o", owner, false, depot, DIM, 9, 4, 6);
+        assertEquals(Result.DENIED, ServiceControls.cancel(reg, book, holds, "s", stranger, false, depot, DIM, 9, 4, 7));
+        assertEquals(io.github.alexpitcher.railwaylink.core.cancel.HoldBook.State.PENDING, holds.stateOf(new CancellationBook.Key(DIM, 9, 4)));
+    }
 }

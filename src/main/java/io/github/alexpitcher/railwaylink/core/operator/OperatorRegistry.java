@@ -199,6 +199,7 @@ public final class OperatorRegistry {
         if (owner.isEmpty()) return Optional.empty();
         for (Agreement a : agreements) {
             if (a.kind() != Agreement.Kind.HOLD || !a.activeAt(now) || !a.grantor().equals(owner.get().id())) continue;
+            if (!a.station().dimension().equals(depot.dimension())) continue; // ids are only unique within a dimension
             Operator grantee = operators.get(a.grantee());
             if (grantee == null || !grantee.members.containsKey(player) || !grantee.assets.contains(a.station())) continue;
             if (servesStation.test(a.station())) return Optional.of(a);
