@@ -30,6 +30,13 @@ public final class EventLog {
         return all.subList(Math.max(0, all.size() - Math.max(0, limit)), all.size());
     }
 
+    /** The newest {@code limit} events that pass {@code visible}: filtered first, so events a viewer may not see never push theirs out. Newest last. */
+    public synchronized List<ServiceEvent> recent(int limit, java.util.function.Predicate<ServiceEvent> visible) {
+        List<ServiceEvent> all = new ArrayList<>();
+        for (ServiceEvent e : recent) if (visible.test(e)) all.add(e);
+        return all.subList(Math.max(0, all.size() - Math.max(0, limit)), all.size());
+    }
+
     /** Events published since the previous drain, oldest first. */
     public synchronized List<ServiceEvent> drain() {
         List<ServiceEvent> out = new ArrayList<>(undelivered);
