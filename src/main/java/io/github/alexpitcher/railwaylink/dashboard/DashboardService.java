@@ -250,7 +250,7 @@ public final class DashboardService {
                 case "depot" -> depotOp(v, req);
                 case "dwell" -> dwell(v, req);
                 case "withdraw" -> withdraw(v, req);
-                case "operator_create", "operator_edit", "operator_delete", "member_set", "member_remove", "agreement_grant", "agreement_revoke", "asset_assign", "asset_unassign" -> AdminActions.act(v, type, req);
+                case "operator_create", "operator_edit", "operator_delete", "member_set", "member_remove", "agreement_grant", "agreement_revoke", "asset_assign", "asset_unassign", "asset_adopt", "asset_adopt_all" -> AdminActions.act(v, type, req);
                 default -> result(false, "Unknown action " + type);
             };
         } catch (RuntimeException e) {

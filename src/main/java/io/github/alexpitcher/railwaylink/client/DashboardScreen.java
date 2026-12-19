@@ -371,9 +371,9 @@ public final class DashboardScreen extends Screen {
         var un = snap.has("unassigned") ? snap.getAsJsonObject("unassigned") : new JsonObject();
         int companies = arr(snap, "operators").size(), d = arr(un, "depots").size(), st = arr(un, "stations").size(), rt = arr(un, "routes").size();
         step("Create a company", companies > 0);
-        step("Assign depots (" + d + " left)", d == 0 && companies > 0);
-        step("Assign stations (" + st + " left)", st == 0 && companies > 0);
-        step("Assign routes (" + rt + " left)", rt == 0 && companies > 0);
+        step(d > 0 ? "Assign depots (" + d + " left)" : "Assign depots", d == 0 && companies > 0);
+        step(st > 0 ? "Assign stations (" + st + " left)" : "Assign stations", st == 0 && companies > 0);
+        step(rt > 0 ? "Assign routes (" + rt + " left)" : "Assign routes", rt == 0 && companies > 0);
         add(insp, "", 0);
         note(companies == 0 ? "Press + Create company at the bottom left of the list." : "Pick a company, then click a grey item and press Assign.", Palette.TEXT_DIM);
         note("Then bind a workstation to the company to run its services.", Palette.TEXT_DIM);
@@ -445,7 +445,10 @@ public final class DashboardScreen extends Screen {
             if (arr(o, keys[k]).size() == 0) add(insp, "None.", Palette.TEXT_DIM);
             for (JsonElement e : arr(o, keys[k])) { var a = e.getAsJsonObject(); final String kind = kinds[k], hex = s(a, "hex"); insp.rows.add(new Row(s(a, "name"), Palette.TEXT, o.get("colour").getAsInt(), () -> selectAsset(kind, hex), false, false)); }
         }
-        if (admin()) note("Select a grey item in the list to assign it here.", Palette.TEXT_DIM);
+        if (admin()) {
+            note("Select a grey item in the list to assign it here, or take everything at once.", Palette.TEXT_DIM);
+            tip(btn(add(insp, "", 0), "Assign all unassigned", Math.min(insp.w - 6, 150), b -> { var q = req("asset_adopt_all"); q.addProperty("operator", s(o, "id")); send(q); }), "Take every depot, station and route nobody owns yet in this dimension");
+        }
     }
 
     private void operatorStaff(JsonObject o, String id, boolean manage) {
@@ -491,6 +494,7 @@ public final class DashboardScreen extends Screen {
             if (!owned && !taken) {
                 var co = curOperator == null ? null : operator(curOperator);
                 if (co != null) tip(btn(add(insp, "", 0), "Assign", 60, b -> assign("asset_assign", co)), "Give this to " + s(co, "name")).active = true;
+                if (co != null && selKind.equals("route")) tip(btn(add(insp, "", 0), "Assign with depots and stations", Math.min(insp.w - 6, 170), b -> { var q = req("asset_adopt"); q.addProperty("operator", s(co, "id")); q.addProperty("hex", selId); send(q); }), "Also takes the unassigned depots that run this route and the stations it stops at");
                 else { add(insp, "Assign it to:", Palette.TEXT_DIM); for (JsonElement oe : arr(snap, "operators")) { var oo = oe.getAsJsonObject(); btn(add(insp, "", 0), s(oo, "name"), Math.min(insp.w - 6, 130), b -> assign("asset_assign", oo)); } }
             } else if (owned) {
                 var co = operator(s(a, "owner"));
@@ -760,7 +764,10 @@ public final class DashboardScreen extends Screen {
         g.renderOutline(cx, cy, cw, 100, Palette.PANEL_EDGE);
         String t1 = admin() ? "Set up your railway" : "You're not on a railway company";
         g.drawCenteredString(font, t1, cx + cw / 2, cy + 8, Palette.TEXT);
-        String body = admin() ? "MTR's network is shown in grey: nobody owns it yet. Create a company, then assign depots and stations to it. Use the button at the bottom left."
+        var unx = snap.has("unassigned") ? snap.getAsJsonObject("unassigned") : new JsonObject();
+        boolean network = arr(unx, "depots").size() + arr(unx, "stations").size() + arr(unx, "routes").size() > 0;
+        String body = admin() ? (network ? "MTR's network is shown in grey: nobody owns it yet. Press + Create company (bottom left), then Assign all unassigned in the company's Assets tab."
+                : "There is no railway here yet. Build stations, a depot and a route with MTR first, then come back and create a company.")
                 : "Ask an administrator of a company to add you, or ask the server owner. Nothing about other companies is shown here.";
         var lines = font.split(Component.literal(body), cw - 16);
         for (int i = 0; i < Math.min(lines.size(), 6); i++) g.drawString(font, lines.get(i), cx + 8, cy + 24 + i * 11, Palette.TEXT_DIM, false);

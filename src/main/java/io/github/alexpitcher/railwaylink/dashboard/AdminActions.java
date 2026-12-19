@@ -155,7 +155,29 @@ public final class AdminActions {
                 AssetRef ref = assetOf(v, str(req, "kind"), str(req, "hex"));
                 if (ref == null) return result(false, "No such depot or station in this dimension.");
                 Result r = type.equals("asset_assign") ? reg.assign(actor, id, ref, now) : reg.unassign(actor, id, ref, now);
-                return result(r == Result.OK, message(r, (type.equals("asset_assign") ? "Assigned to " : "Released from ") + id + "."));
+                return result(r == Result.OK, message(r, (type.equals("asset_assign") ? "Assigned to " : "Released from ") + reg.get(id).map(o -> o.name()).orElse(id) + "."));
+            }
+            case "asset_adopt", "asset_adopt_all" -> {
+                // One decision instead of many clicks: a route with the depots and stations it needs, or everything still unassigned here.
+                String id = str(req, "operator");
+                var op = reg.get(id);
+                if (op.isEmpty()) return result(false, "No such operator.");
+                String bad = refusal(v, true, id);
+                if (bad != null) return result(false, bad);
+                java.util.LinkedHashSet<AssetRef> refs = new java.util.LinkedHashSet<>();
+                if (type.equals("asset_adopt")) {
+                    AssetRef route = assetOf(v, "route", str(req, "hex"));
+                    if (route == null) return result(false, "No such route in this dimension.");
+                    refs.add(route);
+                    refs.addAll(MtrNetwork.relatedToRoute(v.dimension(), route.mtrId()));
+                } else {
+                    for (var d : MtrNetwork.depots(v.dimension())) refs.add(d.ref());
+                    for (var s : MtrNetwork.stations(v.dimension())) refs.add(s.ref());
+                    for (var r : MtrNetwork.routes(v.dimension())) refs.add(r.ref());
+                }
+                int taken = 0;
+                for (AssetRef ref : refs) if (reg.ownerOf(ref).isEmpty() && reg.assign(actor, id, ref, now) == Result.OK) taken++;
+                return result(taken > 0, taken == 0 ? "Nothing unassigned to take." : "Assigned " + taken + " item" + (taken == 1 ? "" : "s") + " to " + op.get().name() + ".");
             }
             case "agreement_grant" -> {
                 String grantor = str(req, "grantor"), grantee = str(req, "grantee"), kind = str(req, "kind");
