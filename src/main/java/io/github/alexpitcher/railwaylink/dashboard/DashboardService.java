@@ -195,6 +195,7 @@ public final class DashboardService {
             x.addProperty("siding", t.sidingOrdinal());
             stampOrdinal(x, v, d, t.sidingOrdinal(), (int) t.departureIndex());
             x.addProperty("index", t.departureIndex());
+            x.addProperty("vid", Long.toHexString(t.vehicleId()));
             x.addProperty("state", !t.onRoute() ? "parked" : t.moving() ? "running" : "stopped");
             x.addProperty("route", t.route());
             x.addProperty("at", t.at());
@@ -338,16 +339,14 @@ public final class DashboardService {
         var depot = depotByHex(v, req.get("depot").getAsString());
         if (depot == null) return result(false, "No such depot in this dimension.");
         if (outOfScope(v, depot.ref(), null)) return result(false, "This workstation belongs to " + v.scope() + ".");
-        long index = req.get("index").getAsLong();
-        var sidingInfo = resolveSiding(depot, req, true); // the vehicle is named by its siding id and its departure's time of day
-        if (sidingInfo == null) return result(false, STALE);
-        int siding = sidingInfo.ordinal();
-        var r = OperationControls.withdraw(ServerState.operators(), v.label(), v.id(), v.serverAdmin(), depot.ref(), siding, index, System.currentTimeMillis());
+        long sid, vid;
+        try { sid = Long.parseUnsignedLong(req.get("sid").getAsString(), 16); vid = Long.parseUnsignedLong(req.get("vid").getAsString(), 16); } catch (RuntimeException e) { return result(false, STALE); }
+        var train = MtrNetwork.trains(v.dimension(), depot.ref().mtrId()).stream().filter(t -> t.sidingId() == sid && t.vehicleId() == vid && t.onRoute()).findFirst().orElse(null);
+        if (train == null) return result(false, "That train is not running any more.");
+        var r = OperationControls.withdraw(ServerState.operators(), v.label(), v.id(), v.serverAdmin(), depot.ref(), train.sidingOrdinal(), train.departureIndex(), System.currentTimeMillis());
         if (r != OperationControls.Result.ACCEPTED) return result(false, "You may not withdraw trains of " + depot.name() + ".");
-        boolean running = MtrNetwork.trains(v.dimension(), depot.ref().mtrId()).stream().anyMatch(t -> t.sidingOrdinal() == siding && t.departureIndex() == index && t.onRoute());
-        if (!running) return result(false, "That train is not running.");
-        MtrNetwork.withdrawVehicle(v.dimension(), depot.ref().mtrId(), siding, index, v.label(), n -> {});
-        return result(true, "Withdrawing siding " + siding + " #" + index + " from service.");
+        MtrNetwork.withdrawVehicleById(v.dimension(), depot.ref().mtrId(), sid, vid, v.label(), n -> {});
+        return result(true, "Withdrawing the train on " + train.route() + " from service.");
     }
 
     private static JsonObject dwell(Viewer v, JsonObject req) {

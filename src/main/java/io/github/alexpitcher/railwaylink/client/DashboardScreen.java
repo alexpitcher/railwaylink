@@ -593,7 +593,7 @@ public final class DashboardScreen extends Screen {
                 boolean parked = s(t, "state").equals("parked");
                 add(insp, parked ? "Train " + t.get("index").getAsLong() + ": parked in the depot" : "Train " + t.get("index").getAsLong() + ": " + s(t, "state") + " on " + s(t, "route") + ", " + s(t, "at") + " to " + s(t, "next"), Palette.TEXT);
                 if (!parked) {
-                    var q = req("withdraw"); q.addProperty("depot", hex); q.addProperty("siding", t.get("siding").getAsInt()); q.addProperty("index", t.get("index").getAsLong()); q.addProperty("sid", s(t, "sid")); q.addProperty("dep", t.get("dep").getAsLong());
+                    var q = req("withdraw"); q.addProperty("depot", hex); q.addProperty("vid", s(t, "vid")); q.addProperty("siding", t.get("siding").getAsInt()); q.addProperty("index", t.get("index").getAsLong()); q.addProperty("sid", s(t, "sid")); q.addProperty("dep", t.get("dep").getAsLong());
                     tip(btn(add(insp, "", 0), "Withdraw", 54, b -> send(q)), "Take this train off the line");
                 }
             }
