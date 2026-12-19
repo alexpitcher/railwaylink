@@ -281,6 +281,22 @@ public final class MtrNetwork {
         }).orElse(List.of());
     }
 
+    /** The stopping points (x, z of each platform's middle) of a route in order, from live MTR data; empty when unknown. */
+    public static List<int[]> routeStops(String dimension, long routeId, int limit) {
+        return query(dimension, sim -> {
+            List<int[]> out = new ArrayList<>();
+            for (Route r : sim.routes) {
+                if (r.getId() != routeId) continue;
+                for (var rp : r.getRoutePlatforms()) {
+                    if (rp.platform == null || out.size() >= limit) continue;
+                    var mid = rp.platform.getMidPosition();
+                    out.add(new int[] {(int) mid.getX(), (int) mid.getZ()});
+                }
+            }
+            return out;
+        }).orElse(List.of());
+    }
+
     public record TrainInfo(int sidingOrdinal, long sidingId, long vehicleId, long departureIndex, boolean onRoute, boolean moving, String route, String at, String next) {}
 
     /** Live vehicles of a depot, straight from MTR's simulation (nothing is cached or invented). */

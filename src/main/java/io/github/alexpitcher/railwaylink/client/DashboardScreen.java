@@ -490,6 +490,11 @@ public final class DashboardScreen extends Screen {
         if (owned) { var ow = operator(s(a, "owner")); add(insp, "Owner: " + (ow == null ? s(a, "owner") : s(ow, "name")), Palette.TEXT_DIM); }
         else if (taken) add(insp, "Owned by another company.", Palette.TEXT_DIM);
         else note("Unassigned: no company owns it yet.", Palette.WARN);
+        if (selKind.equals("route") && a.has("scope")) {
+            String sc = s(a, "scope"); StringBuilder cs = new StringBuilder();
+            for (JsonElement c : arr(a, "countries")) cs.append(cs.length() == 0 ? "" : " > ").append(c.getAsString());
+            note(sc.equals("international") ? "International: " + cs : sc.equals("domestic") ? "Domestic: " + cs : "Country not known: some stops are outside every territory.", sc.equals("international") ? Palette.TEXT : Palette.TEXT_DIM);
+        }
         if (admin()) {
             if (!owned && !taken) {
                 var co = curOperator == null ? null : operator(curOperator);
