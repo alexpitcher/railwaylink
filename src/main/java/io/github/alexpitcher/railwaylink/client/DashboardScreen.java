@@ -188,13 +188,13 @@ public final class DashboardScreen extends Screen {
         // map controls
         if (!wide) addRenderableWidget(Button.builder(Component.literal(showDetails ? "< Map" : "Details >"), b -> { showDetails = !showDetails; rebuild(); }).bounds(mapX + Math.max(40, mapW) - 64, mapY + (showDetails ? mapH - 20 : 42), 60, 16).build());
         boolean showMap = wide || !showDetails, tight = mapW < 270;
-        int uw = tight ? 62 : 110, cw = tight ? 24 : 54;
+        int uw = font.width("[x] Unassigned") + 12, cw = tight ? 24 : 54;
         int bx = mapX + Math.max(40, mapW) - 20;
-        if (showMap) addRenderableWidget(Button.builder(Component.literal("+"), b -> view.zoomAt(mapX + mapW / 2.0, mapY + mapH / 2.0, 1.5)).bounds(bx, mapY + 4, 16, 16).build());
-        if (showMap) addRenderableWidget(Button.builder(Component.literal("-"), b -> view.zoomAt(mapX + mapW / 2.0, mapY + mapH / 2.0, 1 / 1.5)).bounds(bx, mapY + 22, 16, 16).build());
+        if (showMap) addRenderableWidget(Button.builder(Component.literal("+"), b -> view.zoomAt(mapX + mapW / 2.0, mapY + mapH / 2.0, 1.5)).bounds(bx, mapY + 4, 16, 16).tooltip(Tooltip.create(Component.literal("Zoom in"))).build());
+        if (showMap) addRenderableWidget(Button.builder(Component.literal("-"), b -> view.zoomAt(mapX + mapW / 2.0, mapY + mapH / 2.0, 1 / 1.5)).bounds(bx, mapY + 22, 16, 16).tooltip(Tooltip.create(Component.literal("Zoom out"))).build());
         if (showMap) addRenderableWidget(Button.builder(Component.literal(tight ? "Me" : "Centre me"), b -> centreMe()).bounds(bx - cw - 4, mapY + 4, cw, 16).tooltip(Tooltip.create(Component.literal("Centre the map on you"))).build());
-        if (showMap) addRenderableWidget(Button.builder(Component.literal(unassignedOnly ? (tight ? "Unassigned*" : "Unassigned only: on") : (tight ? "Unassigned" : "Unassigned only")), b -> { unassignedOnly = !unassignedOnly; rebuild(); }).bounds(mapX + 4, mapY + 4, uw, 16).tooltip(Tooltip.create(Component.literal("Show only depots and stations nobody owns yet"))).build());
-        if (showMap) addRenderableWidget(Button.builder(Component.literal("Fit"), b -> fit()).bounds(mapX + 8 + uw, mapY + 4, 30, 16).build());
+        if (showMap) addRenderableWidget(Button.builder(Component.literal((unassignedOnly ? "[x] " : "[ ] ") + "Unassigned"), b -> { unassignedOnly = !unassignedOnly; rebuild(); }).bounds(mapX + 4, mapY + 4, uw, 16).tooltip(Tooltip.create(Component.literal("Show only depots and stations nobody owns yet"))).build());
+        if (showMap) addRenderableWidget(Button.builder(Component.literal("Fit"), b -> fit()).bounds(mapX + 8 + uw, mapY + 4, 30, 16).tooltip(Tooltip.create(Component.literal("Zoom to show every depot and station"))).build());
         if (showMap && mapH >= (bl() ? 125 : 110)) {
             int n = bl() ? 5 : 4;
             String[] names = {"Terrain", "Tracks", "Grid", "Names", "Borders"};
@@ -352,7 +352,7 @@ public final class DashboardScreen extends Screen {
     private void buildInspector() {
         if (selKind.equals("operator")) { var o = operator(selId); if (o != null) { operatorInspector(o); return; } }
         head(insp, admin() ? "Setup" : "Inspector");
-        if (admin()) checklist(); else add(insp, "Select a company, depot or station.", Palette.TEXT_DIM);
+        if (admin()) checklist(); else note("Select a company, depot or station.", Palette.TEXT_DIM);
 
     }
 
@@ -361,20 +361,20 @@ public final class DashboardScreen extends Screen {
         var un = snap.has("unassigned") ? snap.getAsJsonObject("unassigned") : new JsonObject();
         int companies = arr(snap, "operators").size(), d = arr(un, "depots").size(), st = arr(un, "stations").size(), rt = arr(un, "routes").size();
         step("Create a company", companies > 0);
-        step("Assign depots (" + d + " unassigned)", d == 0 && companies > 0);
-        step("Assign stations (" + st + " unassigned)", st == 0 && companies > 0);
-        step("Assign routes (" + rt + " unassigned)", rt == 0 && companies > 0);
+        step("Assign depots (" + d + " left)", d == 0 && companies > 0);
+        step("Assign stations (" + st + " left)", st == 0 && companies > 0);
+        step("Assign routes (" + rt + " left)", rt == 0 && companies > 0);
         add(insp, "", 0);
-        add(insp, companies == 0 ? "Press + Create company (bottom left)." : "Pick a company, then click a grey item and press Assign.", Palette.TEXT_DIM);
-        add(insp, "Then bind a workstation to it to run its services.", Palette.TEXT_DIM);
+        note(companies == 0 ? "Press + Create company at the bottom left of the list." : "Pick a company, then click a grey item and press Assign.", Palette.TEXT_DIM);
+        note("Then bind a workstation to the company to run its services.", Palette.TEXT_DIM);
     }
 
     private void step(String text, boolean done) { add(insp, (done ? "[x] " : "[ ] ") + text, done ? Palette.OK : Palette.TEXT); }
 
     /** A bound workstation cannot assign anything; it tells the player what is missing and who can fix it. */
     private void setupHint(JsonObject o) {
-        add(insp, "This company has no depots, stations or routes yet.", Palette.WARN);
-        add(insp, admin() ? "Click a grey item and press Assign." : "An administrator assigns them from a Railway Administration block.", Palette.TEXT_DIM);
+        note("This company has no depots, stations or routes yet.", Palette.WARN);
+        note(admin() ? "Click a grey item in the list and press Assign." : "A server administrator assigns them from a Railway Administration block.", Palette.TEXT_DIM);
     }
 
     private String tab = "info";   // info | assets | deals | staff: one inspector, shared selection, the tab is only which part of the company is shown
@@ -385,7 +385,7 @@ public final class DashboardScreen extends Screen {
         int[] ws = {32, 38, 36, 34};
         for (int i = 0; i < ts.length; i++) {
             final String key = ts[i][0];
-            var b = btn(r, ts[i][1], ws[i], x -> { tab = key; insp.scroll = 0; rebuild(); });
+            var b = tip(btn(r, ts[i][1], ws[i], x -> { tab = key; insp.scroll = 0; rebuild(); }), key.equals("info") ? "Summary of the company" : key.equals("assets") ? "Its stations, routes and depots" : key.equals("deals") ? "Agreements with other companies" : "Who works for the company");
             b.active = !tab.equals(key);
         }
     }
@@ -435,14 +435,14 @@ public final class DashboardScreen extends Screen {
             if (arr(o, keys[k]).size() == 0) add(insp, "None.", Palette.TEXT_DIM);
             for (JsonElement e : arr(o, keys[k])) { var a = e.getAsJsonObject(); final String kind = kinds[k], hex = s(a, "hex"); insp.rows.add(new Row(s(a, "name"), Palette.TEXT, o.get("colour").getAsInt(), () -> selectAsset(kind, hex), false, false)); }
         }
-        if (admin()) add(insp, "Select a grey item in the list to assign it here.", Palette.TEXT_DIM);
+        if (admin()) note("Select a grey item in the list to assign it here.", Palette.TEXT_DIM);
     }
 
     private void operatorStaff(JsonObject o, String id, boolean manage) {
         for (JsonElement e : arr(o, "staff")) {
             var m = e.getAsJsonObject();
-            Row r = add(insp, s(m, "name") + "  " + s(m, "role").toLowerCase(Locale.ROOT), Palette.TEXT);
-            if (manage) btn(r, "x", 16, b -> { var q = req("member_remove"); q.addProperty("operator", id); q.addProperty("player", s(m, "name")); send(q); }).setTooltip(Tooltip.create(Component.literal("Remove from staff")));
+            Row r = add(insp, s(m, "name") + " (" + (s(m, "role").equals("ADMIN") ? "administrator" : "dispatcher") + ")", Palette.TEXT);
+            if (manage) btn(r, "x", 16, b -> { var q = req("member_remove"); q.addProperty("operator", id); q.addProperty("player", s(m, "name")); send(q); }).setTooltip(Tooltip.create(Component.literal("Remove from the company's staff")));
         }
         if (manage) btn(add(insp, "", 0), "+ Add player", 80, b -> minecraft.setScreen(new PlayerForm(this, id)));
     }
@@ -453,15 +453,17 @@ public final class DashboardScreen extends Screen {
             var a = e.getAsJsonObject();
             if (!s(a, "grantor").equals(id) && !s(a, "grantee").equals(id)) continue;
             shown++;
-            String what = switch (s(a, "kind")) { case "HOLD" -> "hold"; case "PLATFORM_ACCESS" -> "platforms"; default -> "track"; };
+
             String state = s(a, "state"), until = "";
             long left = a.get("leftMillis").getAsLong();
             if (state.equals("active") && left >= 0) until = left < 3_600_000L ? ", " + Math.max(1, left / 60_000L) + " min left" : ", " + left / 3_600_000L + " h left";
             int col = state.equals("active") ? (left >= 0 && left < 86_400_000L ? Palette.WARN : Palette.TEXT) : Palette.TEXT_DIM;
-            Row r = add(insp, what + ": " + s(a, "grantor") + " > " + s(a, "grantee") + (s(a, "station").isEmpty() ? "" : " @ " + s(a, "station")) + " (" + state + until + ")", col);
-            if (a.get("canRevoke").getAsBoolean() && state.equals("active")) btn(r, "Revoke", 46, b -> { var q = req("agreement_revoke"); q.addProperty("id", s(a, "id")); send(q); });
+            String sentence = switch (s(a, "kind")) { case "HOLD" -> s(a, "grantor") + " lets " + s(a, "grantee") + "'s staff hold its services at " + s(a, "station"); case "PLATFORM_ACCESS" -> s(a, "grantor") + " lets " + s(a, "grantee") + " use its platforms at " + s(a, "station"); default -> s(a, "grantor") + " lets " + s(a, "grantee") + " run over its track"; };
+            note(sentence, col);
+            Row r = add(insp, state + until, col);
+            if (a.get("canRevoke").getAsBoolean() && state.equals("active")) tip(btn(r, "Revoke", 46, b -> { var q = req("agreement_revoke"); q.addProperty("id", s(a, "id")); send(q); }), "End this agreement now");
         }
-        if (shown == 0) add(insp, "None. Agreements let another company hold services, use platforms or run over track.", Palette.TEXT_DIM);
+        if (shown == 0) note("No agreements. An agreement lets another company hold your services, use your platforms or run over your track.", Palette.TEXT_DIM);
         if (manage && !snap.has("scope")) btn(add(insp, "", 0), "+ Agreement", 80, b -> minecraft.setScreen(new AgreementForm(this, o)));
 
     }
@@ -474,7 +476,7 @@ public final class DashboardScreen extends Screen {
         insp.rows.add(new Row(s(a, "name"), Palette.TEXT, owned ? a.get("colour").getAsInt() : Palette.UNOWNED & 0xFFFFFF, null, false, false));
         if (owned) { var ow = operator(s(a, "owner")); add(insp, "Owner: " + (ow == null ? s(a, "owner") : s(ow, "name")), Palette.TEXT_DIM); }
         else if (taken) add(insp, "Owned by another company.", Palette.TEXT_DIM);
-        else add(insp, "Unassigned: nobody owns it yet.", Palette.WARN);
+        else note("Unassigned: no company owns it yet.", Palette.WARN);
         if (admin()) {
             if (!owned && !taken) {
                 var co = curOperator == null ? null : operator(curOperator);
@@ -493,47 +495,71 @@ public final class DashboardScreen extends Screen {
                 if (n++ == 0) head(insp, "Access agreements");
                 add(insp, (s(ag, "kind").equals("HOLD") ? "hold: " : "platforms: ") + s(ag, "grantor") + " > " + s(ag, "grantee"), Palette.TEXT);
             }
-            if (n == 0 && owned) add(insp, "No agreements at this station.", Palette.TEXT_DIM);
+            if (n == 0 && owned) note("No access agreements at this station.", Palette.TEXT_DIM);
         }
         if (selKind.equals("depot")) { var d = depotJson(selId); if (d != null) depotServices(d); }
     }
 
     private void assign(String type, JsonObject company) { var q = req(type); q.addProperty("operator", s(company, "id")); q.addProperty("kind", selKind); q.addProperty("hex", selId); send(q); }
 
+    /** Wrapped text: long sentences take as many lines as they need instead of being cut off. */
+    private void note(String text, int colour) {
+        if (insp.w <= 10) { add(insp, text, colour); return; }
+        for (var line : font.split(Component.literal(text), insp.w - 8)) {
+            var sb = new StringBuilder();
+            line.accept((i, style, cp) -> { sb.appendCodePoint(cp); return true; });
+            add(insp, sb.toString(), colour);
+        }
+    }
+
+    private Button tip(Button b, String text) { b.setTooltip(Tooltip.create(Component.literal(text))); return b; }
+
+    private static String seconds(long s) { return s < 90 ? s + " s" : s < 5400 ? Math.round(s / 60.0) + " min" : Math.round(s / 3600.0) + " h"; }
+
     private void depotServices(JsonObject d) {
         String hex = s(d, "hex");
         boolean visiting = d.has("via");
         head(insp, "Services");
-        add(insp, "vehicles " + d.get("vehicles").getAsInt() + "  generation " + s(d, "generation") + (visiting ? "  (visiting)" : ""), Palette.TEXT_DIM);
+        note(d.get("vehicles").getAsInt() + " vehicles; path generation " + s(d, "generation").toLowerCase(Locale.ROOT) + (visiting ? "; visiting (you hold services here under an agreement)" : ""), Palette.TEXT_DIM);
         if (!visiting) {
             Row r = add(insp, "", 0);
-            btn(r, "Regen", 38, b -> depotOp(hex, "generate")); btn(r, "Clear", 34, b -> depotOp(hex, "clear")); btn(r, "Deploy", 40, b -> depotOp(hex, "deploy"));
+            tip(btn(r, "Regenerate", 62, b -> depotOp(hex, "generate")), "Rebuild this depot's paths and timetable from its routes");
+            tip(btn(r, "Clear", 34, b -> depotOp(hex, "clear")), "Remove every train of this depot from the line");
+            tip(btn(r, "Deploy", 40, b -> depotOp(hex, "deploy")), "Put this depot's trains onto the line now");
         }
         JsonArray controls = arr(d, "controls");
-        if (controls.size() > 0) head(insp, "Controls in force");
+        if (controls.size() > 0) head(insp, "Held or cancelled");
         for (JsonElement e : controls) {
             var c = e.getAsJsonObject();
-            int siding = c.get("siding").getAsInt(), index = c.get("index").getAsInt();
             boolean cancel = s(c, "kind").equals("cancelled");
             long in = c.get("inSeconds").getAsLong();
-            Row r = add(insp, "s" + siding + " #" + index + " " + s(c, "kind") + " " + (in < 0 ? "" : "in " + in + "s"), cancel ? Palette.BAD : Palette.WARN);
-            if (cancel) { if (!visiting) btn(r, "Undo", 34, b -> service(d, "reinstate", c)); } else btn(r, "Go", 26, b -> service(d, "release", c));
+            add(insp, "Siding " + c.get("siding").getAsInt() + ", departure " + c.get("index").getAsInt() + ": " + (cancel ? "cancelled" : "held") + (in < 0 ? "" : ", due in " + seconds(in)), cancel ? Palette.BAD : Palette.WARN);
+            Row r = add(insp, "", 0);
+            if (cancel) { if (!visiting) tip(btn(r, "Reinstate", 54, b -> service(d, "reinstate", c)), "Put this departure back on the timetable"); }
+            else tip(btn(r, "Release", 48, b -> service(d, "release", c)), "Let this held departure go");
         }
         head(insp, "Departures");
+        if (arr(d, "services").size() == 0) add(insp, "None scheduled.", Palette.TEXT_DIM);
         for (JsonElement e : arr(d, "services")) {
             var sv = e.getAsJsonObject();
             String st = s(sv, "state");
-            Row r = add(insp, "s" + sv.get("siding").getAsInt() + " #" + sv.get("index").getAsInt() + " in " + sv.get("inSeconds").getAsLong() + "s " + st, st.equals("cancelled") ? Palette.BAD : st.startsWith("hold") ? Palette.WARN : Palette.TEXT);
-            btn(r, "Hold", 30, b -> service(d, "hold", sv)); btn(r, "Go", 22, b -> service(d, "release", sv));
-            if (!visiting) { btn(r, "X", 16, b -> service(d, "cancel", sv)).setTooltip(Tooltip.create(Component.literal("Cancel this departure"))); }
+            add(insp, "Siding " + sv.get("siding").getAsInt() + ", departure " + sv.get("index").getAsInt() + ": " + st + ", due in " + seconds(sv.get("inSeconds").getAsLong()), st.equals("cancelled") ? Palette.BAD : st.startsWith("hold") ? Palette.WARN : Palette.TEXT);
+            Row r = add(insp, "", 0);
+            tip(btn(r, "Hold", 30, b -> service(d, "hold", sv)), "Keep this departure at the station until you release it");
+            tip(btn(r, "Release", 48, b -> service(d, "release", sv)), "Let a held departure go");
+            if (!visiting) tip(btn(r, "Cancel", 42, b -> service(d, "cancel", sv)), "Cancel this departure (it can be reinstated)");
         }
         if (!visiting) {
             head(insp, "Trains");
+            if (arr(d, "trains").size() == 0) add(insp, "No trains.", Palette.TEXT_DIM);
             for (JsonElement e : arr(d, "trains")) {
                 var t = e.getAsJsonObject();
                 boolean parked = s(t, "state").equals("parked");
-                Row r = add(insp, parked ? "parked #" + t.get("index").getAsLong() : s(t, "state") + " " + s(t, "route") + ": " + s(t, "at") + " > " + s(t, "next"), Palette.TEXT);
-                if (!parked) { var q = req("withdraw"); q.addProperty("depot", hex); q.addProperty("siding", t.get("siding").getAsInt()); q.addProperty("index", t.get("index").getAsLong()); q.addProperty("sid", s(t, "sid")); q.addProperty("dep", t.get("dep").getAsLong()); btn(r, "Withdraw", 50, b -> send(q)); }
+                add(insp, parked ? "Train " + t.get("index").getAsLong() + ": parked in the depot" : "Train " + t.get("index").getAsLong() + ": " + s(t, "state") + " on " + s(t, "route") + ", " + s(t, "at") + " to " + s(t, "next"), Palette.TEXT);
+                if (!parked) {
+                    var q = req("withdraw"); q.addProperty("depot", hex); q.addProperty("siding", t.get("siding").getAsInt()); q.addProperty("index", t.get("index").getAsLong()); q.addProperty("sid", s(t, "sid")); q.addProperty("dep", t.get("dep").getAsLong());
+                    tip(btn(add(insp, "", 0), "Withdraw", 54, b -> send(q)), "Take this train off the line");
+                }
             }
         }
     }
@@ -683,7 +709,7 @@ public final class DashboardScreen extends Screen {
         if (wide || !showDetails) drawMap(g, mx, my);
         list.draw(g, mx, my);
         if (wide || showDetails) insp.draw(g, mx, my);
-        if (!snap.has("operators")) g.drawCenteredString(font, "Loading...", mapX + mapW / 2, mapY + mapH / 2, Palette.TEXT_DIM);
+        if (!snap.has("operators")) g.drawCenteredString(font, "Loading from the server...", mapX + mapW / 2, mapY + mapH / 2, Palette.TEXT_DIM);
         else if (!snap.get("mtrAvailable").getAsBoolean()) g.drawCenteredString(font, "MTR has no data for this dimension yet.", mapX + mapW / 2, mapY + 30, Palette.WARN);
         else if (arr(snap, "operators").size() == 0) emptyCard(g);
         if (!message.isEmpty()) g.drawString(font, font.plainSubstrByWidth(message, width - 120), MARGIN, height - BOTTOM + 6, messageOk ? Palette.OK : Palette.BAD);
