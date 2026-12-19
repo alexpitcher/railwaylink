@@ -59,6 +59,7 @@ public final class DashboardService {
         var depots = MtrNetwork.depots(v.dimension());
         var stations = MtrNetwork.stations(v.dimension());
         JsonArray ops = new JsonArray();
+        var routeScope = new RouteScope(v.dimension());
         for (Operator o : visible) {
             JsonObject j = new JsonObject();
             j.addProperty("id", o.id());
@@ -80,7 +81,7 @@ public final class DashboardService {
             for (var s : stations) if (o.assets().contains(s.ref())) ss.add(station(v, s));
             j.add("stations", ss);
             JsonArray rs = new JsonArray();
-            for (var r : MtrNetwork.routes(v.dimension())) if (o.assets().contains(r.ref())) { JsonObject rj = new JsonObject(); rj.addProperty("hex", r.hexId()); rj.addProperty("name", r.name()); rs.add(rj); }
+            for (var r : MtrNetwork.routes(v.dimension())) if (o.assets().contains(r.ref())) { JsonObject rj = new JsonObject(); rj.addProperty("hex", r.hexId()); rj.addProperty("name", r.name()); routeScope.describe(rj, r.ref().mtrId()); rs.add(rj); }
             j.add("routes", rs);
             ops.add(j);
         }
