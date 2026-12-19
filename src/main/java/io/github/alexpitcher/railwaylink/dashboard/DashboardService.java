@@ -52,6 +52,7 @@ public final class DashboardService {
         root.addProperty("canCreate", administers || (v.scope() == null && !v.countries().isEmpty()));
         root.add("borderlink", AdminActions.borderlink(v));
         root.add("map", MapData.build(v));
+        if (v.scope() == null && (v.serverAdmin() || reg.all().stream().anyMatch(o -> reg.canManage(v.id(), false, o.id())))) root.add("directory", directory(v));
         if (administers) root.add("unassigned", AdminActions.unassigned(v));
         List<Operator> visible = reg.all().stream().filter(o -> v.scope() != null ? o.id().equals(v.scope()) : (v.serverAdmin() || o.members().containsKey(v.id()))).toList();
         if (v.scope() != null) root.addProperty("scope", v.scope());
@@ -67,7 +68,7 @@ public final class DashboardService {
             AdminActions.country(o.country()).ifPresent(c -> j.addProperty("countryName", c.name()));
             var role = o.members().get(v.id());
             j.addProperty("role", role == null ? "SERVER_ADMIN" : role.name());
-            j.addProperty("canManage", reg.canManage(v.id(), v.serverAdmin(), o.id()));
+            j.addProperty("canManage", v.scope() == null && reg.canManage(v.id(), v.serverAdmin(), o.id()));
             j.addProperty("members", o.members().size());
             JsonArray staff = new JsonArray();
             o.members().forEach((uuid, memberRole) -> { JsonObject m = new JsonObject(); m.addProperty("name", AdminActions.nameOf(uuid)); m.addProperty("role", memberRole.name()); staff.add(m); });
@@ -202,6 +203,27 @@ public final class DashboardService {
         }
         j.add("trains", trains);
         return j;
+    }
+
+    /**
+     * Public identity of every company, so a company administrator can pick a partner for an agreement: id, name, colour and the
+     * names of its stations in this dimension. Nothing private (staff, depots, events) and bounded.
+     */
+    private static JsonArray directory(Viewer v) {
+        JsonArray out = new JsonArray();
+        var reg = ServerState.operators();
+        var stations = MtrNetwork.stations(v.dimension());
+        int n = 0;
+        for (Operator o : reg.all()) {
+            if (n++ >= 200) break;
+            JsonObject j = new JsonObject();
+            j.addProperty("id", o.id()); j.addProperty("name", o.name()); j.addProperty("colour", o.colour());
+            JsonArray ss = new JsonArray();
+            for (var s : stations) if (reg.ownerOf(s.ref()).map(x -> x.id().equals(o.id())).orElse(false)) { JsonObject sj = new JsonObject(); sj.addProperty("hex", s.hexId()); sj.addProperty("name", s.name()); ss.add(sj); }
+            j.add("stations", ss);
+            out.add(j);
+        }
+        return out;
     }
 
     private static JsonObject station(Viewer v, MtrNetwork.StationInfo s) {
