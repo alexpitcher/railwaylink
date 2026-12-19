@@ -29,4 +29,15 @@ class BoardTest {
         assertEquals(List.of("a", "b"), Board.decode(Board.encode(List.of("a", "b"))));
         assertTrue(Board.decode("").isEmpty());
     }
+
+    @Test void aDisruptionNoticeComesFirstAndStillFitsTheBoard() {
+        var many = new java.util.ArrayList<Arrival>();
+        for (int i = 0; i < 10; i++) many.add(a("" + i, "D", "1", 60L * (i + 1), true, false));
+        var lines = Board.lines(many, "! Trains held");
+        assertEquals("! Trains held", lines.get(0));
+        assertEquals(Board.LINES, lines.size());
+        assertEquals(Board.lines(many).subList(0, Board.LINES - 1), lines.subList(1, Board.LINES), "the real predictions are not altered, only one fewer fits");
+        assertEquals(List.of("! Trains held"), Board.lines(List.of(), "! Trains held"), "even with no predictions at all the board is not blank");
+        assertEquals(Board.lines(many), Board.lines(many, null));
+    }
 }

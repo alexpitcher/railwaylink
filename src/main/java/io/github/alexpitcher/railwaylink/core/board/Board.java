@@ -24,10 +24,14 @@ public final class Board {
     private Board() {}
 
     /** The next calls, soonest first, each as a short display line. Calls already past are dropped. */
-    public static List<String> lines(List<Arrival> arrivals) {
+    public static List<String> lines(List<Arrival> arrivals) { return lines(arrivals, null); }
+
+    /** As {@link #lines(List)}, with a disruption notice (if any) as the first line, so predictions that omit held or blocked services are not mistaken for normal service. */
+    public static List<String> lines(List<Arrival> arrivals, String notice) {
         List<Arrival> sorted = new ArrayList<>(arrivals.stream().filter(a -> a.secondsAway() > -20).toList());
         sorted.sort(Comparator.comparingLong(Arrival::secondsAway));
         List<String> out = new ArrayList<>();
+        if (notice != null) out.add(clip(notice, MAX_TEXT));
         for (Arrival a : sorted) {
             if (out.size() >= LINES) break;
             String name = a.routeNumber() == null || a.routeNumber().isBlank() ? a.routeName() : a.routeNumber();
