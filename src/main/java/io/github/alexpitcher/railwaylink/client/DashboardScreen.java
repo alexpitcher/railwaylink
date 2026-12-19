@@ -389,12 +389,12 @@ public final class DashboardScreen extends Screen {
     private void checklist() {
         var un = snap.has("unassigned") ? snap.getAsJsonObject("unassigned") : new JsonObject();
         int companies = arr(snap, "operators").size(), d = arr(un, "depots").size(), st = arr(un, "stations").size(), rt = arr(un, "routes").size();
-        step("Create a company", companies > 0);
-        step(d > 0 ? "Assign depots (" + d + " left)" : "Assign depots", d == 0 && companies > 0);
-        step(st > 0 ? "Assign stations (" + st + " left)" : "Assign stations", st == 0 && companies > 0);
-        step(rt > 0 ? "Assign routes (" + rt + " left)" : "Assign routes", rt == 0 && companies > 0);
+        step("Found a company", companies > 0);
+        step(d > 0 ? "Claim depots (" + d + " left)" : "Claim depots", d == 0 && companies > 0);
+        step(st > 0 ? "Claim stations (" + st + " left)" : "Claim stations", st == 0 && companies > 0);
+        step(rt > 0 ? "Claim routes (" + rt + " left)" : "Claim routes", rt == 0 && companies > 0);
         add(insp, "", 0);
-        note(companies == 0 ? "Press + Create company at the bottom left of the list." : "Pick a company, then click a grey item and press Assign.", Palette.TEXT_DIM);
+        note(companies == 0 ? "Press Found a company at the bottom left of the list." : "Pick a company, then click a grey item on the map or in the list and press Claim.", Palette.TEXT_DIM);
         note("Then place a Control Room Console and sneak + right-click it to run the company's services.", Palette.TEXT_DIM);
     }
 
@@ -784,7 +784,7 @@ public final class DashboardScreen extends Screen {
 
     private void emptyCard(GuiGraphics g) {
         int cw = Math.min(300, mapW - 20), cx = mapX + (mapW - cw) / 2, cy = mapY + mapH / 2 - 50;
-        g.fill(cx, cy, cx + cw, cy + 100, Palette.PANEL);
+        g.fill(cx, cy, cx + cw, cy + 100, 0xFF000000 | Palette.PANEL);
         g.renderOutline(cx, cy, cw, 100, Palette.PANEL_EDGE);
         boolean setup = canFound() || canClaim();
         String t1 = setup ? "Start your railway" : "You're not on a railway company";

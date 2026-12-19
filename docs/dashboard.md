@@ -63,3 +63,13 @@ deleted and re-created id is not silently inherited. Only the seated player rece
 
 Evidence: GameTest (console view is only its company's data; staff/admin/uid access rules); Screenshots workflow scenes `10*`.
 Not verified: multiplayer seating with two clients; large networks; the focus click path on a real mouse (the showcase starts focus directly).
+
+## Founding and claiming a railway
+No server admin is needed to start a railway. **Found a company** is offered to anyone when BorderLink is absent (unclaimed space is open), and, with BorderLink,
+to an administrator of a country, who founds it in that country. The founder then **claims** what the company runs by clicking a grey (unclaimed) route, station
+or depot and pressing Claim (a route brings its depots and stations), or Claim everything unclaimed. With BorderLink the asset must lie in a country the
+claimer administers; space outside every territory is open. Anything built later in MTR is automatically the builder's company's.
+
+A player can belong to several companies: the list shows **My companies** first and claims go to the company being acted as. A server admin sees only their own
+companies by default; **Admin view** (remembered per client in `config/railwaylink-client.txt`) shows every company, and actions on someone else's company are logged
+"as server admin".
