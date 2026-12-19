@@ -37,9 +37,11 @@ final class MapData {
         out.add("assets", assets);
         out.add("lines", lines);
         JsonArray routes = new JsonArray();
+        var scope = new RouteScope(v.dimension());
         for (var r : MtrNetwork.routes(v.dimension())) {
             JsonObject j = new JsonObject();
             j.addProperty("kind", "route"); j.addProperty("hex", r.hexId()); j.addProperty("name", r.name());
+            scope.describe(j, r.ref().mtrId());
             var owner = reg.ownerOf(r.ref());
             boolean mayKnow = (v.serverAdmin() || owner.map(o -> o.members().containsKey(v.id())).orElse(false)) && (v.scope() == null || owner.map(o -> o.id().equals(v.scope())).orElse(true));
             if (owner.isPresent() && mayKnow) { j.addProperty("owner", owner.get().id()); j.addProperty("colour", owner.get().colour()); } else if (owner.isPresent()) j.addProperty("taken", true);
