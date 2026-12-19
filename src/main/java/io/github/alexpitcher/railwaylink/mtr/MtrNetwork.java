@@ -45,6 +45,8 @@ public final class MtrNetwork {
 
     public static boolean isAvailable(String dimension) { return SIMULATORS.containsKey(dimension); }
 
+    public static java.util.List<String> dimensions() { return java.util.List.copyOf(SIMULATORS.keySet()); }
+
 
     /** The id of the station a platform belongs to, or null (unknown dimension or platform not in a station). */
     public static Long stationOfPlatform(String dimension, long platformId) {
@@ -120,6 +122,36 @@ public final class MtrNetwork {
         double dx = p.getX() - x, dy = p.getY() - y, dz = p.getZ() - z;
         return dx * dx + dy * dy + dz * dz;
     }
+    /** On the simulator thread: the time of day of this departure now, or -1 if the siding or index no longer exists. */
+    public static long departureTimeOn(Simulator sim, long sidingId, int index) {
+        for (Depot d : sim.depots) for (Siding s : d.savedRails) if (s.getId() == sidingId) {
+            long[] deps = DataAccess.departuresOf(s);
+            return index >= 0 && index < deps.length ? deps[index] : -1;
+        }
+        return -1;
+    }
+
+    /** Milliseconds until this departure next occurs, or -1 if the siding or index no longer exists (a control left over from an old timetable). */
+    public static long untilDeparture(String dimension, long sidingId, int index) {
+        return query(dimension, sim -> {
+            long t = departureTimeOn(sim, sidingId, index);
+            return t < 0 ? -1L : Math.floorMod(t - sim.getCurrentMillis(), sim.getGameMillisPerDay());
+        }).orElse(-1L);
+    }
+
+    /** Which occurrence a control requested now is for, or null if MTR cannot be asked (the control then stays unpinned). */
+    public static io.github.alexpitcher.railwaylink.core.cancel.Pins.Pin pinFor(String dimension, long sidingId, int index) {
+        return query(dimension, sim -> {
+            long t = departureTimeOn(sim, sidingId, index);
+            if (t < 0) return null;
+            long perDay = sim.getGameMillisPerDay(), now = sim.getCurrentMillis();
+            return new io.github.alexpitcher.railwaylink.core.cancel.Pins.Pin(now + Math.floorMod(t - now, perDay), t);
+        }).orElse(null);
+    }
+
+    /** Forgets every simulator reference: a new server must not read the previous one's data. MTR re-registers its simulators as they run. */
+    public static void reset() { SIMULATORS.clear(); SIM_THREADS.clear(); }
+
     /** The id of the depot whose sidings include {@code sidingId}, or null (unknown dimension, or a siding with no depot). */
     public static Long depotOfSiding(String dimension, long sidingId) {
         return query(dimension, sim -> {

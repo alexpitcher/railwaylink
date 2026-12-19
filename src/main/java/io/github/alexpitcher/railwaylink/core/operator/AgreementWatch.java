@@ -20,6 +20,9 @@ public final class AgreementWatch {
     private final Set<String> warned = new HashSet<>(), expired = new HashSet<>();
 
     /** Agreements that entered their warning window, or lapsed within the last ten minutes, since the last call. Revoked ones are never reported. */
+    /** A new server starts with nothing warned or expired. */
+    public synchronized void reset() { warned.clear(); expired.clear(); }
+
     public synchronized List<Notice> check(OperatorRegistry reg, long now) {
         List<Notice> out = new ArrayList<>();
         for (Agreement a : reg.agreements()) {
