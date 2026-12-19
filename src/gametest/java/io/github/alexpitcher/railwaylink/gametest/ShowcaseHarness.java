@@ -165,6 +165,9 @@ public final class ShowcaseHarness {
         }));
         job(120, () -> {});
         shoot("08_country_selector");
+        job(2, () -> screen().showcaseExpandAll());
+        job(20, () -> {});
+        shoot("08b_tree_expanded");
         job(2, () -> screen().showcaseCountry("fr"));
         job(20, () -> {});
         shoot("09_country_filtered");

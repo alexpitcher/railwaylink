@@ -104,6 +104,7 @@ public final class DashboardScreen extends Screen {
     JsonObject snapshot() { return snap; }
     boolean snapshotAdmin() { return admin(); }
     public void showcaseSelect(String kind, String id) { selKind = kind; selId = id; if (kind.equals("operator")) curOperator = id; insp.scroll = 0; if (!wide) showDetails = true; rebuild(); }
+    public void showcaseExpandAll() { for (JsonElement e : arr(snap, "operators")) { String id = s(e.getAsJsonObject(), "id"); expanded.add("op:" + id); for (String k : new String[]{"station", "route", "depot"}) expanded.add("grp:" + id + ":" + k); } rebuild(); }
     public void showcaseCountry(String c) { countryScope = c; list.scroll = 0; rebuild(); }
     public void showcaseOpenCompanyForm() { minecraft.setScreen(new CompanyForm(this, null)); }
 
@@ -210,6 +211,14 @@ public final class DashboardScreen extends Screen {
             case "@none" -> s(o, "country").isEmpty();
             default -> s(o, "country").equals(countryScope);
         };
+    }
+
+    /** The country scope narrows the map as it does the list: foreign companies and, under a country, unowned assets are not drawn. */
+    private boolean assetInScope(JsonObject a) {
+        if (countryScope.isEmpty()) return true;
+        if (!a.has("owner")) return countryScope.equals("@none");
+        var o = operator(s(a, "owner"));
+        return o != null && inScope(o);
     }
 
     private boolean bl() { return snap.has("borderlink") && snap.getAsJsonObject("borderlink").get("available").getAsBoolean(); }
@@ -493,6 +502,7 @@ public final class DashboardScreen extends Screen {
                 var a = e.getAsJsonObject();
                 boolean owned = a.has("owner");
                 if (unassignedOnly && (owned || a.has("taken"))) continue;
+                if (!assetInScope(a)) continue;
                 int col = owned ? Palette.opaque(a.get("colour").getAsInt()) : Palette.UNOWNED;
                 int ax0 = (int) view.toScreenX(a.get("minX").getAsInt()), ay0 = (int) view.toScreenY(a.get("minZ").getAsInt());
                 int ax1 = Math.max(ax0 + 6, (int) view.toScreenX(a.get("maxX").getAsInt() + 1)), ay1 = Math.max(ay0 + 6, (int) view.toScreenY(a.get("maxZ").getAsInt() + 1));
@@ -522,6 +532,7 @@ public final class DashboardScreen extends Screen {
         if (!snap.has("map")) return null;
         for (JsonElement e : arr(snap.getAsJsonObject("map"), "assets")) {
             var a = e.getAsJsonObject();
+            if (!assetInScope(a)) continue;
             int ax0 = (int) view.toScreenX(a.get("minX").getAsInt()), ay0 = (int) view.toScreenY(a.get("minZ").getAsInt());
             int ax1 = Math.max(ax0 + 6, (int) view.toScreenX(a.get("maxX").getAsInt() + 1)), ay1 = Math.max(ay0 + 6, (int) view.toScreenY(a.get("maxZ").getAsInt() + 1));
             if (sx >= ax0 - 2 && sx <= ax1 + 2 && sy >= ay0 - 2 && sy <= ay1 + 2) return a;
