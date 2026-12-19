@@ -88,7 +88,7 @@ public final class DashboardNet {
     }
 
     public static DashboardService.Viewer viewerOf(ServerPlayer p, String scope) {
-        return new DashboardService.Viewer(p.getUUID(), p.getUUID().toString(), io.github.alexpitcher.railwaylink.Authority.isAdmin(p), MtrNetwork.dimensionId(p.level().dimension().location().toString()), scope == null || scope.isEmpty() ? null : scope);
+        return new DashboardService.Viewer(p.getUUID(), p.getUUID().toString(), io.github.alexpitcher.railwaylink.Authority.isAdmin(p), MtrNetwork.dimensionId(p.level().dimension().location().toString()), scope == null || scope.isEmpty() ? null : scope, io.github.alexpitcher.railwaylink.compat.BorderLinkCountries.directory().administeredBy(p));
     }
 
     /** Builds the reply to a request. Separate from the packet plumbing so it can be tested. */

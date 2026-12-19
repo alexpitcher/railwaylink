@@ -51,17 +51,53 @@ public final class AdminActions {
         return null;
     }
 
+    /** Tests install their own. */
+    public static final java.util.concurrent.atomic.AtomicReference<java.util.function.Supplier<net.minecraft.server.MinecraftServer>> SERVER = new java.util.concurrent.atomic.AtomicReference<>(net.minecraftforge.server.ServerLifecycleHooks::getCurrentServer);
+
+    /** The BorderLink country with this id, when BorderLink is present. */
+    static java.util.Optional<io.github.alexpitcher.railwaylink.compat.BorderLinkCountries.Country> country(String id) {
+        var dir = io.github.alexpitcher.railwaylink.compat.BorderLinkCountries.directory();
+        if (id == null || id.isEmpty() || !dir.available()) return java.util.Optional.empty();
+        return dir.all(SERVER.get().get()).stream().filter(c -> c.id().equals(id)).findFirst();
+    }
+
+    /** May this viewer put a company in (or move it to) this BorderLink country? "" (no country) is the server administrator's alone to set. */
+    private static String countryRefusal(DashboardService.Viewer v, String country) {
+        if (country.isEmpty()) return v.serverAdmin() ? null : "Only a server administrator can remove a company's country.";
+        if (country(country).isEmpty()) return "BorderLink has no country " + country + ".";
+        if (!v.serverAdmin() && !v.countries().contains(country)) return "You do not administer " + country + " in BorderLink.";
+        return null;
+    }
+
+    /** What the form may offer: whether BorderLink is present, and the countries this viewer may put a company in. */
+    static JsonObject borderlink(DashboardService.Viewer v) {
+        var dir = io.github.alexpitcher.railwaylink.compat.BorderLinkCountries.directory();
+        JsonObject j = new JsonObject();
+        j.addProperty("available", dir.available());
+        JsonArray cs = new JsonArray();
+        if (dir.available()) for (var c : dir.all(SERVER.get().get())) {
+            if (!v.serverAdmin() && !v.countries().contains(c.id())) continue;
+            JsonObject o = new JsonObject(); o.addProperty("id", c.id()); o.addProperty("name", c.name()); o.addProperty("colour", c.colour()); cs.add(o);
+        }
+        j.add("countries", cs);
+        return j;
+    }
+
     public static JsonObject act(DashboardService.Viewer v, String type, JsonObject req) {
         var reg = ServerState.operators();
         long now = System.currentTimeMillis();
         String actor = v.label();
         switch (type) {
             case "operator_create" -> {
-                String bad = refusal(v, true, null);
+                String country = req.has("country") ? str(req, "country") : "";
+                String bad = v.scope() != null ? refusal(v, true, null) : null;
+                if (bad == null && !v.serverAdmin() && country.isEmpty()) bad = "Only a server administrator can create a company without a BorderLink country.";
+                if (bad == null && !country.isEmpty()) bad = countryRefusal(v, country);
                 if (bad != null) return result(false, bad);
                 String id = str(req, "id"), name = str(req, "name");
                 Result r = reg.create(actor, id, name, now);
                 if (r == Result.OK && req.has("colour")) reg.edit(actor, id, name, req.get("colour").getAsInt(), now);
+                if (r == Result.OK && !country.isEmpty()) reg.setCountry(actor, id, country, now);
                 if (r == Result.INVALID_ID) return result(false, "The id must be 2-24 characters: lowercase letters, digits, - or _. The name cannot be empty.");
                 if (r == Result.ALREADY_EXISTS) return result(false, "An operator called " + id + " already exists.");
                 if (v.id() != null) reg.setMember(actor, id, v.id(), Role.ADMIN, now); // the creator runs it; they can still add others
@@ -78,7 +114,9 @@ public final class AdminActions {
                 if (reg.get(id).isEmpty()) return result(false, "No such operator.");
                 String bad = refusal(v, false, id);
                 if (bad != null) return result(false, bad);
+                if (req.has("country")) { String cb = countryRefusal(v, str(req, "country")); if (cb != null) return result(false, cb); }
                 Result r = reg.edit(actor, id, str(req, "name"), req.has("colour") ? req.get("colour").getAsInt() : -1, now);
+                if (r == Result.OK && req.has("country")) reg.setCountry(actor, id, str(req, "country"), now);
                 return result(r == Result.OK, message(r, "Saved " + id + "."));
             }
             case "member_set", "member_remove" -> {
