@@ -107,6 +107,7 @@ public final class DashboardScreen extends Screen {
     boolean snapshotAdmin() { return admin(); }
     public void showcaseSelect(String kind, String id) { selKind = kind; selId = id; if (kind.equals("operator")) curOperator = id; insp.scroll = 0; if (!wide) showDetails = true; rebuild(); }
     public void showcaseExpandAll() { for (JsonElement e : arr(snap, "operators")) { String id = s(e.getAsJsonObject(), "id"); expanded.add("op:" + id); for (String k : new String[]{"station", "route", "depot"}) expanded.add("grp:" + id + ":" + k); } rebuild(); }
+    public void showcaseTab(String t) { tab = t; insp.scroll = 0; rebuild(); }
     public void showcaseCountry(String c) { countryScope = c; list.scroll = 0; rebuild(); }
     public void showcaseOpenCompanyForm() { minecraft.setScreen(new CompanyForm(this, null)); }
 
@@ -352,7 +353,7 @@ public final class DashboardScreen extends Screen {
         if (selKind.equals("operator")) { var o = operator(selId); if (o != null) { operatorInspector(o); return; } }
         head(insp, admin() ? "Setup" : "Inspector");
         if (admin()) checklist(); else add(insp, "Select a company, depot or station.", Palette.TEXT_DIM);
-        if (admin()) add(insp, "You administer everything here.", Palette.TEXT_DIM);
+
     }
 
     /** The first-run path, step by step, with what is still to do counted from the live snapshot. */
@@ -376,29 +377,77 @@ public final class DashboardScreen extends Screen {
         add(insp, admin() ? "Click a grey item and press Assign." : "An administrator assigns them from a Railway Administration block.", Palette.TEXT_DIM);
     }
 
+    private String tab = "info";   // info | assets | deals | staff: one inspector, shared selection, the tab is only which part of the company is shown
+
+    private void tabs() {
+        String[][] ts = {{"info", "Info"}, {"assets", "Assets"}, {"deals", "Deals"}, {"staff", "Staff"}};
+        Row r = add(insp, "", 0);
+        int[] ws = {34, 42, 38, 38};
+        for (int i = ts.length - 1; i >= 0; i--) {
+            final String key = ts[i][0];
+            var b = btn(r, (tab.equals(key) ? "> " : "") + ts[i][1], ws[i] + (tab.equals(key) ? 8 : 0), x -> { tab = key; insp.scroll = 0; rebuild(); });
+            b.active = !tab.equals(key);
+        }
+    }
+
+    private int activeServices(JsonObject o) {
+        int n = 0;
+        for (JsonElement d : arr(o, "depots")) for (JsonElement t : arr(d.getAsJsonObject(), "trains")) if (!s(t.getAsJsonObject(), "state").equals("parked")) n++;
+        return n;
+    }
+
     private void operatorInspector(JsonObject o) {
         String id = s(o, "id");
         boolean manage = o.get("canManage").getAsBoolean();
-        Row title = new Row(s(o, "name"), Palette.TEXT, o.get("colour").getAsInt(), null, false, false); insp.rows.add(title);
+        insp.rows.add(new Row(s(o, "name"), Palette.TEXT, o.get("colour").getAsInt(), null, false, false));
+        tabs();
+        switch (tab) {
+            case "assets" -> operatorAssets(o);
+            case "deals" -> operatorDeals(o, id, manage);
+            case "staff" -> operatorStaff(o, id, manage);
+            default -> operatorInfo(o, id, manage);
+        }
+    }
+
+    private void operatorInfo(JsonObject o, String id, boolean manage) {
         add(insp, "id: " + id, Palette.TEXT_DIM);
         if (o.has("countryName")) add(insp, "country: " + s(o, "countryName"), Palette.TEXT_DIM);
+        head(insp, "Summary");
+        add(insp, arr(o, "stations").size() + " stations, " + arr(o, "routes").size() + " routes, " + arr(o, "depots").size() + " depots", Palette.TEXT);
+        add(insp, arr(o, "staff").size() + " staff", Palette.TEXT);
+        int running = activeServices(o);
+        add(insp, running + " services running now", running > 0 ? Palette.OK : Palette.TEXT_DIM);
+        int active = 0; long soonest = Long.MAX_VALUE;
+        for (JsonElement e : arr(snap, "agreements")) { var a = e.getAsJsonObject(); if ((s(a, "grantor").equals(id) || s(a, "grantee").equals(id)) && s(a, "state").equals("active")) { active++; long l = a.get("leftMillis").getAsLong(); if (l >= 0) soonest = Math.min(soonest, l); } }
+        add(insp, active + " active agreements" + (soonest < 86_400_000L ? ", one ends within a day" : ""), soonest < 86_400_000L ? Palette.WARN : Palette.TEXT);
+        if (arr(o, "depots").size() + arr(o, "stations").size() + arr(o, "routes").size() == 0) setupHint(o);
         if (manage) {
             Row r = add(insp, "", 0);
             btn(r, "Edit", 40, b -> minecraft.setScreen(new CompanyForm(this, o)));
             if (admin()) btn(r, "Delete", 46, b -> minecraft.setScreen(new ConfirmScreen(yes -> { minecraft.setScreen(this); if (yes) { var q = req("operator_delete"); q.addProperty("operator", id); send(q); selKind = ""; } }, Component.literal("Delete " + s(o, "name") + "?"), Component.literal("Its depots and stations become unassigned again. Agreements and scheduled operations of this company are removed."))));
         }
-        head(insp, "Staff");
+    }
+
+    private void operatorAssets(JsonObject o) {
+        String[] keys = {"stations", "routes", "depots"}, titles = {"Stations", "Routes", "Depots"}, kinds = {"station", "route", "depot"};
+        for (int k = 0; k < 3; k++) {
+            head(insp, titles[k] + " " + arr(o, keys[k]).size());
+            if (arr(o, keys[k]).size() == 0) add(insp, "None.", Palette.TEXT_DIM);
+            for (JsonElement e : arr(o, keys[k])) { var a = e.getAsJsonObject(); final String kind = kinds[k], hex = s(a, "hex"); insp.rows.add(new Row(s(a, "name"), Palette.TEXT, o.get("colour").getAsInt(), () -> selectAsset(kind, hex), false, false)); }
+        }
+        if (admin()) add(insp, "Select a grey item in the list to assign it here.", Palette.TEXT_DIM);
+    }
+
+    private void operatorStaff(JsonObject o, String id, boolean manage) {
         for (JsonElement e : arr(o, "staff")) {
             var m = e.getAsJsonObject();
             Row r = add(insp, s(m, "name") + "  " + s(m, "role").toLowerCase(Locale.ROOT), Palette.TEXT);
             if (manage) btn(r, "x", 16, b -> { var q = req("member_remove"); q.addProperty("operator", id); q.addProperty("player", s(m, "name")); send(q); }).setTooltip(Tooltip.create(Component.literal("Remove from staff")));
         }
         if (manage) btn(add(insp, "", 0), "+ Add player", 80, b -> minecraft.setScreen(new PlayerForm(this, id)));
-        head(insp, "Assets");
-        add(insp, arr(o, "depots").size() + " depots, " + arr(o, "stations").size() + " stations, " + arr(o, "routes").size() + " routes", Palette.TEXT_DIM);
-        if (arr(o, "depots").size() + arr(o, "stations").size() + arr(o, "routes").size() == 0) setupHint(o);
-        if (admin()) add(insp, "Select a grey item to assign it here.", Palette.TEXT_DIM);
-        head(insp, "Agreements");
+    }
+
+    private void operatorDeals(JsonObject o, String id, boolean manage) {
         int shown = 0;
         for (JsonElement e : arr(snap, "agreements")) {
             var a = e.getAsJsonObject();
@@ -414,6 +463,7 @@ public final class DashboardScreen extends Screen {
         }
         if (shown == 0) add(insp, "None. Agreements let another company hold services, use platforms or run over track.", Palette.TEXT_DIM);
         if (manage && !snap.has("scope")) btn(add(insp, "", 0), "+ Agreement", 80, b -> minecraft.setScreen(new AgreementForm(this, o)));
+
     }
 
     private void assetInspector() {
@@ -422,18 +472,28 @@ public final class DashboardScreen extends Screen {
         boolean owned = a.has("owner"), taken = a.has("taken");
         head(insp, selKind);
         insp.rows.add(new Row(s(a, "name"), Palette.TEXT, owned ? a.get("colour").getAsInt() : Palette.UNOWNED & 0xFFFFFF, null, false, false));
-        if (owned) add(insp, "Owner: " + s(a, "owner"), Palette.TEXT_DIM);
+        if (owned) { var ow = operator(s(a, "owner")); add(insp, "Owner: " + (ow == null ? s(a, "owner") : s(ow, "name")), Palette.TEXT_DIM); }
         else if (taken) add(insp, "Owned by another company.", Palette.TEXT_DIM);
         else add(insp, "Unassigned: nobody owns it yet.", Palette.WARN);
         if (admin()) {
             if (!owned && !taken) {
                 var co = curOperator == null ? null : operator(curOperator);
                 if (co != null) btn(add(insp, "", 0), "Assign to " + s(co, "name"), Math.min(insp.w - 6, 130), b -> assign("asset_assign", co)).active = true;
-                else add(insp, "Select a company first, then this item.", Palette.TEXT_DIM);
+                else { add(insp, "Assign it to:", Palette.TEXT_DIM); for (JsonElement oe : arr(snap, "operators")) { var oo = oe.getAsJsonObject(); btn(add(insp, "", 0), s(oo, "name"), Math.min(insp.w - 6, 130), b -> assign("asset_assign", oo)); } }
             } else if (owned) {
                 var co = operator(s(a, "owner"));
                 if (co != null) btn(add(insp, "", 0), "Release from " + s(co, "name"), Math.min(insp.w - 6, 130), b -> assign("asset_unassign", co));
             }
+        }
+        if (selKind.equals("station")) {
+            int n = 0;
+            for (JsonElement e : arr(snap, "agreements")) {
+                var ag = e.getAsJsonObject();
+                if (!s(ag, "station").equals(s(a, "name")) || !s(ag, "state").equals("active")) continue;
+                if (n++ == 0) head(insp, "Access agreements");
+                add(insp, (s(ag, "kind").equals("HOLD") ? "hold: " : "platforms: ") + s(ag, "grantor") + " > " + s(ag, "grantee"), Palette.TEXT);
+            }
+            if (n == 0 && owned) add(insp, "No agreements at this station.", Palette.TEXT_DIM);
         }
         if (selKind.equals("depot")) { var d = depotJson(selId); if (d != null) depotServices(d); }
     }
