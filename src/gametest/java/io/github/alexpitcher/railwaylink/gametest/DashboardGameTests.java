@@ -59,6 +59,7 @@ public class DashboardGameTests {
             // 2. the station operator sees its station and the visiting service it may hold; not the train operator's own panel
             var sb = DashboardService.snapshot(vb);
             if (operatorOf(sb, opa) != null || operatorOf(sb, opb) == null) { h.fail("Bob must see only his operator"); return; }
+            { var pl = operatorOf(sb, opb).getAsJsonArray("stations").get(0).getAsJsonObject().getAsJsonArray("platforms"); if (pl == null || pl.size() != 1 || pl.get(0).getAsJsonObject().getAsJsonArray("routes").size() < 1) { h.fail("station should list its one platform with the routes that stop there: " + pl); return; } }
             if (operatorOf(sb, opb).getAsJsonArray("stations").size() != 1) { h.fail("Bob's operator should list its station"); return; }
             var visiting = sb.getAsJsonArray("visiting");
             if (visiting.size() != 1 || !visiting.get(0).getAsJsonObject().get("via").getAsString().equals(ag.id())) { h.fail("Bob must see Alpha's service under his agreement: " + visiting); return; }

@@ -131,6 +131,13 @@ public final class DashboardScreen extends Screen {
     private JsonObject asset(String kind, String hex) {
         if (kind.equals("route")) { for (JsonElement e : arr(snap.has("map") ? snap.getAsJsonObject("map") : null, "routes")) if (s(e.getAsJsonObject(), "hex").equals(hex)) return e.getAsJsonObject(); return null; }
         for (JsonElement e : arr(snap.has("map") ? snap.getAsJsonObject("map") : null, "assets")) { var a = e.getAsJsonObject(); if (a.get("kind").getAsString().equals(kind) && a.get("hex").getAsString().equals(hex)) return a; } return null; }
+    private JsonObject stationJson(String hex) {
+        for (JsonElement oe : arr(snap, "operators")) for (JsonElement e : arr(oe.getAsJsonObject(), "stations")) if (s(e.getAsJsonObject(), "hex").equals(hex)) return e.getAsJsonObject();
+        var un = snap.has("unassigned") ? snap.getAsJsonObject("unassigned") : new JsonObject();
+        for (JsonElement e : arr(un, "stations")) if (s(e.getAsJsonObject(), "hex").equals(hex)) return e.getAsJsonObject();
+        return null;
+    }
+
     private JsonObject depotJson(String hex) {
         for (JsonElement o : arr(snap, "operators")) for (JsonElement d : arr(o.getAsJsonObject(), "depots")) if (d.getAsJsonObject().get("hex").getAsString().equals(hex)) return d.getAsJsonObject();
         for (JsonElement d : arr(snap, "visiting")) if (d.getAsJsonObject().get("hex").getAsString().equals(hex)) return d.getAsJsonObject();
@@ -485,6 +492,19 @@ public final class DashboardScreen extends Screen {
             } else if (owned) {
                 var co = operator(s(a, "owner"));
                 if (co != null) btn(add(insp, "", 0), "Release from " + s(co, "name"), Math.min(insp.w - 6, 130), b -> assign("asset_unassign", co));
+            }
+        }
+        if (selKind.equals("station")) {
+            JsonObject sj = stationJson(selId);
+            if (sj != null && sj.has("platforms")) {
+                head(insp, "Platforms " + arr(sj, "platforms").size());
+                if (arr(sj, "platforms").size() == 0) note("MTR has no platforms for this station yet.", Palette.TEXT_DIM);
+                for (JsonElement pe : arr(sj, "platforms")) {
+                    var pj = pe.getAsJsonObject();
+                    var rs = new StringBuilder();
+                    for (JsonElement r : arr(pj, "routes")) rs.append(rs.length() == 0 ? "" : ", ").append(r.getAsString());
+                    note("Platform " + s(pj, "name") + (rs.length() == 0 ? ": no routes" : ": " + rs), Palette.TEXT);
+                }
             }
         }
         if (selKind.equals("station")) {

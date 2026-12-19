@@ -205,6 +205,24 @@ public final class MtrNetwork {
         return out;
     }).orElse(List.of()); }
 
+    /** One platform of a station: its MTR name and the routes (by name) that stop there. */
+    public record PlatformInfo(String name, List<String> routes) {}
+
+    /** The platforms of a station read from live MTR data, by name, at most {@code limit}. Empty when the station or dimension is unknown. */
+    public static List<PlatformInfo> platformsOf(String dimension, long stationId, int limit) {
+        return query(dimension, sim -> {
+            List<PlatformInfo> out = new ArrayList<>();
+            for (var p : sim.platforms) {
+                if (p.area == null || p.area.getId() != stationId) continue;
+                java.util.TreeSet<String> routes = new java.util.TreeSet<>();
+                for (Route r : sim.routes) for (var rp : r.getRoutePlatforms()) if (rp.platform != null && rp.platform.getId() == p.getId()) routes.add(r.getName());
+                out.add(new PlatformInfo(p.getName(), List.copyOf(routes)));
+            }
+            out.sort(Comparator.comparing(PlatformInfo::name));
+            return out.size() > limit ? out.subList(0, limit) : out;
+        }).orElse(List.of());
+    }
+
     /** Ids of every siding whose depot runs at least one route calling at the station (unlike {@link #depotServesStation}, partial service counts). */
     public static List<Long> sidingsCallingAt(String dimension, long stationId) {
         return query(dimension, sim -> {
