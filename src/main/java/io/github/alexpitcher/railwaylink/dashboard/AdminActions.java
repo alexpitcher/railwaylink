@@ -178,7 +178,7 @@ public final class AdminActions {
                 if (ref == null) return result(false, "No such depot or station in this dimension.");
                 if (type.equals("asset_assign")) { String why = new Claims(v).refusal(ref); if (why != null) return result(false, why); }
                 Result r = type.equals("asset_assign") ? reg.assign(actor, id, ref, now) : reg.unassign(actor, id, ref, now);
-                return result(r == Result.OK, message(r, (type.equals("asset_assign") ? "Assigned to " : "Released from ") + reg.get(id).map(o -> o.name()).orElse(id) + "."));
+                return result(r == Result.OK, message(r, (type.equals("asset_assign") ? "Claimed for " : "Released from ") + reg.get(id).map(o -> o.name()).orElse(id) + "."));
             }
             case "asset_adopt", "asset_adopt_all" -> {
                 // One decision instead of many clicks: a route with the depots and stations it needs, or everything still unassigned here.
@@ -203,7 +203,7 @@ public final class AdminActions {
                 int taken = 0;
                 var claims = new Claims(v);
                 for (AssetRef ref : refs) if (claims.refusal(ref) == null && reg.assign(actor, id, ref, now) == Result.OK) taken++;
-                return result(taken > 0, taken == 0 ? "Nothing unassigned to take." : "Assigned " + taken + " item" + (taken == 1 ? "" : "s") + " to " + op.get().name() + ".");
+                return result(taken > 0, taken == 0 ? "Nothing unclaimed to take." : "Claimed " + taken + " item" + (taken == 1 ? "" : "s") + " for " + op.get().name() + ".");
             }
             case "agreement_grant" -> {
                 String grantor = str(req, "grantor"), grantee = str(req, "grantee"), kind = str(req, "kind");
