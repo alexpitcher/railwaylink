@@ -601,7 +601,7 @@ public final class DashboardScreen extends Screen {
     }
 
     private void service(JsonObject d, String action, JsonObject sv) {
-        var q = req("service"); q.addProperty("action", action); q.addProperty("depot", s(d, "hex")); q.addProperty("siding", sv.get("siding").getAsInt()); q.addProperty("index", sv.get("index").getAsInt()); q.addProperty("sid", s(sv, "sid")); q.addProperty("dep", sv.get("dep").getAsLong()); send(q);
+        var q = req("service"); q.addProperty("action", action); q.addProperty("depot", s(d, "hex")); q.addProperty("siding", sv.get("siding").getAsInt()); q.addProperty("index", sv.get("index").getAsInt()); q.addProperty("sid", s(sv, "sid")); q.addProperty("dep", sv.get("dep").getAsLong()); if (sv.has("due")) q.addProperty("due", sv.get("due").getAsLong()); send(q);
     }
 
     private void depotOp(String hex, String op) { var q = req("depot"); q.addProperty("op", op); q.addProperty("depot", hex); send(q); }

@@ -106,6 +106,7 @@ public class DashboardGameTests {
             String hex = d.get("hex").getAsString();
             String svc = "{\"type\":\"service\",\"depot\":\"" + hex + "\",\"siding\":" + siding + ",\"index\":%d,\"action\":\"%s\"}";
             java.util.function.BiFunction<Integer, String, String> svcf = (i, a) -> StaleIds.stamped(String.format(svc, i, a), dim, f.alphaSiding.getId(), i);
+            if (DashboardService.act(vb, req(svcf.apply(index + 3, "hold").replace("\"due\":", "\"due\":9"))).get("ok").getAsBoolean()) { h.fail("a hold pinned to a different occurrence must be refused as stale"); return; }
             if (!DashboardService.act(vb, req(svcf.apply(index, "hold"))).get("ok").getAsBoolean()) { h.fail("Bob should hold under the agreement"); return; }
             if (DashboardService.act(vb, req(svcf.apply(index + 1, "cancel"))).get("ok").getAsBoolean()) { h.fail("cancel is not delegated to the station operator"); return; }
             if (!DashboardService.act(va, req(svcf.apply(index + 2, "cancel"))).get("ok").getAsBoolean()) { h.fail("Alice should cancel her own service"); return; }
