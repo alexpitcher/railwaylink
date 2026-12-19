@@ -257,6 +257,24 @@ public final class OperatorRegistry {
         return InterchangeResult.UNKNOWN;
     }
 
+    public synchronized InterchangeResult removeInterchangeById(String actor, java.util.UUID player, boolean serverAdmin, String id, long now) {
+        for (Interchange i : interchanges) {
+            if (!i.id().equals(id)) continue;
+            if (!serverAdmin && !canManageAsset(player, i.a()) && !canManageAsset(player, i.b())) { record(now, actor, "denied", "remove interchange " + id); return InterchangeResult.DENIED; }
+            interchanges.remove(i);
+            record(now, actor, "interchange", "removed " + id);
+            return InterchangeResult.OK;
+        }
+        return InterchangeResult.UNKNOWN;
+    }
+
+    /** Drops links to a station MTR has confirmed gone. Returns how many. */
+    public synchronized int forgetInterchangesOf(AssetRef station, long now) {
+        int n = 0;
+        for (Interchange i : List.copyOf(interchanges)) if (i.touches(station)) { interchanges.remove(i); record(now, "mtr", "interchange", i.id() + " removed: " + station + " no longer exists"); n++; }
+        return n;
+    }
+
     private boolean canManageAsset(java.util.UUID player, AssetRef asset) {
         return ownerOf(asset).map(o -> { Role r = o.members.get(player); return r != null && r.canManage(); }).orElse(false);
     }

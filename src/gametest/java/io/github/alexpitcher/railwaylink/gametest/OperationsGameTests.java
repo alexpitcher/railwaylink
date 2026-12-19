@@ -5,6 +5,8 @@ import io.github.alexpitcher.railwaylink.RailwayLink;
 import io.github.alexpitcher.railwaylink.ServerState;
 import io.github.alexpitcher.railwaylink.core.operator.Role;
 import io.github.alexpitcher.railwaylink.mtr.MtrNetwork;
+import io.github.alexpitcher.railwaylink.core.board.Board;
+import java.util.List;
 import java.util.UUID;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -190,5 +192,38 @@ public class OperationsGameTests {
                 h.succeed();
             });
         });
+    }
+
+    /** On real MTR predictions, the planner picks exactly the earliest catchable boardable call and misses one second later, never a terminating or the passenger's own call. */
+    @GameTest(template = "empty", timeoutTicks = 800_000)
+    public static void connectionsPickTheEarliestCatchableCallOnRealPredictions(GameTestHelper h) {
+        TwoOperatorFixture.build(h, f -> {
+            String dim = f.sim.dimension;
+            var a = f.sim.stations.stream().filter(s -> s.getName().equals(f.stationA)).findFirst().orElseThrow();
+            var b = f.sim.stations.stream().filter(s -> s.getName().equals(f.stationB)).findFirst().orElseThrow();
+            awaitBoth(h, dim, a.getId(), b.getId(), 25, board -> {
+                var in = board.get(b.getId()); // arrive at the terminus B, change to what leaves A (B is where the fixture routes terminate; A is where they start)
+                var out = board.get(a.getId());
+                var inbound = in.stream().filter(i -> i.arrivalSeconds() >= 0).findFirst().orElse(null);
+                if (inbound == null || out.stream().noneMatch(o -> !o.terminating())) { h.fail("fixture should predict a boardable call at A and an arrival at B: in=" + in + " out=" + out); return; }
+                int checked = 0;
+                for (int walk : new int[] {15, 60, 120, 300, 900}) {
+                    long ready = inbound.arrivalSeconds() + walk;
+                    var expected = out.stream().filter(o -> !o.terminating() && o.secondsAway() >= ready && !o.sameCallAs(inbound)).mapToLong(Board.Arrival::secondsAway).min();
+                    var got = io.github.alexpitcher.railwaylink.core.interchange.Connections.plan(List.of(inbound), "A", walk, out);
+                    if (expected.isPresent() != !got.isEmpty() || (expected.isPresent() && got.get(0).change().secondsAway() != expected.getAsLong())) { h.fail("walk " + walk + ": expected " + expected + " got " + got + " on " + out); return; }
+                    if (!got.isEmpty()) { checked++; if (got.get(0).change().terminating()) { h.fail("offered a terminating call"); return; } }
+                }
+                if (checked == 0) { h.fail("no walking time produced a catchable connection on real data, so nothing was proven: arrival " + inbound.arrivalSeconds() + " out=" + out); return; }
+                h.succeed();
+            });
+        });
+    }
+
+    private static void awaitBoth(GameTestHelper h, String dim, long a, long b, int tries, java.util.function.Consumer<java.util.Map<Long, List<io.github.alexpitcher.railwaylink.core.board.Board.Arrival>>> then) {
+        var board = MtrNetwork.arrivalsFor(dim, List.of(a, b), 24);
+        if (!board.getOrDefault(a, List.of()).isEmpty() && !board.getOrDefault(b, List.of()).isEmpty()) { then.accept(board); return; }
+        if (tries <= 0) { h.fail("MTR gave no predictions at both stations"); return; }
+        h.runAfterDelay(10, () -> awaitBoth(h, dim, a, b, tries - 1, then));
     }
 }

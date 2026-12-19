@@ -103,6 +103,7 @@ public final class RailwayCommands {
                 .then(Commands.literal("interchange")
                         .then(Commands.literal("list").executes(c -> interchangeList(c)))
                         .then(Commands.literal("add").then(Commands.argument("a", StringArgumentType.string()).then(Commands.argument("b", StringArgumentType.string()).then(Commands.argument("seconds", IntegerArgumentType.integer(1, 3600)).executes(c -> interchangeEdit(c, true))))))
+                        .then(Commands.literal("delete").then(Commands.argument("id", StringArgumentType.word()).executes(c -> interchangeDelete(c))))
                         .then(Commands.literal("remove").then(Commands.argument("a", StringArgumentType.string()).then(Commands.argument("b", StringArgumentType.string()).executes(c -> interchangeEdit(c, false))))))
                 .then(Commands.literal("connections").then(Commands.argument("station", StringArgumentType.string()).executes(c -> connections(c))))
                 .then(Commands.literal("announce").requires(s -> s.hasPermission(2))
@@ -456,9 +457,21 @@ public final class RailwayCommands {
         return 0;
     }
 
+    /** Removes a link by its durable id, which works even when MTR no longer has one of its stations. */
+    private static int interchangeDelete(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+        var s = c.getSource();
+        String id = StringArgumentType.getString(c, "id");
+        switch (reg().removeInterchangeById(actorLabel(s), actorId(s), s.hasPermission(2), id, now())) {
+            case OK -> { return say(c, "Interchange " + id + " removed."); }
+            case DENIED -> fail(c, "Only an administrator of an operator that owns one of its stations (or a server admin) can remove " + id + ".");
+            default -> fail(c, "No interchange " + id + ".");
+        }
+        return 0;
+    }
+
     private static int interchangeList(CommandContext<CommandSourceStack> c) {
         int n = 0;
-        for (var i : reg().interchanges()) { say(c, i.id() + ": " + stationName(i.a()) + " <-> " + stationName(i.b()) + ", " + i.walkSeconds() + " s"); n++; }
+        for (var i : reg().interchanges()) { say(c, i.id() + " [" + i.a().dimension() + "]: " + stationName(i.a()) + " <-> " + stationName(i.b()) + ", " + i.walkSeconds() + " s"); n++; }
         if (n == 0) say(c, "No interchanges defined.");
         return n;
     }
@@ -468,14 +481,18 @@ public final class RailwayCommands {
         var station = oneStation(c, StringArgumentType.getString(c, "station"));
         var links = reg().interchangesOf(station.ref());
         if (links.isEmpty()) { say(c, station.name() + " has no interchanges. Define one with /railwaylink interchange add."); return 0; }
-        var arrivals = MtrNetwork.arrivals(station.ref().dimension(), station.ref().mtrId(), 6);
+        var wanted = new java.util.LinkedHashSet<Long>();
+        wanted.add(station.ref().mtrId());
+        for (var link : links) wanted.add(link.other(station.ref()).mtrId());
+        var board = MtrNetwork.arrivalsFor(station.ref().dimension(), wanted, 12); // one pass: every time shares one basis
+        var arrivals = board.getOrDefault(station.ref().mtrId(), List.of());
         int n = 0;
         for (var link : links) {
             var other = link.other(station.ref());
-            String otherName = stationName(other);
-            var plan = io.github.alexpitcher.railwaylink.core.interchange.Connections.plan(arrivals, otherName, link.walkSeconds(), MtrNetwork.arrivals(other.dimension(), other.mtrId(), 12), false);
+            String otherName = other.equals(station.ref()) ? station.name() + " (platform change)" : stationName(other);
+            var plan = io.github.alexpitcher.railwaylink.core.interchange.Connections.plan(arrivals, otherName, link.walkSeconds(), board.getOrDefault(other.mtrId(), List.of()));
             for (var k : plan) {
-                say(c, k.from().routeName() + " (due " + k.from().secondsAway() + " s) -> walk " + k.walkSeconds() + " s to " + otherName + " -> " + k.change().routeName() + " to " + k.change().destination() + " in " + k.change().secondsAway() + " s (wait " + k.waitSeconds() + " s)");
+                say(c, k.from().routeName() + " (arrives in " + k.from().arrivalSeconds() + " s) -> walk " + k.walkSeconds() + " s to " + otherName + " -> " + k.change().routeName() + " to " + k.change().destination() + " in " + k.change().secondsAway() + " s (wait " + k.waitSeconds() + " s)");
                 n++;
             }
         }
