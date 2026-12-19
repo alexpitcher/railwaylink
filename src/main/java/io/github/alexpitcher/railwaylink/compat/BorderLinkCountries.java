@@ -18,10 +18,15 @@ import net.minecraft.server.level.ServerPlayer;
 public final class BorderLinkCountries {
     public record Country(String id, String name, int colour) {}
 
+    /** One rectangle of a country's territory in a Minecraft dimension id such as minecraft:overworld. */
+    public record Border(String country, int minX, int minZ, int maxX, int maxZ) {}
+
     /** What the rest of the mod sees. Replaceable so tests can stand in for BorderLink. */
     public interface Directory {
         boolean available();
         List<Country> all(MinecraftServer server);
+        /** Territory rectangles in a dimension, at most {@code limit}. */
+        default List<Border> borders(MinecraftServer server, String minecraftDimension, int limit) { return List.of(); }
         /** Countries this player may administer in BorderLink (all of them for a BorderLink administrator). */
         Set<String> administeredBy(ServerPlayer player);
     }
@@ -64,6 +69,25 @@ public final class BorderLinkCountries {
                     out.add(new Country((String) c.getClass().getMethod("id").invoke(c), (String) c.getClass().getMethod("displayName").invoke(c), (Integer) c.getClass().getMethod("colour").invoke(c)));
                 }
                 out.sort((a, b) -> a.name().compareToIgnoreCase(b.name()));
+                return out;
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+                return List.of();
+            }
+        }
+
+        @Override public List<Border> borders(MinecraftServer server, String dimension, int limit) {
+            if (!loaded()) return List.of();
+            try {
+                Object territory = data(server).getClass().getMethod("territory").invoke(data(server));
+                Object registry = territory.getClass().getMethod("map").invoke(territory);
+                List<?> regions = (List<?>) registry.getClass().getMethod("regions").invoke(registry);
+                List<Border> out = new ArrayList<>();
+                for (Object r : regions) {
+                    if (out.size() >= limit) break;
+                    if (!dimension.equals(r.getClass().getMethod("dimension").invoke(r))) continue;
+                    Object rect = r.getClass().getMethod("rect").invoke(r);
+                    out.add(new Border((String) r.getClass().getMethod("countryId").invoke(r), (Integer) rect.getClass().getMethod("minX").invoke(rect), (Integer) rect.getClass().getMethod("minZ").invoke(rect), (Integer) rect.getClass().getMethod("maxX").invoke(rect), (Integer) rect.getClass().getMethod("maxZ").invoke(rect)));
+                }
                 return out;
             } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
                 return List.of();
