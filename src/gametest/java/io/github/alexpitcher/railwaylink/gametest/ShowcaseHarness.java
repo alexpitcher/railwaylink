@@ -52,8 +52,11 @@ public final class ShowcaseHarness {
 
     private ShowcaseHarness() {}
 
-    private static void job(int delay, Runnable r) { JOBS.add(new Job(delay, () -> { r.run(); return true; })); }
-    private static void until(int delay, BooleanSupplier ok) { JOBS.add(new Job(delay, ok)); }
+    private static int steps;
+    private static void server(Runnable r) { mc().getSingleplayerServer().execute(r); }
+    private static void job(int delay, Runnable r) { final int n = ++steps; JOBS.add(new Job(delay, () -> { LOG.info("showcase step {} runs", n); r.run(); return true; })); }
+    private static void until(int delay, BooleanSupplier ok) { final int n = ++steps; JOBS.add(new Job(delay, () -> { boolean r = ok.getAsBoolean(); if (r) LOG.info("showcase wait {} satisfied", n); return r; })); }
+    private static final org.apache.logging.log4j.Logger LOG = org.apache.logging.log4j.LogManager.getLogger("RailwayLinkShowcase");
 
     private static Minecraft mc() { return Minecraft.getInstance(); }
     private static ServerLevel level() { return mc().getSingleplayerServer().overworld(); }
@@ -80,7 +83,9 @@ public final class ShowcaseHarness {
 
     private static Viewer owner() { return new Viewer(mc().player.getUUID(), "owner", true, fixture.sim.dimension); }
 
-    private static void act(String json) {
+    private static void act(String json) { server(() -> actNow(json)); }
+
+    private static void actNow(String json) {
         var r = DashboardService.act(owner(), com.google.gson.JsonParser.parseString(json).getAsJsonObject());
         if (!r.get("ok").getAsBoolean()) failure = "action failed: " + json + " -> " + r;
     }
@@ -99,14 +104,14 @@ public final class ShowcaseHarness {
 
     private static void script() {
         job(60, () -> {
-            level().setBlockAndUpdate(ADMIN, Content.RAILWAY_ADMIN.get().defaultBlockState());
+            server(() -> level().setBlockAndUpdate(ADMIN, Content.RAILWAY_ADMIN.get().defaultBlockState()));
             mc().options.pauseOnLostFocus = false;
         });
-        job(10, () -> DashboardNet.open(mc().getSingleplayerServer().getPlayerList().getPlayers().get(0), ADMIN));
+        job(10, () -> server(() -> { String err = DashboardNet.open(mc().getSingleplayerServer().getPlayerList().getPlayers().get(0), ADMIN); if (err != null) failure = "open refused: " + err; }));
         until(10, () -> screen() != null);
         job(60, () -> {});
         shoot("01_first_run_empty_world");
-        job(5, () -> TwoOperatorFixture.build(stage(), f -> fixture = f));
+        job(5, () -> server(() -> TwoOperatorFixture.build(stage(), f -> fixture = f)));
         until(20, () -> fixture != null || failure != null);
         job(100, () -> {});
         shoot("02_network_unassigned");
@@ -114,7 +119,7 @@ public final class ShowcaseHarness {
         job(2, () -> act("{\"type\":\"operator_create\",\"id\":\"red-line\",\"name\":\"Red Express\",\"colour\":" + 0xE5484D + "}"));
         job(60, () -> {});
         shoot("03_companies_created");
-        job(2, () -> {
+        job(2, () -> server(() -> {
             var reg = io.github.alexpitcher.railwaylink.ServerState.operators();
             String dim = fixture.sim.dimension;
             var alpha = fixture.sim.depots.stream().filter(d -> d.getName().equals(fixture.alphaDepot)).findFirst().orElseThrow();
@@ -123,7 +128,7 @@ public final class ShowcaseHarness {
             reg.assign("showcase", "blue-line", new AssetRef(AssetRef.Kind.DEPOT, dim, alpha.getId()), 0);
             reg.assign("showcase", "red-line", new AssetRef(AssetRef.Kind.DEPOT, dim, beta.getId()), 0);
             reg.assign("showcase", "blue-line", new AssetRef(AssetRef.Kind.ROUTE, dim, fixture.alphaRoute.getId()), 0);
-        });
+        }));
         job(60, () -> screen().showcaseSelect("operator", "blue-line"));
         job(20, () -> {});
         shoot("04_company_inspector_map");
@@ -172,6 +177,6 @@ public final class ShowcaseHarness {
         Job j = JOBS.peek();
         if (j == null) return;
         if (waited < j.delay()) { waited++; return; }
-        if (j.run().getAsBoolean()) { JOBS.poll(); waited = 0; } else if (++waited > j.delay() + 6000) { failure = "timed out waiting for a showcase step"; }
+        if (j.run().getAsBoolean()) { JOBS.poll(); waited = 0; } else if (++waited > j.delay() + 6000) { failure = "timed out waiting for showcase wait step " + steps + " of " + JOBS.size() + " remaining"; }
     }
 }
