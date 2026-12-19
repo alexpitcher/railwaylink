@@ -380,7 +380,13 @@ public final class DashboardScreen extends Screen {
         step(rt > 0 ? "Assign routes (" + rt + " left)" : "Assign routes", rt == 0 && companies > 0);
         add(insp, "", 0);
         note(companies == 0 ? "Press + Create company at the bottom left of the list." : "Pick a company, then click a grey item and press Assign.", Palette.TEXT_DIM);
-        note("Then bind a workstation to the company to run its services.", Palette.TEXT_DIM);
+        if (companies == 0 && admin()) {
+            tip(btn(add(insp, "", 0), "Quick start", 80, b -> {
+                var q = req("operator_create"); q.addProperty("id", "my-railway"); q.addProperty("name", "My Railway"); q.addProperty("colour", 0x4FA3FF); send(q);
+                var a = req("asset_adopt_all"); a.addProperty("operator", "my-railway"); send(a);
+            }), "Create a company called My Railway and give it every depot, station and route (rename or split later)");
+        }
+        note("Then place a Control Room Console and sneak + right-click it to run the company's services.", Palette.TEXT_DIM);
     }
 
     private void step(String text, boolean done) { add(insp, (done ? "[x] " : "[ ] ") + text, done ? Palette.OK : Palette.TEXT); }
