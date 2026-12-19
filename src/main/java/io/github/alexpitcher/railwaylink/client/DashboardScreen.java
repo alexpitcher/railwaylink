@@ -63,7 +63,7 @@ public final class DashboardScreen extends Screen {
                 int tx = x + 3;
                 if (r.swatch >= 0) { g.fill(tx, ry + 4, tx + 8, ry + 12, Palette.opaque(r.swatch)); tx += 12; }
                 int bw = 0; for (Button b : r.buttons) bw += b.getWidth() + 2;
-                g.drawString(font, font.plainSubstrByWidth(r.text, Math.max(10, x + w - tx - bw - 2)), tx, ry + 4, r.header ? Palette.TEXT_DIM : r.colour);
+                g.drawString(font, ellipsis(r.text, Math.max(10, x + w - tx - bw - 2)), tx, ry + 4, r.header ? Palette.TEXT_DIM : r.colour);
             }
             g.disableScissor();
             int content = rows.size() * ROW;
@@ -88,6 +88,9 @@ public final class DashboardScreen extends Screen {
     private final MapView view = new MapView();
     private int mapX, mapY, mapW, mapH;
     private boolean panning; private double pressX, pressY; private boolean moved;
+    private boolean wide, showDetails;   // below 520 px the inspector takes the map's place instead of vanishing
+
+    private String ellipsis(String t, int w) { return font.width(t) <= w ? t : font.plainSubstrByWidth(t, Math.max(0, w - font.width("...")), false) + "..."; }
 
     public DashboardScreen(BlockPos pos) {
         super(Component.literal("Railway Administration"));
@@ -97,7 +100,7 @@ public final class DashboardScreen extends Screen {
     public BlockPos pos() { return pos; }
 
     // Hooks for the dev screenshot harness: they only do what a click would (select a row, open the form).
-    public void showcaseSelect(String kind, String id) { selKind = kind; selId = id; if (kind.equals("operator")) curOperator = id; insp.scroll = 0; rebuild(); }
+    public void showcaseSelect(String kind, String id) { selKind = kind; selId = id; if (kind.equals("operator")) curOperator = id; insp.scroll = 0; if (!wide) showDetails = true; rebuild(); }
     public void showcaseOpenCompanyForm() { minecraft.setScreen(new CompanyForm(this, null)); }
 
     public void update(JsonObject reply) {
@@ -131,18 +134,20 @@ public final class DashboardScreen extends Screen {
 
     @Override protected void init() {
         initialised = true;
-        boolean wide = width >= 520;
+        wide = width >= 520;
         int sideW = Math.max(110, Math.min(180, width * 28 / 100));
         int rightW = wide ? Math.max(150, Math.min(220, width * 26 / 100)) : 0;
         search = new EditBox(font, MARGIN, TOP, sideW, 18, Component.literal("Search"));
-        search.setHint(Component.literal("Search companies, depots, stations").withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
+        search.setHint(Component.literal(sideW < 150 ? "Search" : "Search companies, depots, stations").withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
         search.setResponder(t -> { list.scroll = 0; rebuild(); });
         list.x = MARGIN + 2; list.y = TOP + 24; list.w = sideW - 6; list.h = height - BOTTOM - 6 - list.y - 24;
         mapX = MARGIN + sideW + MARGIN;
         mapW = (wide ? width - MARGIN - rightW - MARGIN : width - MARGIN) - mapX;
         mapY = TOP; mapH = height - BOTTOM - 6 - TOP;
         view.setViewport(mapX, mapY, Math.max(40, mapW), mapH);
-        insp.x = width - MARGIN - rightW + 2; insp.y = TOP + 2; insp.w = Math.max(0, rightW - 8); insp.h = height - BOTTOM - 6 - TOP - 2;
+        insp.y = TOP + 2; insp.h = height - BOTTOM - 6 - TOP - 2;
+        if (wide) { insp.x = width - MARGIN - rightW + 2; insp.w = Math.max(0, rightW - 8); }
+        else { insp.x = mapX + 2; insp.w = Math.max(0, mapW - 8); }
         rebuild();
     }
 
@@ -161,17 +166,19 @@ public final class DashboardScreen extends Screen {
         clearWidgets();
         list.rows.clear(); insp.rows.clear();
         addRenderableWidget(search);
-        if (width < 520) { insp.w = 0; }
         if (!snap.has("operators")) { layoutAll(); return; }
         buildList();
-        if (insp.w > 0) buildInspector();
+        if (wide || showDetails) buildInspector();
         // map controls
+        if (!wide) addRenderableWidget(Button.builder(Component.literal(showDetails ? "< Map" : "Details >"), b -> { showDetails = !showDetails; rebuild(); }).bounds(mapX + Math.max(40, mapW) - 64, mapY + (showDetails ? mapH - 20 : 42), 60, 16).build());
+        boolean showMap = wide || !showDetails, tight = mapW < 270;
+        int uw = tight ? 62 : 110, cw = tight ? 24 : 54;
         int bx = mapX + Math.max(40, mapW) - 20;
-        addRenderableWidget(Button.builder(Component.literal("+"), b -> view.zoomAt(mapX + mapW / 2.0, mapY + mapH / 2.0, 1.5)).bounds(bx, mapY + 4, 16, 16).build());
-        addRenderableWidget(Button.builder(Component.literal("-"), b -> view.zoomAt(mapX + mapW / 2.0, mapY + mapH / 2.0, 1 / 1.5)).bounds(bx, mapY + 22, 16, 16).build());
-        addRenderableWidget(Button.builder(Component.literal("Centre me"), b -> centreMe()).bounds(bx - 58, mapY + 4, 54, 16).tooltip(Tooltip.create(Component.literal("Centre the map on you"))).build());
-        addRenderableWidget(Button.builder(Component.literal(unassignedOnly ? "Unassigned only: on" : "Unassigned only"), b -> { unassignedOnly = !unassignedOnly; rebuild(); }).bounds(mapX + 4, mapY + 4, 110, 16).tooltip(Tooltip.create(Component.literal("Show only depots and stations nobody owns yet"))).build());
-        addRenderableWidget(Button.builder(Component.literal("Fit"), b -> fit()).bounds(mapX + 118, mapY + 4, 30, 16).build());
+        if (showMap) addRenderableWidget(Button.builder(Component.literal("+"), b -> view.zoomAt(mapX + mapW / 2.0, mapY + mapH / 2.0, 1.5)).bounds(bx, mapY + 4, 16, 16).build());
+        if (showMap) addRenderableWidget(Button.builder(Component.literal("-"), b -> view.zoomAt(mapX + mapW / 2.0, mapY + mapH / 2.0, 1 / 1.5)).bounds(bx, mapY + 22, 16, 16).build());
+        if (showMap) addRenderableWidget(Button.builder(Component.literal(tight ? "Me" : "Centre me"), b -> centreMe()).bounds(bx - cw - 4, mapY + 4, cw, 16).tooltip(Tooltip.create(Component.literal("Centre the map on you"))).build());
+        if (showMap) addRenderableWidget(Button.builder(Component.literal(unassignedOnly ? (tight ? "Unassigned*" : "Unassigned only: on") : (tight ? "Unassigned" : "Unassigned only")), b -> { unassignedOnly = !unassignedOnly; rebuild(); }).bounds(mapX + 4, mapY + 4, uw, 16).tooltip(Tooltip.create(Component.literal("Show only depots and stations nobody owns yet"))).build());
+        if (showMap) addRenderableWidget(Button.builder(Component.literal("Fit"), b -> fit()).bounds(mapX + 8 + uw, mapY + 4, 30, 16).build());
         int bw = Math.max(54, Math.min(80, width / 8));
         addRenderableWidget(Button.builder(Component.literal("Close"), b -> onClose()).bounds(width - MARGIN - bw, height - BOTTOM, bw, 20).build());
         if (admin()) addRenderableWidget(Button.builder(Component.literal("+ Create company"), b -> minecraft.setScreen(new CompanyForm(this, null))).bounds(MARGIN, list.y + list.h + 4, list.w + 4, 20).build());
@@ -188,7 +195,8 @@ public final class DashboardScreen extends Screen {
             var o = e.getAsJsonObject();
             String id = s(o, "id"), name = s(o, "name");
             if (!matches(name) && !matches(id)) continue;
-            Row r = new Row(name + "   " + arr(o, "staff").size() + " staff", Palette.TEXT, o.get("colour").getAsInt(), () -> selectOperator(id), selKind.equals("operator") && selId.equals(id), false);
+            String staffText = "   " + arr(o, "staff").size() + " staff";
+            Row r = new Row(font.width(name + staffText) + 22 <= list.w ? name + staffText : name, Palette.TEXT, o.get("colour").getAsInt(), () -> selectOperator(id), selKind.equals("operator") && selId.equals(id), false);
             list.rows.add(r);
             if (id.equals(curOperator)) {
                 for (JsonElement d : arr(o, "depots")) listAsset("depot", d.getAsJsonObject(), o.get("colour").getAsInt());
@@ -204,7 +212,7 @@ public final class DashboardScreen extends Screen {
             for (JsonElement d : arr(un, "stations")) listAsset("station", d.getAsJsonObject(), -2);
             for (JsonElement d : arr(un, "routes")) listAsset("route", d.getAsJsonObject(), -2);
         }
-        if (list.rows.isEmpty()) add(list, admin() ? "Nothing yet. Create a company." : "No companies you can see.", Palette.TEXT_DIM);
+        if (list.rows.isEmpty()) add(list, admin() ? "Nothing yet." : "No companies you can see.", Palette.TEXT_DIM);
     }
 
     private void listAsset(String kind, JsonObject a, int colour) {
@@ -213,9 +221,9 @@ public final class DashboardScreen extends Screen {
         list.rows.add(new Row("  " + name + "  (" + kind + ")", colour == -2 ? Palette.TEXT_DIM : Palette.TEXT, colour == -2 ? Palette.UNOWNED & 0xFFFFFF : colour, () -> selectAsset(kind, hex), selKind.equals(kind) && selId.equals(hex), false));
     }
 
-    private void selectOperator(String id) { selKind = "operator"; selId = id; curOperator = id; insp.scroll = 0; rebuild(); }
+    private void selectOperator(String id) { selKind = "operator"; selId = id; curOperator = id; insp.scroll = 0; if (!wide) showDetails = true; rebuild(); }
     private void selectAsset(String kind, String hex) {
-        selKind = kind; selId = hex; insp.scroll = 0;
+        selKind = kind; selId = hex; insp.scroll = 0; if (!wide) showDetails = true;
         var a = asset(kind, hex);
         if (a != null && a.has("owner")) curOperator = s(a, "owner");
         rebuild();
@@ -354,7 +362,7 @@ public final class DashboardScreen extends Screen {
         }
         if (b[0] > b[2]) { centreMe(); view.setScale(1); return; }
         view.fit(b[0], b[1], b[2], b[3], 40);
-        if (view.scale() > 4) view.setScale(4);
+        if (view.scale() > 2) view.setScale(2);
     }
 
     private void drawMap(GuiGraphics g, int mx, int my) {
@@ -372,6 +380,7 @@ public final class DashboardScreen extends Screen {
                 var l = e.getAsJsonObject(); var xz = l.getAsJsonArray("xz"); int rgb = Palette.opaque(l.get("rgb").getAsInt());
                 for (int i = 0; i + 3 < xz.size(); i += 2) line(g, view.toScreenX(xz.get(i).getAsInt()), view.toScreenY(xz.get(i + 1).getAsInt()), view.toScreenX(xz.get(i + 2).getAsInt()), view.toScreenY(xz.get(i + 3).getAsInt()), rgb);
             }
+            var placed = new java.util.ArrayList<int[]>();
             for (JsonElement e : arr(map, "assets")) {
                 var a = e.getAsJsonObject();
                 boolean owned = a.has("owner");
@@ -381,9 +390,14 @@ public final class DashboardScreen extends Screen {
                 int ax1 = Math.max(ax0 + 6, (int) view.toScreenX(a.get("maxX").getAsInt() + 1)), ay1 = Math.max(ay0 + 6, (int) view.toScreenY(a.get("maxZ").getAsInt() + 1));
                 boolean sel = s(a, "kind").equals(selKind) && s(a, "hex").equals(selId);
                 boolean station = s(a, "kind").equals("station");
-                g.fill(ax0, ay0, ax1, ay1, station ? 0xFFFFFFFF : col);
-                g.renderOutline(ax0 - 1, ay0 - 1, ax1 - ax0 + 2, ay1 - ay0 + 2, sel ? Palette.ACCENT : station ? col : 0xFF000000);
-                if (view.scale() >= 0.35 || sel) g.drawString(font, s(a, "name"), ax1 + 3, ay0, Palette.TEXT, false);
+                g.fill(ax0, ay0, ax1, ay1, station ? (col & 0xFFFFFF) | 0x33000000 : (col & 0xFFFFFF) | 0xAA000000);
+                g.renderOutline(ax0 - 1, ay0 - 1, ax1 - ax0 + 2, ay1 - ay0 + 2, sel ? Palette.ACCENT : col);
+                if (station) g.renderOutline(ax0, ay0, ax1 - ax0, ay1 - ay0, 0xFFFFFFFF);
+                String label = ellipsis(s(a, "name"), 120);
+                int lw = font.width(label) + 4, lx = Math.max(mapX + 2, Math.min(ax0, mapX + mapW - lw - 2)), ly = ay0 - 11;
+                boolean clash = false;
+                for (int[] q : placed) if (lx < q[0] + q[2] && lx + lw > q[0] && ly < q[1] + 11 && ly + 11 > q[1]) { clash = true; break; }
+                if (sel || !clash) { g.fill(lx, ly, lx + lw, ly + 10, 0xCC0B0F14); g.drawString(font, label, lx + 2, ly + 1, Palette.TEXT, false); placed.add(new int[]{lx, ly, lw}); }
             }
         }
         var p = Minecraft.getInstance().player;
@@ -442,9 +456,9 @@ public final class DashboardScreen extends Screen {
         renderBackground(g);
         g.fill(0, 0, width, height, 0xC0101418);
         g.drawString(font, title, width / 2 - font.width(title) / 2, 8, Palette.TEXT);
-        drawMap(g, mx, my);
+        if (wide || !showDetails) drawMap(g, mx, my);
         list.draw(g, mx, my);
-        if (insp.w > 0) insp.draw(g, mx, my);
+        if (wide || showDetails) insp.draw(g, mx, my);
         if (!snap.has("operators")) g.drawCenteredString(font, "Loading...", mapX + mapW / 2, mapY + mapH / 2, Palette.TEXT_DIM);
         else if (!snap.get("mtrAvailable").getAsBoolean()) g.drawCenteredString(font, "MTR has no data for this dimension yet.", mapX + mapW / 2, mapY + 30, Palette.WARN);
         else if (arr(snap, "operators").size() == 0) emptyCard(g);
