@@ -55,6 +55,11 @@ public class AdminOnboardingGameTests {
                 if (!act(ownerV, assign).get("ok").getAsBoolean()) { h.fail("owner assigns the depot"); return; }
                 var after = DashboardService.snapshot(ownerV);
                 if (after.getAsJsonObject("unassigned").getAsJsonArray("depots").toString().contains(depot.getHexId())) { h.fail("assigned depot is no longer unassigned"); return; }
+                var routes = after.getAsJsonObject("unassigned").getAsJsonArray("routes");
+                if (routes.size() == 0) { h.fail("unowned routes are listed so they can be assigned"); return; }
+                String rhex = routes.get(0).getAsJsonObject().get("hex").getAsString();
+                if (!act(ownerV, "{\"type\":\"asset_assign\",\"operator\":\"" + id + "\",\"kind\":\"route\",\"hex\":\"" + rhex + "\"}").get("ok").getAsBoolean()) { h.fail("owner assigns a route"); return; }
+                if (!DashboardService.snapshot(ownerV).getAsJsonArray("operators").toString().contains(rhex)) { h.fail("the route now shows under its company"); return; }
                 if (DashboardService.snapshot(guestV).toString().contains(id)) { h.fail("a guest must see nothing of the company"); return; }
                 if (!act(ownerV, "{\"type\":\"operator_delete\",\"operator\":\"" + id + "\"}").get("ok").getAsBoolean() || reg.get(id).isPresent()) { h.fail("owner deletes it"); return; }
                 h.succeed();

@@ -131,6 +131,7 @@ public final class AdminActions {
     private static AssetRef assetOf(DashboardService.Viewer v, String kind, String hex) {
         if (kind.equals("depot")) for (var d : MtrNetwork.depots(v.dimension())) if (d.hexId().equalsIgnoreCase(hex)) return d.ref();
         if (kind.equals("station")) for (var s : MtrNetwork.stations(v.dimension())) if (s.hexId().equalsIgnoreCase(hex)) return s.ref();
+        if (kind.equals("route")) for (var r : MtrNetwork.routes(v.dimension())) if (r.hexId().equalsIgnoreCase(hex)) return r.ref();
         return null;
     }
 
@@ -138,11 +139,13 @@ public final class AdminActions {
     public static JsonObject unassigned(DashboardService.Viewer v) {
         var reg = ServerState.operators();
         JsonObject out = new JsonObject();
-        JsonArray ds = new JsonArray(), ss = new JsonArray();
+        JsonArray ds = new JsonArray(), ss = new JsonArray(), rs = new JsonArray();
+        for (var r : MtrNetwork.routes(v.dimension())) if (reg.ownerOf(r.ref()).isEmpty()) { JsonObject j = new JsonObject(); j.addProperty("hex", r.hexId()); j.addProperty("name", r.name()); rs.add(j); }
         for (var d : MtrNetwork.depots(v.dimension())) if (reg.ownerOf(d.ref()).isEmpty()) { JsonObject j = new JsonObject(); j.addProperty("hex", d.hexId()); j.addProperty("name", d.name()); ds.add(j); }
         for (var s : MtrNetwork.stations(v.dimension())) if (reg.ownerOf(s.ref()).isEmpty()) { JsonObject j = new JsonObject(); j.addProperty("hex", s.hexId()); j.addProperty("name", s.name()); ss.add(j); }
         out.add("depots", ds);
         out.add("stations", ss);
+        out.add("routes", rs);
         return out;
     }
 }

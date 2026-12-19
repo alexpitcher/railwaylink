@@ -72,6 +72,9 @@ public final class DashboardService {
             JsonArray ss = new JsonArray();
             for (var s : stations) if (o.assets().contains(s.ref())) ss.add(station(v, s));
             j.add("stations", ss);
+            JsonArray rs = new JsonArray();
+            for (var r : MtrNetwork.routes(v.dimension())) if (o.assets().contains(r.ref())) { JsonObject rj = new JsonObject(); rj.addProperty("hex", r.hexId()); rj.addProperty("name", r.name()); rs.add(rj); }
+            j.add("routes", rs);
             ops.add(j);
         }
         root.add("operators", ops);
