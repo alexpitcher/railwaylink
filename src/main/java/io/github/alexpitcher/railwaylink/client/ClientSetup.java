@@ -10,6 +10,14 @@ import net.minecraftforge.fml.common.Mod;
 @Mod.EventBusSubscriber(modid = RailwayLink.MOD_ID, bus = Mod.EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
 public final class ClientSetup {
     private ClientSetup() {}
+    @SubscribeEvent
+    public static void entityRenderers(EntityRenderersEvent.RegisterRenderers event) {
+        event.registerEntityRenderer(Content.SEAT.get(), ctx -> new net.minecraft.client.renderer.entity.EntityRenderer<io.github.alexpitcher.railwaylink.console.ConsoleSeat>(ctx) {
+            @Override public net.minecraft.resources.ResourceLocation getTextureLocation(io.github.alexpitcher.railwaylink.console.ConsoleSeat e) { return net.minecraft.world.inventory.InventoryMenu.BLOCK_ATLAS; }
+            @Override public boolean shouldRender(io.github.alexpitcher.railwaylink.console.ConsoleSeat e, net.minecraft.client.renderer.culling.Frustum f, double x, double y, double z) { return false; }
+        });
+        event.registerBlockEntityRenderer(Content.CONSOLE_ENTITY.get(), io.github.alexpitcher.railwaylink.client.RenderConsole::new);
+    }
 
     @SubscribeEvent
     public static void renderers(EntityRenderersEvent.RegisterRenderers event) {

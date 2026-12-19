@@ -40,11 +40,24 @@ public final class Content {
     public static final RegistryObject<BlockEntityType<io.github.alexpitcher.railwaylink.block.StationBoardBlockEntity>> STATION_BOARD_ENTITY = BLOCK_ENTITIES.register("station_board",
             () -> BlockEntityType.Builder.of(io.github.alexpitcher.railwaylink.block.StationBoardBlockEntity::new, STATION_BOARD.get()).build(null));
 
+    public static final RegistryObject<Block> CONSOLE = BLOCKS.register("railway_console", () -> new io.github.alexpitcher.railwaylink.block.ConsoleBlock(
+            BlockBehaviour.Properties.of().mapColor(MapColor.METAL).strength(3.0f, 6.0f).requiresCorrectToolForDrops().sound(SoundType.METAL).noOcclusion()
+                    .pushReaction(net.minecraft.world.level.material.PushReaction.BLOCK)));
+    public static final RegistryObject<Item> CONSOLE_ITEM = ITEMS.register("railway_console", () -> new BlockItem(CONSOLE.get(), new Item.Properties()));
+    public static final RegistryObject<BlockEntityType<io.github.alexpitcher.railwaylink.block.ConsoleDesk>> CONSOLE_ENTITY = BLOCK_ENTITIES.register("railway_console",
+            () -> BlockEntityType.Builder.of(io.github.alexpitcher.railwaylink.block.ConsoleDesk::new, CONSOLE.get()).build(null));
+    private static final DeferredRegister<net.minecraft.world.entity.EntityType<?>> ENTITIES = DeferredRegister.create(ForgeRegistries.ENTITY_TYPES, RailwayLink.MOD_ID);
+    /** The invisible, transient seat a console occupant rides; never saved or spawned by the world. */
+    public static final RegistryObject<net.minecraft.world.entity.EntityType<io.github.alexpitcher.railwaylink.console.ConsoleSeat>> SEAT = ENTITIES.register("console_seat",
+            () -> net.minecraft.world.entity.EntityType.Builder.of(io.github.alexpitcher.railwaylink.console.ConsoleSeat::new, net.minecraft.world.entity.MobCategory.MISC)
+                    .sized(.1F, .1F).noSave().noSummon().build(RailwayLink.MOD_ID + ":console_seat"));
+
     private Content() {}
 
     static void register(IEventBus bus) {
         BLOCKS.register(bus);
         ITEMS.register(bus);
         BLOCK_ENTITIES.register(bus);
+        ENTITIES.register(bus);
     }
 }

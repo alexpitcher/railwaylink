@@ -45,3 +45,21 @@ Not verified: placing and using it in a real client, and the `workstation bind` 
 ## Agreements from the administration block
 
 A company's inspector lists its agreements (hold/release, platform use, track access) with state and time left (amber inside the last day), a **Revoke** button for the granting company's administrators, and **+ Agreement** to grant one (right, company, station, duration: until revoked / 1 / 3 / 7 / 30 days). Actions `agreement_grant` and `agreement_revoke` run on the server with the same checks as the `/railwaylink agreement` commands (granting company's administrators or a server administrator; station ownership rules; refused on a bound workstation). Evidence: GameTest `agreementsAreGrantedShownAndRevokedFromTheDashboard` (guest, grantee and wrong-station refusals, server-reported time left, revoke ends platform access). Not yet checked in a real client: the form layout (the Screenshots workflow does not cover it yet).
+
+## Control Room Console (#9)
+`railwaylink:railway_console` is BorderLink's seated, three-monitor Operations Console (same coordinate frame, surfaces, seat, camera focus and
+pointer code, adapted from BorderLink `io.github.alexpitcher.console` at `0ade85ad`; package renamed so both mods can load together, intended to move
+into a shared consolecore library) with railway screens. Place it (3 wide, 2 deep, headroom), **sneak + right-click with an empty hand** to choose the
+company and what the left, centre and right screens show, then right-click to sit. Look freely; right-click a monitor to zoom in and click the glass;
+scroll to page; Esc or right-click leaves focus.
+
+Screens: **Departures** (next services of the company's depots; select one), **Movements** (running trains; Withdraw needs a second press),
+**Dispatch** (Hold, Release, Cancel, Reinstate the selected departure; Regenerate/Deploy its depot; latest events), **Network** (stations with platforms, depots).
+
+The console owns no data and decides nothing: its view is `DashboardService.snapshot` scoped to the desk's company, and every button is
+`DashboardService.act` for the seated player, so ownership, agreements, audit and stale-click protection (occurrence `due`, vehicle id) are those of the
+dashboard. Only staff of the company (or a server admin) can sit; access is re-checked every second; the desk remembers the company's never-reused id, so a
+deleted and re-created id is not silently inherited. Only the seated player receives the private snapshot.
+
+Evidence: GameTest (console view is only its company's data; staff/admin/uid access rules); Screenshots workflow scenes `10*`.
+Not verified: multiplayer seating with two clients; large networks; the focus click path on a real mouse (the showcase starts focus directly).

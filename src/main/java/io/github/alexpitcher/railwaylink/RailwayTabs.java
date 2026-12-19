@@ -17,6 +17,7 @@ public final class RailwayTabs {
                 out.accept(Content.RAILWAY_ADMIN_ITEM.get());
                 out.accept(Content.RAILWAY_WORKSTATION_ITEM.get());
                 out.accept(Content.STATION_BOARD_ITEM.get());
+                out.accept(Content.CONSOLE_ITEM.get());
             }).build());
 
     private RailwayTabs() {}

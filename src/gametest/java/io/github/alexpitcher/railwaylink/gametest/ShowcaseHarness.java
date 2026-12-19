@@ -185,6 +185,33 @@ public final class ShowcaseHarness {
         job(20, () -> {});
         shoot("09_country_filtered");
         job(2, () -> mc().setScreen(null));
+        // the physical control-room console: placed, set up for Blue Line, sat at, then each monitor focused
+        job(5, () -> server(() -> {
+            var player = mc().getSingleplayerServer().getPlayerList().getPlayers().get(0);
+            var anchor = player.blockPosition().relative(net.minecraft.core.Direction.NORTH, 7).relative(net.minecraft.core.Direction.WEST, 3);
+            var lvl = level();
+            for (int dx = -3; dx <= 3; dx++) for (int dz = -3; dz <= 3; dz++) for (int dy = 0; dy < 4; dy++) lvl.setBlockAndUpdate(anchor.offset(dx, dy, dz), net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());
+            var state = Content.CONSOLE.get().defaultBlockState().setValue(io.github.alexpitcher.railwaylink.block.ConsoleBlock.FACING, net.minecraft.core.Direction.NORTH);
+            lvl.setBlock(anchor, state, 3);
+            Content.CONSOLE.get().setPlacedBy(lvl, anchor, state, null, net.minecraft.world.item.ItemStack.EMPTY);
+            if (lvl.getBlockEntity(anchor) instanceof io.github.alexpitcher.railwaylink.block.ConsoleDesk desk) {
+                desk.configure("blue-line", "012");
+                desk.sit(player);
+                var view = io.github.alexpitcher.railwaylink.console.RailwayConsole.preview(new Viewer(player.getUUID(), "owner", true, fixture.sim.dimension, "blue-line"), "012");
+                var deps = view.getList("deps", 10);
+                if (!deps.isEmpty()) { desk.handle(player, player.getVehicle().getId(), "select", deps.getCompound(2).getString("key")); desk.handle(player, player.getVehicle().getId(), "hold", ""); }
+            }
+        }));
+        job(140, () -> {});
+        shoot("10_console_seated");
+        for (int i = 0; i < 3; i++) {
+            final int monitor = i;
+            job(2, () -> io.github.alexpitcher.railwaylink.client.ConsoleClient.showcaseFocus(monitor));
+            job(60, () -> {});
+            shoot("10" + (char) ('a' + i) + "_console_screen_" + i);
+            job(2, () -> io.github.alexpitcher.railwaylink.client.ConsoleClient.showcaseUnfocus());
+            job(30, () -> {});
+        }
         job(20, () -> {
             try { java.nio.file.Files.writeString(mc().gameDirectory.toPath().resolve("screenshots/DONE.txt"), failure == null ? "ok" : failure); } catch (java.io.IOException ignored) { }
             mc().stop();

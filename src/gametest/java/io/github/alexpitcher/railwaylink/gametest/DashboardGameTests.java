@@ -46,6 +46,14 @@ public class DashboardGameTests {
             var ag = reg.grantHold("t", opa, opb, new AssetRef(AssetRef.Kind.STATION, dim, station.getId()), 0, 0);
             var va = new DashboardService.Viewer(alice, alice.toString(), false, dim);
             var vb = new DashboardService.Viewer(bob, bob.toString(), false, dim);
+            // 0e. the control-room console shows only its company's real data and only staff may sit at it
+            {
+                var view = io.github.alexpitcher.railwaylink.console.RailwayConsole.preview(new DashboardService.Viewer(alice, "c", false, dim, opa), "013");
+                if (!view.getString("authority").equals("Alpha Rail") || view.getList("deps", 10).isEmpty() || view.getList("depots", 10).size() != 1) { h.fail("console should show Alpha's depot and departures: " + view); return; }
+                if (view.toString().contains("Station Co")) { h.fail("console leaked another company: " + view); return; }
+                if (!io.github.alexpitcher.railwaylink.console.RailwayConsole.mayUse(alice, false, opa, "") || io.github.alexpitcher.railwaylink.console.RailwayConsole.mayUse(bob, false, opa, "")
+                        || !io.github.alexpitcher.railwaylink.console.RailwayConsole.mayUse(bob, true, opa, "") || io.github.alexpitcher.railwaylink.console.RailwayConsole.mayUse(alice, false, opa, "wrong-uid")) { h.fail("console access: staff and server admins only, uid must match"); return; }
+            }
             var vadmin = new DashboardService.Viewer(new UUID(0, 0), "console", true, dim);
             // 0d. one decision takes a route with the depots and stations it needs; assign-all takes the rest; both are administrator-only
             {
