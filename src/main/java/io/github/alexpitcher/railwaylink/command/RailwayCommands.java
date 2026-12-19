@@ -99,6 +99,8 @@ public final class RailwayCommands {
                         .then(Commands.literal("on").executes(c -> announce(c, true)))
                         .then(Commands.literal("off").executes(c -> announce(c, false))))
                 .then(Commands.literal("events").executes(c -> events(c)).then(Commands.argument("count", IntegerArgumentType.integer(1, 100)).executes(c -> events(c))))
+                .then(Commands.literal("workstation").then(Commands.literal("bind").then(Commands.argument("operator", StringArgumentType.word()).executes(c -> bindWorkstation(c, true))))
+                        .then(Commands.literal("unbind").executes(c -> bindWorkstation(c, false))))
                 .then(Commands.literal("train").then(Commands.literal("withdraw").then(Commands.argument("depot", StringArgumentType.string())
                         .then(Commands.argument("siding", IntegerArgumentType.integer(1, 64)).then(Commands.argument("index", IntegerArgumentType.integer(0)).executes(c -> withdraw(c)))))))
                 .then(Commands.literal("trains").then(Commands.argument("depot", StringArgumentType.string()).executes(c -> trains(c))))
@@ -363,6 +365,30 @@ public final class RailwayCommands {
         say(c, depot.name() + " (operator: " + ownerLabel(depot.ref()) + "), " + list.size() + " vehicle(s):");
         for (var t : list) say(c, "  siding " + t.sidingOrdinal() + " #" + t.departureIndex() + (t.onRoute() ? (t.moving() ? " running " : " stopped ") + t.route() + ": " + t.at() + " -> " + t.next() : " parked in depot"));
         return list.size();
+    }
+
+    /** Binds (or unbinds) the control-room workstation the caller is looking at. An operator administrator, or a server admin. */
+    private static int bindWorkstation(CommandContext<CommandSourceStack> c, boolean bind) throws CommandSyntaxException {
+        var s = c.getSource();
+        var player = s.getPlayerOrException();
+        var hit = player.pick(6.0, 0f, false);
+        if (!(hit instanceof net.minecraft.world.phys.BlockHitResult bh) || !(player.level().getBlockEntity(bh.getBlockPos()) instanceof io.github.alexpitcher.railwaylink.block.WorkstationBlockEntity ws))
+            fail(c, "Look at a Control Room Workstation (within 6 blocks).");
+        var bh2 = (net.minecraft.world.phys.BlockHitResult) hit;
+        var ws2 = (io.github.alexpitcher.railwaylink.block.WorkstationBlockEntity) player.level().getBlockEntity(bh2.getBlockPos());
+        if (!bind) {
+            String current = ws2.operator();
+            if (current != null && !reg().canManage(actorId(s), s.hasPermission(2), current)) fail(c, "Only an administrator of " + current + " (or a server admin) can unbind it.");
+            ws2.bind(null);
+            reg().log(actorLabel(s), "workstation", "unbound " + bh2.getBlockPos().toShortString(), now());
+            return say(c, "Workstation unbound.");
+        }
+        String op = StringArgumentType.getString(c, "operator");
+        if (reg().get(op).isEmpty()) fail(c, "Unknown operator " + op + ".");
+        if (!reg().canManage(actorId(s), s.hasPermission(2), op)) fail(c, "Only an administrator of " + op + " (or a server admin) can bind a workstation to it.");
+        ws2.bind(op);
+        reg().log(actorLabel(s), "workstation", "bound " + bh2.getBlockPos().toShortString() + " to " + op, now());
+        return say(c, "This workstation now belongs to " + op + ": only its staff can use it, and it shows only " + op + ".");
     }
 
     private static int withdraw(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {

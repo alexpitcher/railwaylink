@@ -47,20 +47,41 @@ public final class DashboardNet {
         ctx.setPacketHandled(true);
     }
 
-    /** The player must be next to a Railway Administration block. */
+    private static boolean isConsole(net.minecraft.world.level.block.state.BlockState s) { return s.is(Content.RAILWAY_ADMIN.get()) || s.is(Content.RAILWAY_WORKSTATION.get()); }
+
+    /** The player must be next to a Railway Administration block or a control-room workstation. */
     public static boolean inReach(ServerPlayer p, BlockPos pos) {
-        return p.level().isLoaded(pos) && p.level().getBlockState(pos).is(Content.RAILWAY_ADMIN.get()) && p.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= 64;
+        return p.level().isLoaded(pos) && isConsole(p.level().getBlockState(pos)) && p.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= 64;
     }
 
-    public static DashboardService.Viewer viewerOf(ServerPlayer p) {
-        return new DashboardService.Viewer(p.getUUID(), p.getUUID().toString(), p.hasPermissions(2), MtrNetwork.dimensionId(p.level().dimension().location().toString()));
+    /**
+     * What a console at {@code pos} lets this player do. Returns the operator scope ({@code ""} for the unscoped administration block),
+     * or null with {@code why[0]} set when the player may not use it.
+     */
+    public static String scopeFor(ServerPlayer p, BlockPos pos, String[] why) {
+        var state = p.level().getBlockState(pos);
+        if (!state.is(Content.RAILWAY_WORKSTATION.get())) return "";
+        var be = p.level().getBlockEntity(pos);
+        String op = be instanceof io.github.alexpitcher.railwaylink.block.WorkstationBlockEntity w ? w.operator() : null;
+        if (op == null) { why[0] = "This workstation is not bound to an operator. An operator administrator binds it with /railwaylink workstation bind."; return null; }
+        var reg = io.github.alexpitcher.railwaylink.ServerState.operators();
+        if (reg.get(op).isEmpty()) { why[0] = "This workstation is bound to an operator that no longer exists."; return null; }
+        if (!p.hasPermissions(2) && !reg.get(op).get().members().containsKey(p.getUUID())) { why[0] = "You are not staff of " + op + "; this workstation is theirs."; return null; }
+        return op;
+    }
+
+    public static DashboardService.Viewer viewerOf(ServerPlayer p, String scope) {
+        return new DashboardService.Viewer(p.getUUID(), p.getUUID().toString(), p.hasPermissions(2), MtrNetwork.dimensionId(p.level().dimension().location().toString()), scope == null || scope.isEmpty() ? null : scope);
     }
 
     /** Builds the reply to a request. Separate from the packet plumbing so it can be tested. */
     public static JsonObject reply(ServerPlayer p, BlockPos pos, String requestJson, boolean open) {
         JsonObject out = new JsonObject();
         if (!inReach(p, pos)) { out.addProperty("error", "Not at a Railway Administration block."); return out; }
-        var viewer = viewerOf(p);
+        String[] why = {null};
+        String scope = scopeFor(p, pos, why);
+        if (scope == null) { out.addProperty("error", why[0]); return out; }
+        var viewer = viewerOf(p, scope);
         try {
             JsonObject req = JsonParser.parseString(requestJson).getAsJsonObject();
             if (!"refresh".equals(req.has("type") ? req.get("type").getAsString() : "")) out.add("result", DashboardService.act(viewer, req));
@@ -78,7 +99,12 @@ public final class DashboardNet {
     private static void answer(ServerPlayer p, BlockPos pos, String json) { send(p, pos, reply(p, pos, json, false)); }
 
     /** Server to client: open the screen with a fresh snapshot. */
-    public static void open(ServerPlayer p, BlockPos pos) { send(p, pos, reply(p, pos, "{\"type\":\"refresh\"}", true)); }
+    public static String open(ServerPlayer p, BlockPos pos) {
+        var out = reply(p, pos, "{\"type\":\"refresh\"}", true);
+        if (out.has("error")) return out.get("error").getAsString();
+        send(p, pos, out);
+        return null;
+    }
 
     private static void send(ServerPlayer p, BlockPos pos, JsonObject out) {
         CHANNEL.send(PacketDistributor.PLAYER.with(() -> p), new Msg(pos, out.toString()));
