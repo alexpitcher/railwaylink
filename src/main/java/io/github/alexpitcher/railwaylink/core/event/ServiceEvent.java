@@ -29,7 +29,7 @@ public record ServiceEvent(long sequence, long timeMillis, Type type, Status sta
         o.addProperty("status", status.name());
         o.addProperty("dimension", dimension);
         o.addProperty("subject", subject);
-        if (sidingId >= 0) o.addProperty("sidingId", sidingId);
+        if (sidingId != -1) o.addProperty("sidingId", sidingId); // -1 means none; MTR ids are random longs, about half negative
         if (departureIndex >= 0) o.addProperty("departureIndex", departureIndex);
         if (operator != null) o.addProperty("operator", operator);
         if (actor != null) o.addProperty("actor", actor);
