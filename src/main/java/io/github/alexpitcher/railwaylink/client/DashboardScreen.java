@@ -227,7 +227,7 @@ public final class DashboardScreen extends Screen {
     // Expansion, scope and search live in fields, keyed by stable ids, so a server refresh rebuilds the rows without losing the player's place.
 
     private final java.util.Set<String> expanded = new java.util.HashSet<>();
-    private String countryScope = "";   // "" all you may see, "@mine" operators you belong to, "@none" no country, else a BorderLink country id
+    private String countryScope = "";   // "" all you may see, "@mine" operators you belong to, "@none" no country, "@intl" companies with an international route (only those routes), else a BorderLink country id
 
     private boolean searching() { return search != null && !search.getValue().trim().isEmpty(); }
 
@@ -236,6 +236,7 @@ public final class DashboardScreen extends Screen {
             case "" -> true;
             case "@mine" -> !s(o, "role").equals("SERVER_ADMIN");
             case "@none" -> s(o, "country").isEmpty();
+            case "@intl" -> hasInternational(o);
             default -> s(o, "country").equals(countryScope);
         };
     }
@@ -247,6 +248,8 @@ public final class DashboardScreen extends Screen {
         var o = operator(s(a, "owner"));
         return o != null && inScope(o);
     }
+
+    private boolean hasInternational(JsonObject o) { for (JsonElement r : arr(o, "routes")) if (s(r.getAsJsonObject(), "scope").equals("international")) return true; return false; }
 
     private boolean bl() { return snap.has("borderlink") && snap.getAsJsonObject("borderlink").get("available").getAsBoolean(); }
 
@@ -260,6 +263,7 @@ public final class DashboardScreen extends Screen {
         if (bl()) {
             for (JsonElement e : arr(snap.getAsJsonObject("borderlink"), "countries")) out.add(new String[]{s(e.getAsJsonObject(), "id"), s(e.getAsJsonObject(), "name")});
             if (standalone) out.add(new String[]{"@none", "No country"});
+            for (JsonElement e : arr(snap, "operators")) if (hasInternational(e.getAsJsonObject())) { out.add(new String[]{"@intl", "International services"}); break; }
         }
         return out;
     }
@@ -330,7 +334,7 @@ public final class DashboardScreen extends Screen {
     private List<JsonObject>[] groupsOf(JsonObject o) {
         List<JsonObject>[] g = new List[3];
         String[] keys = {"stations", "routes", "depots"};
-        for (int i = 0; i < 3; i++) { g[i] = new ArrayList<>(); for (JsonElement e : arr(o, keys[i])) g[i].add(e.getAsJsonObject()); }
+        for (int i = 0; i < 3; i++) { g[i] = new ArrayList<>(); for (JsonElement e : arr(o, keys[i])) { var j = e.getAsJsonObject(); if (countryScope.equals("@intl") && !(i == 1 && s(j, "scope").equals("international"))) continue; g[i].add(j); } }
         return g;
     }
 
