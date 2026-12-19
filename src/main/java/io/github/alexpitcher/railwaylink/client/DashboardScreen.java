@@ -99,6 +99,7 @@ public final class DashboardScreen extends Screen {
     public void update(JsonObject reply) {
         if (reply.has("error")) { message = reply.get("error").getAsString(); messageOk = false; }
         if (reply.has("snapshot")) snap = reply.getAsJsonObject("snapshot");
+        if (selKind.isEmpty() && snap.has("scope")) { selKind = "operator"; selId = snap.get("scope").getAsString(); curOperator = selId; }
         if (reply.has("result")) { message = reply.getAsJsonObject("result").get("message").getAsString(); messageOk = reply.getAsJsonObject("result").get("ok").getAsBoolean(); }
         if (initialised) rebuild();
     }
@@ -111,7 +112,9 @@ public final class DashboardScreen extends Screen {
     private boolean admin() { return snap.has("canAdminister") && snap.get("canAdminister").getAsBoolean(); }
     private JsonArray arr(JsonObject o, String k) { return o != null && o.has(k) ? o.getAsJsonArray(k) : new JsonArray(); }
     private JsonObject operator(String id) { for (JsonElement e : arr(snap, "operators")) if (e.getAsJsonObject().get("id").getAsString().equals(id)) return e.getAsJsonObject(); return null; }
-    private JsonObject asset(String kind, String hex) { for (JsonElement e : arr(snap.has("map") ? snap.getAsJsonObject("map") : null, "assets")) { var a = e.getAsJsonObject(); if (a.get("kind").getAsString().equals(kind) && a.get("hex").getAsString().equals(hex)) return a; } return null; }
+    private JsonObject asset(String kind, String hex) {
+        if (kind.equals("route")) { for (JsonElement e : arr(snap.has("map") ? snap.getAsJsonObject("map") : null, "routes")) if (s(e.getAsJsonObject(), "hex").equals(hex)) return e.getAsJsonObject(); return null; }
+        for (JsonElement e : arr(snap.has("map") ? snap.getAsJsonObject("map") : null, "assets")) { var a = e.getAsJsonObject(); if (a.get("kind").getAsString().equals(kind) && a.get("hex").getAsString().equals(hex)) return a; } return null; }
     private JsonObject depotJson(String hex) {
         for (JsonElement o : arr(snap, "operators")) for (JsonElement d : arr(o.getAsJsonObject(), "depots")) if (d.getAsJsonObject().get("hex").getAsString().equals(hex)) return d.getAsJsonObject();
         for (JsonElement d : arr(snap, "visiting")) if (d.getAsJsonObject().get("hex").getAsString().equals(hex)) return d.getAsJsonObject();
@@ -186,14 +189,16 @@ public final class DashboardScreen extends Screen {
             if (id.equals(curOperator)) {
                 for (JsonElement d : arr(o, "depots")) listAsset("depot", d.getAsJsonObject(), o.get("colour").getAsInt());
                 for (JsonElement d : arr(o, "stations")) listAsset("station", d.getAsJsonObject(), o.get("colour").getAsInt());
+                for (JsonElement d : arr(o, "routes")) listAsset("route", d.getAsJsonObject(), o.get("colour").getAsInt());
             }
         }
         if (admin() && snap.has("unassigned")) {
             var un = snap.getAsJsonObject("unassigned");
-            int n = arr(un, "depots").size() + arr(un, "stations").size();
+            int n = arr(un, "depots").size() + arr(un, "stations").size() + arr(un, "routes").size();
             if (n > 0) head(list, "Unassigned in this world");
             for (JsonElement d : arr(un, "depots")) listAsset("depot", d.getAsJsonObject(), -2);
             for (JsonElement d : arr(un, "stations")) listAsset("station", d.getAsJsonObject(), -2);
+            for (JsonElement d : arr(un, "routes")) listAsset("route", d.getAsJsonObject(), -2);
         }
         if (list.rows.isEmpty()) add(list, admin() ? "Nothing yet. Create a company." : "No companies you can see.", Palette.TEXT_DIM);
     }
@@ -216,10 +221,30 @@ public final class DashboardScreen extends Screen {
 
     private void buildInspector() {
         if (selKind.equals("operator")) { var o = operator(selId); if (o != null) { operatorInspector(o); return; } }
-        if (selKind.equals("depot") || selKind.equals("station")) { assetInspector(); return; }
-        head(insp, "Inspector");
-        add(insp, "Select a company, depot or station.", Palette.TEXT_DIM);
+        head(insp, admin() ? "Setup" : "Inspector");
+        if (admin()) checklist(); else add(insp, "Select a company, depot or station.", Palette.TEXT_DIM);
         if (admin()) add(insp, "You administer everything here.", Palette.TEXT_DIM);
+    }
+
+    /** The first-run path, step by step, with what is still to do counted from the live snapshot. */
+    private void checklist() {
+        var un = snap.has("unassigned") ? snap.getAsJsonObject("unassigned") : new JsonObject();
+        int companies = arr(snap, "operators").size(), d = arr(un, "depots").size(), st = arr(un, "stations").size(), rt = arr(un, "routes").size();
+        step("Create a company", companies > 0);
+        step("Assign depots (" + d + " unassigned)", d == 0 && companies > 0);
+        step("Assign stations (" + st + " unassigned)", st == 0 && companies > 0);
+        step("Assign routes (" + rt + " unassigned)", rt == 0 && companies > 0);
+        add(insp, "", 0);
+        add(insp, companies == 0 ? "Press + Create company (bottom left)." : "Pick a company, then click a grey item and press Assign.", Palette.TEXT_DIM);
+        add(insp, "Then bind a workstation to it to run its services.", Palette.TEXT_DIM);
+    }
+
+    private void step(String text, boolean done) { add(insp, (done ? "[x] " : "[ ] ") + text, done ? Palette.OK : Palette.TEXT); }
+
+    /** A bound workstation cannot assign anything; it tells the player what is missing and who can fix it. */
+    private void setupHint(JsonObject o) {
+        add(insp, "This company has no depots, stations or routes yet.", Palette.WARN);
+        add(insp, admin() ? "Click a grey item and press Assign." : "An administrator assigns them from a Railway Administration block.", Palette.TEXT_DIM);
     }
 
     private void operatorInspector(JsonObject o) {
@@ -240,7 +265,8 @@ public final class DashboardScreen extends Screen {
         }
         if (manage) btn(add(insp, "", 0), "+ Add player", 80, b -> minecraft.setScreen(new PlayerForm(this, id)));
         head(insp, "Assets");
-        add(insp, arr(o, "depots").size() + " depots, " + arr(o, "stations").size() + " stations", Palette.TEXT_DIM);
+        add(insp, arr(o, "depots").size() + " depots, " + arr(o, "stations").size() + " stations, " + arr(o, "routes").size() + " routes", Palette.TEXT_DIM);
+        if (arr(o, "depots").size() + arr(o, "stations").size() + arr(o, "routes").size() == 0) setupHint(o);
         if (admin()) add(insp, "Select a grey item to assign it here.", Palette.TEXT_DIM);
     }
 
@@ -263,8 +289,7 @@ public final class DashboardScreen extends Screen {
                 if (co != null) btn(add(insp, "", 0), "Release from " + s(co, "name"), Math.min(insp.w - 6, 130), b -> assign("asset_unassign", co));
             }
         }
-        if (selKind.equals("depot") && owned) { var d = depotJson(selId); if (d != null) depotServices(d); }
-        if (selKind.equals("depot") && !owned) { var d = depotJson(selId); if (d != null) depotServices(d); }
+        if (selKind.equals("depot")) { var d = depotJson(selId); if (d != null) depotServices(d); }
     }
 
     private void assign(String type, JsonObject company) { var q = req(type); q.addProperty("operator", s(company, "id")); q.addProperty("kind", selKind); q.addProperty("hex", selId); send(q); }

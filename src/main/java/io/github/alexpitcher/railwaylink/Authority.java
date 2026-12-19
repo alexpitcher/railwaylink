@@ -21,7 +21,7 @@ public final class Authority {
 
     /** A command source: a player is judged as {@link #isAdmin(ServerPlayer)}; the console and command blocks by permission level. */
     public static boolean isAdmin(CommandSourceStack source) {
-        if (source.getEntity() instanceof ServerPlayer p) return isAdmin(p);
-        return source.hasPermission(ADMIN_LEVEL);
+        if (source.hasPermission(ADMIN_LEVEL)) return true; // the source's own level counts, so /execute and the console keep working
+        return source.getEntity() instanceof ServerPlayer p && isAdmin(p);
     }
 }
