@@ -382,10 +382,10 @@ public final class DashboardScreen extends Screen {
     private void tabs() {
         String[][] ts = {{"info", "Info"}, {"assets", "Assets"}, {"deals", "Deals"}, {"staff", "Staff"}};
         Row r = add(insp, "", 0);
-        int[] ws = {34, 42, 38, 38};
-        for (int i = ts.length - 1; i >= 0; i--) {
+        int[] ws = {32, 38, 36, 34};
+        for (int i = 0; i < ts.length; i++) {
             final String key = ts[i][0];
-            var b = btn(r, (tab.equals(key) ? "> " : "") + ts[i][1], ws[i] + (tab.equals(key) ? 8 : 0), x -> { tab = key; insp.scroll = 0; rebuild(); });
+            var b = btn(r, ts[i][1], ws[i], x -> { tab = key; insp.scroll = 0; rebuild(); });
             b.active = !tab.equals(key);
         }
     }
