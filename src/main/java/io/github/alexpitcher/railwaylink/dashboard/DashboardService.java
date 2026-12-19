@@ -170,6 +170,7 @@ public final class DashboardService {
             stamp(s, v, d, u.sidingId(), u.index());
             s.addProperty("index", u.index());
             s.addProperty("inSeconds", u.inMillis() / 1000);
+            s.addProperty("due", System.currentTimeMillis() + u.inMillis());   // absolute occurrence: the next game-day repeat of the same time of day is a different one
             var key = new CancellationBook.Key(v.dimension(), u.sidingId(), u.index());
             var c = Cancellations.book().stateOf(key);
             var h = Holds.book().stateOf(key);
@@ -292,6 +293,13 @@ public final class DashboardService {
         int index = req.get("index").getAsInt();
         var siding = resolveSiding(depot, req, act == ServiceActions.Action.RELEASE || act == ServiceActions.Action.REINSTATE);
         if (siding == null) return result(false, STALE);
+        if (act == ServiceActions.Action.HOLD || act == ServiceActions.Action.CANCEL) {
+            // the click must mean the very occurrence the viewer saw, not the next repeat of the same time of day
+            if (!req.has("due")) return result(false, STALE);
+            long seen = req.get("due").getAsLong(), now = System.currentTimeMillis();
+            var up = MtrNetwork.upcoming(v.dimension(), depot.ref().mtrId(), 500).stream().filter(u -> u.sidingId() == siding.id() && u.index() == index).findFirst().orElse(null);
+            if (up == null || Math.abs(now + up.inMillis() - seen) > 45_000L) return result(false, STALE);
+        }
         var res = ServiceActions.apply(act, who, depot.ref(), v.dimension(), siding.id(), index, via);
         boolean ok = switch (res) {
             case PENDING, REINSTATED, HOLD_PENDING, RELEASING, HOLD_WITHDRAWN, CANCELLED_WHILE_HELD -> true;
