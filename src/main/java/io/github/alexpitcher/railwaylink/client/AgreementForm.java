@@ -17,13 +17,15 @@ final class AgreementForm extends Screen {
     private final JsonObject grantor;
     private final List<String[]> partners = new ArrayList<>(), stations = new ArrayList<>();
     private int kind, partner, station, hours;
-    private Button kindBtn, partnerBtn, stationBtn, hoursBtn;
+    private Button kindBtn, partnerBtn, stationBtn, hoursBtn, createBtn;
+
+    private String why() { return partners.isEmpty() ? "There is no other company yet." : ownStationNeeded() && stations.isEmpty() ? (KINDS[kind][0].equals("hold") ? "That company owns no station here." : "Your company owns no station here.") : null; }
 
     AgreementForm(DashboardScreen parent, JsonObject grantor) {
         super(Component.literal("New agreement for " + grantor.get("name").getAsString()));
         this.parent = parent;
         this.grantor = grantor;
-        for (JsonElement e : parent.snapshot().getAsJsonArray("operators")) { var o = e.getAsJsonObject(); if (!o.get("id").getAsString().equals(grantor.get("id").getAsString())) partners.add(new String[]{o.get("id").getAsString(), o.get("name").getAsString()}); }
+        for (JsonElement e : parent.snapshot().has("directory") ? parent.snapshot().getAsJsonArray("directory") : parent.snapshot().getAsJsonArray("operators")) { var o = e.getAsJsonObject(); if (!o.get("id").getAsString().equals(grantor.get("id").getAsString())) partners.add(new String[]{o.get("id").getAsString(), o.get("name").getAsString()}); }
     }
 
     private boolean ownStationNeeded() { return !KINDS[kind][0].equals("track"); }
@@ -33,7 +35,7 @@ final class AgreementForm extends Screen {
         stations.clear();
         JsonObject owner = grantor;
         if (KINDS[kind][0].equals("hold") && !partners.isEmpty()) {
-            for (JsonElement e : parent.snapshot().getAsJsonArray("operators")) if (e.getAsJsonObject().get("id").getAsString().equals(partners.get(partner)[0])) owner = e.getAsJsonObject();
+            for (JsonElement e : parent.snapshot().has("directory") ? parent.snapshot().getAsJsonArray("directory") : parent.snapshot().getAsJsonArray("operators")) if (e.getAsJsonObject().get("id").getAsString().equals(partners.get(partner)[0])) owner = e.getAsJsonObject();
         }
         if (owner.has("stations")) for (JsonElement e : owner.getAsJsonArray("stations")) stations.add(new String[]{e.getAsJsonObject().get("hex").getAsString(), e.getAsJsonObject().get("name").getAsString()});
         station = 0;
@@ -46,7 +48,7 @@ final class AgreementForm extends Screen {
         partnerBtn = addRenderableWidget(Button.builder(Component.empty(), b -> { if (!partners.isEmpty()) { partner = (partner + 1) % partners.size(); loadStations(); refresh(); } }).bounds(x, y + 24, w, 20).build());
         stationBtn = addRenderableWidget(Button.builder(Component.empty(), b -> { if (!stations.isEmpty()) { station = (station + 1) % stations.size(); refresh(); } }).bounds(x, y + 48, w, 20).build());
         hoursBtn = addRenderableWidget(Button.builder(Component.empty(), b -> { hours = (hours + 1) % HOURS.length; refresh(); }).bounds(x, y + 72, w, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Create"), b -> submit()).bounds(x, y + 100, w / 2 - 2, 20).build());
+        createBtn = addRenderableWidget(Button.builder(Component.literal("Create"), b -> submit()).bounds(x, y + 100, w / 2 - 2, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Cancel"), b -> onClose()).bounds(x + w / 2 + 2, y + 100, w / 2 - 2, 20).build());
         refresh();
     }
@@ -55,6 +57,7 @@ final class AgreementForm extends Screen {
         kindBtn.setMessage(Component.literal("Agreement: " + KINDS[kind][1]));
         partnerBtn.setMessage(Component.literal("With: " + (partners.isEmpty() ? "(no other company)" : partners.get(partner)[1])));
         stationBtn.visible = ownStationNeeded();
+        if (createBtn != null) { createBtn.active = why() == null; createBtn.setTooltip(why() == null ? null : net.minecraft.client.gui.components.Tooltip.create(Component.literal(why()))); }
         stationBtn.setMessage(Component.literal((KINDS[kind][0].equals("hold") ? "At their station: " : "At our station: ") + (stations.isEmpty() ? "(none owned)" : stations.get(station)[1])));
         hoursBtn.setMessage(Component.literal("Duration: " + (HOURS[hours] == 0 ? "until revoked" : HOURS[hours] % 24 == 0 ? HOURS[hours] / 24 + " days" : HOURS[hours] + " hours")));
     }

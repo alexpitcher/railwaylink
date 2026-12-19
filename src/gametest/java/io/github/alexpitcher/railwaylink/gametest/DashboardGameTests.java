@@ -46,6 +46,24 @@ public class DashboardGameTests {
             var va = new DashboardService.Viewer(alice, alice.toString(), false, dim);
             var vb = new DashboardService.Viewer(bob, bob.toString(), false, dim);
             var vadmin = new DashboardService.Viewer(new UUID(0, 0), "console", true, dim);
+            // 0b. the partner directory lets Alice (no membership in Station Co) pick it, with its station but nothing private
+            {
+                var dir = DashboardService.snapshot(va).getAsJsonArray("directory");
+                JsonObject bobCo = null;
+                for (var e : dir) if (e.getAsJsonObject().get("id").getAsString().equals(opb)) bobCo = e.getAsJsonObject();
+                if (bobCo == null || bobCo.getAsJsonArray("stations").size() != 1 || bobCo.has("staff") || bobCo.has("depots")) { h.fail("directory must list the other company with its station and nothing private: " + dir); return; }
+                if (DashboardService.snapshot(new DashboardService.Viewer(alice, "c", false, dim, opa)).has("directory")) { h.fail("a bound console gets no directory"); return; }
+            }
+            // 0. a console bound to one company must not leak another company's identity or offer management, even to a server admin
+            {
+                var bound = new DashboardService.Viewer(new UUID(0, 0), "console", true, dim, opb);
+                var sbd = DashboardService.snapshot(bound);
+                for (var e : sbd.getAsJsonObject("map").getAsJsonArray("assets")) {
+                    var aj = e.getAsJsonObject();
+                    if (aj.has("owner") && !aj.get("owner").getAsString().equals(opb)) { h.fail("bound console leaks another company's ownership: " + aj); return; }
+                }
+                for (var e : sbd.getAsJsonArray("operators")) if (e.getAsJsonObject().get("canManage").getAsBoolean()) { h.fail("bound console must not offer company management"); return; }
+            }
 
             // 1. the train operator sees its own depot, with real services and vehicles, and nothing of the other company
             var sa = DashboardService.snapshot(va);

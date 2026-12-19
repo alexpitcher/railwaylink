@@ -34,7 +34,7 @@ final class CompanyForm extends Screen {
         if (existing == null) name.setResponder(t -> { if (id.getValue().isEmpty() || id.getValue().equals(slug(lastName))) { id.setValue(slug(t)); } lastName = t; });
         loadCountries();
         int by = y + 116 + (countries.isEmpty() ? 0 : 26);
-        if (!countries.isEmpty()) addRenderableWidget(Button.builder(Component.literal(""), b -> { countryIx = (countryIx + 1) % countries.size(); b.setMessage(Component.literal("BorderLink country: " + countries.get(countryIx)[1])); }).bounds(x, y + 112, w, 20).build()).setMessage(Component.literal("BorderLink country: " + countries.get(countryIx)[1]));
+        if (!countries.isEmpty()) addRenderableWidget(Button.builder(Component.literal(""), b -> { countryTouched = true; countryIx = (countryIx + 1) % countries.size(); b.setMessage(Component.literal("BorderLink country: " + countries.get(countryIx)[1])); }).bounds(x, y + 112, w, 20).build()).setMessage(Component.literal("BorderLink country: " + countries.get(countryIx)[1]));
         for (int i = 0; i < Operator.PALETTE.length; i++) {
             int c = Operator.PALETTE[i];
             addRenderableWidget(new Swatch(x + i * 26, y + 84, c));
@@ -47,14 +47,18 @@ final class CompanyForm extends Screen {
     /** BorderLink countries this viewer may choose, as {id, name}; empty when BorderLink is absent. The first entry "" means no country. */
     private final java.util.List<String[]> countries = new java.util.ArrayList<>();
     private int countryIx;
+    private boolean countryTouched;   // an edit only sends a country when the player deliberately changed it
 
     private void loadCountries() {
         var snap = parent.snapshot();
+        countries.clear();
         if (!snap.has("borderlink") || !snap.getAsJsonObject("borderlink").get("available").getAsBoolean()) return;
         if (parent.snapshotAdmin()) countries.add(new String[]{"", "None"});
         for (var e : snap.getAsJsonObject("borderlink").getAsJsonArray("countries")) countries.add(new String[]{e.getAsJsonObject().get("id").getAsString(), e.getAsJsonObject().get("name").getAsString()});
         String cur = existing != null && existing.has("country") ? existing.get("country").getAsString() : "";
-        for (int i = 0; i < countries.size(); i++) if (countries.get(i)[0].equals(cur)) countryIx = i;
+        boolean found = false;
+        for (int i = 0; i < countries.size(); i++) if (countries.get(i)[0].equals(cur)) { countryIx = i; found = true; }
+        if (!found) { String cn = existing != null && existing.has("countryName") ? existing.get("countryName").getAsString() : cur; countries.add(0, new String[]{cur, cur.isEmpty() ? "None" : cn + " (current)"}); countryIx = 0; }
     }
     private String lastName = "";
 
@@ -75,7 +79,7 @@ final class CompanyForm extends Screen {
         q.addProperty(existing == null ? "id" : "operator", id.getValue().trim());
         q.addProperty("name", name.getValue().trim());
         q.addProperty("colour", colour);
-        if (!countries.isEmpty()) q.addProperty("country", countries.get(countryIx)[0]);
+        if (!countries.isEmpty() && (existing == null || countryTouched)) q.addProperty("country", countries.get(countryIx)[0]);
         parent.send(q);
         onClose();
     }
