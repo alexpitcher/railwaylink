@@ -397,6 +397,11 @@ public final class RailwayCommands {
         }
         String op = StringArgumentType.getString(c, "operator");
         if (reg().get(op).isEmpty()) fail(c, "Unknown operator " + op + ".");
+        String existing = ws2.operator();
+        if (existing != null && !existing.equals(op) && reg().get(existing).isPresent() && !reg().canManage(actorId(s), s.hasPermission(2), existing)) {
+            reg().log(actorLabel(s), "denied", "rebind workstation " + bh2.getBlockPos().toShortString() + " from " + existing, now());
+            fail(c, "This workstation belongs to " + existing + "; only its administrator (or a server admin) can rebind it.");
+        }
         if (!reg().canManage(actorId(s), s.hasPermission(2), op)) fail(c, "Only an administrator of " + op + " (or a server admin) can bind a workstation to it.");
         ws2.bind(op);
         reg().log(actorLabel(s), "workstation", "bound " + bh2.getBlockPos().toShortString() + " to " + op, now());
@@ -411,6 +416,15 @@ public final class RailwayCommands {
         if (!(hit instanceof net.minecraft.world.phys.BlockHitResult bh) || !(player.level().getBlockEntity(bh.getBlockPos()) instanceof io.github.alexpitcher.railwaylink.block.StationBoardBlockEntity board))
             fail(c, "Look at a Station Departure Board (within 6 blocks).");
         var board2 = (io.github.alexpitcher.railwaylink.block.StationBoardBlockEntity) player.level().getBlockEntity(((net.minecraft.world.phys.BlockHitResult) hit).getBlockPos());
+        if (board2.bound()) {
+            var current = new AssetRef(AssetRef.Kind.STATION, dim(c), board2.stationId());
+            var curOwner = reg().ownerOf(current);
+            boolean mayChange = s.hasPermission(2) || curOwner.map(o -> reg().canManage(actorId(s), false, o.id())).orElse(false);
+            if (!mayChange) {
+                reg().log(actorLabel(s), "denied", (bind ? "rebind" : "unbind") + " board " + board2.getBlockPos().toShortString(), now());
+                fail(c, "This board shows " + board2.stationName() + (curOwner.isPresent() ? ", which belongs to " + curOwner.get().id() : "") + "; only that operator's administrator (or a server admin) can " + (bind ? "rebind" : "unbind") + " it.");
+            }
+        }
         if (!bind) {
             board2.unbind();
             reg().log(actorLabel(s), "board", "unbound " + board2.getBlockPos().toShortString(), now());
