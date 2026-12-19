@@ -402,7 +402,7 @@ public final class RailwayCommands {
             fail(c, "Look at a Station Departure Board (within 6 blocks).");
         var board2 = (io.github.alexpitcher.railwaylink.block.StationBoardBlockEntity) player.level().getBlockEntity(((net.minecraft.world.phys.BlockHitResult) hit).getBlockPos());
         if (!bind) {
-            board2.bind(-1, "");
+            board2.unbind();
             reg().log(actorLabel(s), "board", "unbound " + board2.getBlockPos().toShortString(), now());
             return say(c, "Board unbound.");
         }

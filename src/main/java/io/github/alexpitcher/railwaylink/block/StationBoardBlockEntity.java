@@ -17,19 +17,31 @@ import net.minecraft.world.level.block.state.BlockState;
  * only the resulting text lines, which are what any passenger could read off a real board.
  */
 public final class StationBoardBlockEntity extends BlockEntity {
-    private long stationId = -1;
+    private long stationId;
+    private boolean bound;
     private String stationName = "";
     private List<String> lines = List.of();
 
     public StationBoardBlockEntity(BlockPos pos, BlockState state) { super(Content.STATION_BOARD_ENTITY.get(), pos, state); }
 
     public long stationId() { return stationId; }
+    public boolean bound() { return bound; }
     public String stationName() { return stationName; }
     public List<String> lines() { return lines; }
 
     public void bind(long id, String name) {
         stationId = id;
+        bound = true;
         stationName = name == null ? "" : name;
+        lines = List.of();
+        setChanged();
+        if (level != null) level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 2);
+    }
+
+    public void unbind() {
+        bound = false;
+        stationId = 0;
+        stationName = "";
         lines = List.of();
         setChanged();
         if (level != null) level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 2);
@@ -42,7 +54,7 @@ public final class StationBoardBlockEntity extends BlockEntity {
 
     /** Re-reads MTR's predictions and pushes them to clients if they changed. Public for the GameTest. */
     public void refresh(Level level, BlockPos pos, BlockState state) {
-        if (stationId < 0) return;
+        if (!bound) return;
         String dim = MtrNetwork.dimensionId(level.dimension().location().toString());
         List<String> next = Board.lines(MtrNetwork.arrivals(dim, stationId, Board.LINES * 2));
         if (next.equals(lines)) return;
@@ -53,6 +65,7 @@ public final class StationBoardBlockEntity extends BlockEntity {
     @Override
     protected void saveAdditional(CompoundTag tag) {
         super.saveAdditional(tag);
+        tag.putBoolean("bound", bound);
         tag.putLong("station", stationId);
         tag.putString("name", stationName);
     }
@@ -60,7 +73,8 @@ public final class StationBoardBlockEntity extends BlockEntity {
     @Override
     public void load(CompoundTag tag) {
         super.load(tag);
-        stationId = tag.contains("station") ? tag.getLong("station") : -1;
+        bound = tag.getBoolean("bound");
+        stationId = tag.getLong("station");
         stationName = tag.getString("name");
     }
 
@@ -69,6 +83,7 @@ public final class StationBoardBlockEntity extends BlockEntity {
         CompoundTag tag = new CompoundTag();
         tag.putString("name", stationName);
         tag.putString("lines", Board.encode(lines));
+        tag.putBoolean("bound", bound);
         return tag;
     }
 
@@ -84,5 +99,6 @@ public final class StationBoardBlockEntity extends BlockEntity {
     public void handleUpdateTag(CompoundTag tag) {
         stationName = tag.getString("name");
         lines = Board.decode(tag.getString("lines"));
+        bound = tag.getBoolean("bound");
     }
 }

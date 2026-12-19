@@ -29,6 +29,19 @@ public final class NoticeDelivery {
     public static void onEvent(RailwayServiceEvent evt) {
         var e = evt.event();
         var server = net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer();
+        if (server != null && e.subject() != null && e.subject().startsWith("agreement:")
+                && (e.type() == io.github.alexpitcher.railwaylink.core.event.ServiceEvent.Type.AGREEMENT_EXPIRING || e.type() == io.github.alexpitcher.railwaylink.core.event.ServiceEvent.Type.AGREEMENT_EXPIRED)) {
+            var reg = ServerState.operators();
+            var ag = reg.agreements().stream().filter(x -> ("agreement:" + x.id()).equals(e.subject())).findFirst().orElse(null);
+            if (ag == null) return;
+            String text = "Agreement " + ag.id() + " (" + ag.kind().name().toLowerCase().replace('_', ' ') + ", " + ag.grantor() + " -> " + ag.grantee() + ") "
+                    + (e.type() == io.github.alexpitcher.railwaylink.core.event.ServiceEvent.Type.AGREEMENT_EXPIRING ? "expires within a day." : "has expired.");
+            for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+                boolean party = reg.get(ag.grantor()).map(o -> o.members().containsKey(p.getUUID())).orElse(false) || reg.get(ag.grantee()).map(o -> o.members().containsKey(p.getUUID())).orElse(false);
+                if (party) p.sendSystemMessage(Component.literal("[RailwayLink] " + text));
+            }
+            return;
+        }
         if (server == null || e.subject() == null || !e.subject().startsWith("depot:")) return;
         String subject = depotName(e.dimension(), e.subject().substring("depot:".length()));
         var online = server.getPlayerList().getPlayers().stream()

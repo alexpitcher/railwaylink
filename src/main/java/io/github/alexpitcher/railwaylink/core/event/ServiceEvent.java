@@ -11,7 +11,7 @@ package io.github.alexpitcher.railwaylink.core.event;
 public record ServiceEvent(long sequence, long timeMillis, Type type, Status status, String dimension, String subject,
                            long sidingId, int departureIndex, String operator, String actor, String detail) {
 
-    public enum Type { DEPARTURE_CANCELLED, DEPARTURE_REINSTATED, DEPARTURE_HELD, DEPARTURE_RELEASED, DEPARTURE_BLOCKED, TRAIN_WITHDRAWN, DEPOT_GENERATED, DEPOT_CLEARED, DEPOT_DEPLOYED, STATION_DWELL_CHANGED }
+    public enum Type { DEPARTURE_CANCELLED, DEPARTURE_REINSTATED, DEPARTURE_HELD, DEPARTURE_RELEASED, DEPARTURE_BLOCKED, TRAIN_WITHDRAWN, DEPOT_GENERATED, DEPOT_CLEARED, DEPOT_DEPLOYED, STATION_DWELL_CHANGED, AGREEMENT_EXPIRING, AGREEMENT_EXPIRED }
 
     public enum Status { REQUESTED, CONFIRMED }
 

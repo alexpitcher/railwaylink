@@ -13,6 +13,7 @@ BorderLink, the web portal). Nothing downstream should invent its own cancellati
 | `DEPARTURE_HELD` | the due tick passed and the vehicle was kept parked |
 | `DEPARTURE_RELEASED` | the held vehicle started late (or the hold was withdrawn before it fell due) |
 | `TRAIN_WITHDRAWN` | one running vehicle was removed from service by its operator (CONFIRMED) |
+| `AGREEMENT_EXPIRING`, `AGREEMENT_EXPIRED` | an agreement has under a day left / has lapsed (subject `agreement:<id>`, CONFIRMED) |
 | `DEPARTURE_BLOCKED` | a departure did not start: its path runs over another operator's track without a track-access agreement (CONFIRMED only) |
 | `DEPARTURE_REINSTATED` | the pending cancellation was removed |
 | `DEPOT_CLEARED`, `DEPOT_DEPLOYED` | MTR's operation ran (detail has the vehicle count after) |

@@ -21,7 +21,7 @@ public final class StationBoardRenderer implements BlockEntityRenderer<StationBo
 
     @Override
     public void render(StationBoardBlockEntity board, float partial, PoseStack pose, MultiBufferSource buffers, int light, int overlay) {
-        if (board.stationId() < 0) return;
+        if (!board.bound()) return;
         Direction facing = board.getBlockState().getValue(HorizontalDirectionalBlock.FACING);
         for (int side = 0; side < 2; side++) {
             pose.pushPose();
