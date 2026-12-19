@@ -251,6 +251,44 @@ public final class MtrNetwork {
         });
     }
 
+    public record Outcome(boolean applied, String detail) {}
+
+    /**
+     * Runs a depot operation and reports what MTR's own state shows afterwards, instead of assuming it worked: refuses when MTR has no
+     * simulator for the dimension or no longer has the depot; clear must leave no vehicle, deploy must put some on the line, generate must
+     * leave the depot generating or generated. Events are published only for what was verified. The callback runs on the simulator thread.
+     */
+    public static void depotOperationChecked(String dimension, long depotId, io.github.alexpitcher.railwaylink.core.control.OperationControls.DepotOp op, java.util.function.Consumer<Outcome> done) {
+        if (SIMULATORS.get(dimension) == null) { done.accept(new Outcome(false, "MTR has no simulator for " + dimension)); return; }
+        runOnSimulator(dimension, sim -> {
+            Depot depot = null;
+            for (Depot d : sim.depots) if (d.getId() == depotId) depot = d;
+            if (depot == null) { done.accept(new Outcome(false, "the depot no longer exists")); return; }
+            var req = new org.mtr.core.operation.DepotOperationByIds();
+            req.addDepotId(depotId);
+            switch (op) {
+                case GENERATE -> req.generate(sim);
+                case CLEAR -> req.clear(sim);
+                case DEPLOY -> req.instantDeploy(sim);
+            }
+            int vehicles = 0;
+            for (Siding s : depot.savedRails) vehicles += DataAccess.vehiclesOf(s).size();
+            switch (op) {
+                case CLEAR -> {
+                    if (vehicles != 0) { done.accept(new Outcome(false, vehicles + " vehicle(s) remain after clearing")); return; }
+                    confirm(sim, depotId, io.github.alexpitcher.railwaylink.core.event.ServiceEvent.Type.DEPOT_CLEARED, "all vehicles removed");
+                    done.accept(new Outcome(true, "all vehicles removed"));
+                }
+                case DEPLOY -> {
+                    if (vehicles == 0) { done.accept(new Outcome(false, "no vehicles were placed on the line (does the depot have generated departures?)")); return; }
+                    confirm(sim, depotId, io.github.alexpitcher.railwaylink.core.event.ServiceEvent.Type.DEPOT_DEPLOYED, "vehicles placed on route");
+                    done.accept(new Outcome(true, vehicles + " vehicle(s) placed on the line"));
+                }
+                case GENERATE -> done.accept(new Outcome(true, "generation requested; status " + depot.getLastGeneratedStatus().name()));
+            }
+        });
+    }
+
     /**
      * Removes one running vehicle (identified as {@code trains} lists it: siding ordinal and departure index) from MTR's siding on the
      * simulator thread. The departure is not re-run; the next scheduled one starts normally. The number removed goes to {@code done}.

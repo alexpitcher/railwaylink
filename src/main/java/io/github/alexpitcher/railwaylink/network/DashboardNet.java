@@ -81,7 +81,8 @@ public final class DashboardNet {
         String op = be instanceof io.github.alexpitcher.railwaylink.block.WorkstationBlockEntity w ? w.operator() : null;
         if (op == null) { why[0] = "This workstation is not bound to an operator. An operator administrator binds it with /railwaylink workstation bind."; return null; }
         var reg = io.github.alexpitcher.railwaylink.ServerState.operators();
-        if (reg.get(op).isEmpty()) { why[0] = "This workstation is bound to an operator that no longer exists."; return null; }
+        String boundUid = be instanceof io.github.alexpitcher.railwaylink.block.WorkstationBlockEntity w2 ? w2.operatorUid() : null;
+        if (reg.get(op).isEmpty() || (boundUid != null && !boundUid.equals(reg.get(op).get().uid()))) { why[0] = "This workstation is bound to an operator that no longer exists. An operator administrator binds it again with /railwaylink workstation bind."; return null; }
         if (!p.hasPermissions(2) && !reg.get(op).get().members().containsKey(p.getUUID())) { why[0] = "You are not staff of " + op + "; this workstation is theirs."; return null; }
         return op;
     }

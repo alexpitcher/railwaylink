@@ -37,6 +37,11 @@ public final class OperatorRegistry {
 
     public synchronized Result delete(String actor, String id, long now) {
         if (operators.remove(id) == null) return Result.UNKNOWN_OPERATOR;
+        // Nothing that named the operator may outlive it: a new operator reusing the id must not inherit its agreements or queued work.
+        int ag = 0, sc = 0;
+        for (Agreement a : List.copyOf(agreements)) if (a.grantor().equals(id) || a.grantee().equals(id)) { agreements.remove(a); ag++; }
+        for (ScheduledOp s : List.copyOf(scheduled)) if (id.equals(s.operator())) { scheduled.remove(s); sc++; }
+        if (ag + sc > 0) record(now, actor, "cleanup", id + ": removed " + ag + " agreement(s) and " + sc + " scheduled operation(s)");
         record(now, actor, "delete", id);
         return Result.OK;
     }
@@ -293,44 +298,105 @@ public final class OperatorRegistry {
 
     /** Queues a depot operation. The caller has already checked that the actor may control the depot. */
     public synchronized String schedule(String actor, AssetRef depot, io.github.alexpitcher.railwaylink.core.control.OperationControls.DepotOp op, long runAtMillis, long now) {
-        String owner = ownerOf(depot).map(Operator::id).orElse(null);
+        return schedule(actor, null, depot, op, runAtMillis, now);
+    }
+
+    /** @param creator the scheduling player, or null for the console */
+    public synchronized String schedule(String actor, UUID creator, AssetRef depot, io.github.alexpitcher.railwaylink.core.control.OperationControls.DepotOp op, long runAtMillis, long now) {
+        var owner = ownerOf(depot);
+        boolean staff = creator != null && owner.map(o -> o.members.containsKey(creator)).orElse(false);
         String id = "sc" + (++scheduledCounter);
-        scheduled.add(new ScheduledOp(id, depot, op, runAtMillis, owner, actor));
+        scheduled.add(new ScheduledOp(id, depot, op, runAtMillis, owner.map(Operator::id).orElse(null), owner.map(Operator::uid).orElse(null), actor, creator, staff, ScheduledOp.Status.PENDING, null));
         record(now, actor, "schedule", id + " " + op.name().toLowerCase() + " " + depot + " at " + runAtMillis);
         return id;
     }
 
-    public synchronized List<ScheduledOp> scheduled() { return List.copyOf(scheduled); }
+    private static final int FINISHED_KEPT = 30;
 
-    /** Cancels a queued operation if the actor's operator owns it (or is a server admin). */
+    /** Operations still waiting to run. */
+    public synchronized List<ScheduledOp> scheduled() { return scheduled.stream().filter(ScheduledOp::pending).toList(); }
+
+    /** Everything, including what already ran, failed or was missed, newest last. */
+    public synchronized List<ScheduledOp> scheduledHistory() { return List.copyOf(scheduled); }
+
+    private void replace(ScheduledOp old, ScheduledOp now) { scheduled.set(scheduled.indexOf(old), now); dirty = true; }
+
+    /** Cancels a pending operation if the actor's operator owns it (or is a server admin). */
     public synchronized boolean cancelScheduled(String actor, java.util.UUID player, boolean serverAdmin, String id, long now) {
         for (ScheduledOp s : scheduled) {
-            if (!s.id().equals(id)) continue;
+            if (!s.id().equals(id) || !s.pending()) continue;
             if (!serverAdmin && !canControl(player, false, s.depot())) { record(now, actor, "denied", "cancel scheduled " + id); return false; }
-            scheduled.remove(s);
+            replace(s, s.with(ScheduledOp.Status.CANCELLED, "cancelled by " + actor));
             record(now, actor, "unschedule", id);
+            trim();
             return true;
         }
         return false;
     }
 
-    /** Removes and returns what has come due. An operation that fell due more than {@code graceMillis} ago (the server was down) is dropped and audited, not run late. */
+    /**
+     * Marks what has come due as {@code ATTEMPTED} and returns it; the caller must save before asking MTR. An operation that fell due more
+     * than {@code graceMillis} ago (the server was down) is recorded as missed, never run late.
+     */
     public synchronized List<ScheduledOp> takeDue(long now, long graceMillis) {
         List<ScheduledOp> due = new ArrayList<>();
         for (ScheduledOp s : List.copyOf(scheduled)) {
-            if (s.runAtMillis() > now) continue;
-            scheduled.remove(s);
-            if (now - s.runAtMillis() > graceMillis) record(now, "scheduler", "missed", s.id() + " " + s.op().name().toLowerCase() + " " + s.depot() + " (due " + s.runAtMillis() + ")");
-            else due.add(s);
+            if (!s.pending() || s.runAtMillis() > now) continue;
+            if (now - s.runAtMillis() > graceMillis) {
+                replace(s, s.with(ScheduledOp.Status.MISSED, "the server was not running when it fell due"));
+                record(now, "scheduler", "missed", s.id() + " " + s.op().name().toLowerCase() + " " + s.depot() + " (due " + s.runAtMillis() + ")");
+            } else {
+                var attempted = s.with(ScheduledOp.Status.ATTEMPTED, "asked MTR");
+                replace(s, attempted);
+                due.add(attempted);
+            }
         }
-        if (!due.isEmpty()) dirty = true;
+        trim();
         return due;
     }
 
-    /** True if the depot still belongs to the operator the operation was scheduled for. */
-    public synchronized boolean stillOwnedByScheduler(ScheduledOp s) { return s.operator() == null ? ownerOf(s.depot()).isEmpty() : ownerOf(s.depot()).map(o -> o.id().equals(s.operator())).orElse(false); }
+    /** Records what MTR actually did. */
+    public synchronized void finishScheduled(String id, ScheduledOp.Status status, String detail, long now) {
+        for (ScheduledOp s : scheduled) if (s.id().equals(id)) {
+            replace(s, s.with(status, detail));
+            record(now, "scheduler", status.name().toLowerCase(), id + " " + s.op().name().toLowerCase() + " " + s.depot() + ": " + detail);
+            trim();
+            return;
+        }
+    }
 
-    public synchronized void restoreScheduled(List<ScheduledOp> list, int counter) { scheduled.clear(); scheduled.addAll(list); scheduledCounter = counter; }
+    private void trim() {
+        long finished = scheduled.stream().filter(s -> !s.pending() && s.status() != ScheduledOp.Status.ATTEMPTED).count();
+        for (var it = scheduled.iterator(); finished > FINISHED_KEPT && it.hasNext(); ) {
+            var s = it.next();
+            if (!s.pending() && s.status() != ScheduledOp.Status.ATTEMPTED) { it.remove(); finished--; }
+        }
+    }
+
+
+    /**
+     * Why a due operation must not run, or null if it may: the depot belongs to someone else now (an operator of the same name created
+     * since is a different operator), or the staff member who queued it has left the operator.
+     */
+    public synchronized String refusalFor(ScheduledOp s) {
+        var owner = ownerOf(s.depot());
+        if (s.operatorUid() == null ? owner.isPresent() : owner.map(o -> !o.uid().equals(s.operatorUid())).orElse(true)) return "the depot no longer belongs to " + s.operator();
+        if (s.creatorWasStaff() && !owner.map(o -> o.members.containsKey(s.creator())).orElse(false)) return "its creator is no longer staff of " + s.operator();
+        return null;
+    }
+
+    /** Loads saved operations. One that was attempted when the server stopped may or may not have taken effect: it becomes UNKNOWN and is never run again. */
+    public synchronized void restoreScheduled(List<ScheduledOp> list, int counter) {
+        scheduled.clear();
+        for (ScheduledOp s : list) {
+            if (s.status() == ScheduledOp.Status.ATTEMPTED) {
+                s = s.with(ScheduledOp.Status.UNKNOWN, "the server stopped while it was running; check the depot, it will not be repeated");
+                audit.add(new AuditEntry(System.currentTimeMillis(), "scheduler", "unknown", s.id() + " " + s.op().name().toLowerCase() + " " + s.depot() + ": " + s.result()));
+            }
+            scheduled.add(s);
+        }
+        scheduledCounter = counter;
+    }
 
     public synchronized int scheduledCounter() { return scheduledCounter; }
     /** Record an action taken elsewhere (e.g. a service control) in the same audit trail. */

@@ -59,3 +59,12 @@ as the station and depot, the depot is still owned by the grantor, the station i
 depot calls at the station. MTR does not say which route a departure index belongs to, so a depot that also runs services that never call at
 the station is not covered (conservative; a per-departure right needs the in-station hold work in #8). The dashboard's "visiting" list and the
 action check use the same function (`ServiceActions.covers`).
+
+## Scheduled operations: lifecycle (after review)
+`PENDING` -> `ATTEMPTED` -> `APPLIED` | `FAILED`, plus `MISSED` (server was down past the grace), `SKIPPED` (the depot changed operator, or its
+creator, acting as staff, has since left the company) and `CANCELLED`. The `ATTEMPTED` mark is **saved before MTR is asked**; an
+operation still `ATTEMPTED` after a restart becomes `UNKNOWN`, is reported, and is never repeated. Success is read back from MTR: a clear must leave
+no vehicle, a deploy must put some on the line, a missing depot or simulator is `FAILED`; CONFIRMED events are published only for verified effects.
+`schedule list` shows the history, the last 30 finished. Deleting an operator removes its queued operations and every agreement naming it, and
+operators carry a never-reused identity, so a recreated operator with the same id inherits none of it (workstations bound to the old one
+refuse to open until rebound).

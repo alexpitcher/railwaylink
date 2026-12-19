@@ -71,6 +71,9 @@ public final class ServerState {
         holdFile = null;
     }
 
+    /** Writes anything unsaved now, on the calling (server) thread. */
+    public static void saveNow() { saveIfDirty(); }
+
     private static void saveIfDirty() {
         if (file != null && registry.takeDirty()) {
             try {

@@ -404,7 +404,7 @@ public final class RailwayCommands {
             fail(c, "This workstation belongs to " + existing + "; only its administrator (or a server admin) can rebind it.");
         }
         if (!reg().canManage(actorId(s), s.hasPermission(2), op)) fail(c, "Only an administrator of " + op + " (or a server admin) can bind a workstation to it.");
-        ws2.bind(op);
+        ws2.bind(op, reg().get(op).map(Operator::uid).orElse(null));
         reg().log(actorLabel(s), "workstation", "bound " + bh2.getBlockPos().toShortString() + " to " + op, now());
         return say(c, "This workstation now belongs to " + op + ": only its staff can use it, and it shows only " + op + ".");
     }
@@ -511,17 +511,17 @@ public final class RailwayCommands {
             fail(c, "You may not control " + depot.name() + ": it belongs to " + ownerLabel(depot.ref()) + ".");
         }
         int minutes = IntegerArgumentType.getInteger(c, "minutes");
-        String id = reg().schedule(actorLabel(s), depot.ref(), op, now() + minutes * 60_000L, now());
+        String id = reg().schedule(actorLabel(s), s.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp ? sp.getUUID() : null, depot.ref(), op, now() + minutes * 60_000L, now());
         return say(c, "Scheduled " + id + ": " + op.name().toLowerCase(Locale.ROOT) + " " + depot.name() + " in " + minutes + " minute(s). Cancel with /railwaylink schedule cancel " + id + ".");
     }
 
     private static int scheduleList(CommandContext<CommandSourceStack> c) {
         var s = c.getSource();
         int n = 0;
-        for (var so : reg().scheduled()) {
+        for (var so : reg().scheduledHistory()) {
             if (!s.hasPermission(2) && !reg().canControl(actorId(s), false, so.depot())) continue;
             long mins = Math.max(0, (so.runAtMillis() - now()) / 60_000L);
-            say(c, so.id() + ": " + so.op().name().toLowerCase(Locale.ROOT) + " " + assetName(so.depot()) + " in " + mins + " min (" + ownerLabel(so.depot()) + ")");
+            say(c, so.id() + ": " + so.op().name().toLowerCase(Locale.ROOT) + " " + assetName(so.depot()) + " " + (so.pending() ? "in " + mins + " min (" + ownerLabel(so.depot()) + ")" : so.status().name().toLowerCase(Locale.ROOT) + (so.result() == null ? "" : ": " + so.result())));
             n++;
         }
         if (n == 0) say(c, "Nothing scheduled.");
