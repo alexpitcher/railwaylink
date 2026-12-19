@@ -136,6 +136,63 @@ public final class RailwayConsole implements ConsoleProvider {
     private static String s(JsonObject o, String k) { return o.has(k) && !o.get(k).isJsonNull() ? o.get(k).getAsString() : ""; }
     private static JsonArray arr(JsonObject o, String k) { return o.has(k) && o.get(k).isJsonArray() ? o.getAsJsonArray(k) : new JsonArray(); }
 
+    static final int MAP = 1000, MAX_LINES = 24, MAX_POINTS = 900, MAX_PINS = 40;
+
+    /**
+     * The company's own patch of the map, flattened to a 0..1000 square for the Map screen: network lines clipped to the view, and its stations and depots as pins.
+     * The view is the bounding box of the company's assets (padded, kept square); with no assets there is nothing to draw. Bounded in every direction.
+     */
+    private static CompoundTag map(JsonObject snap, String scope) {
+        var out = new CompoundTag();
+        JsonObject m = snap.has("map") && snap.get("map").isJsonObject() ? snap.getAsJsonObject("map") : new JsonObject();
+        java.util.List<JsonObject> mine = new java.util.ArrayList<>();
+        for (JsonElement e : arr(m, "assets")) { var a = e.getAsJsonObject(); if (s(a, "owner").equals(scope)) mine.add(a); }
+        if (mine.isEmpty()) return out;
+        int x0 = Integer.MAX_VALUE, z0 = Integer.MAX_VALUE, x1 = Integer.MIN_VALUE, z1 = Integer.MIN_VALUE;
+        for (var a : mine) {
+            x0 = Math.min(x0, a.get("minX").getAsInt()); z0 = Math.min(z0, a.get("minZ").getAsInt());
+            x1 = Math.max(x1, a.get("maxX").getAsInt()); z1 = Math.max(z1, a.get("maxZ").getAsInt());
+        }
+        int pad = Math.max(32, (Math.max(x1 - x0, z1 - z0)) / 10), size = Math.max(x1 - x0, z1 - z0) + 2 * pad;
+        int cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, ox = cx - size / 2, oz = cz - size / 2;
+        out.putInt("size", size); out.putInt("ox", ox); out.putInt("oz", oz);
+        ListTag lines = new ListTag();
+        int points = 0;
+        for (JsonElement le : arr(m, "lines")) {
+            if (lines.size() >= MAX_LINES * 4 || points >= MAX_POINTS) break;
+            var l = le.getAsJsonObject();
+            var xz = arr(l, "xz");
+            java.util.List<Integer> run = new java.util.ArrayList<>();
+            for (int i = 0; i + 1 < xz.size() && points < MAX_POINTS; i += 2) {
+                int x = xz.get(i).getAsInt(), z = xz.get(i + 1).getAsInt();
+                boolean inside = x >= ox && x <= ox + size && z >= oz && z <= oz + size;
+                if (inside) { run.add((int) ((x - ox) * (long) MAP / size)); run.add((int) ((z - oz) * (long) MAP / size)); points++; }
+                if ((!inside || i + 3 >= xz.size()) && run.size() >= 4) { lines.add(lineTag(l.get("rgb").getAsInt(), run)); run = new java.util.ArrayList<>(); }
+                else if (!inside) run.clear();
+            }
+        }
+        out.put("lines", lines);
+        ListTag pins = new ListTag();
+        for (var a : mine) {
+            if (pins.size() >= MAX_PINS) break;
+            var p = new CompoundTag();
+            p.putBoolean("depot", s(a, "kind").equals("depot"));
+            p.putInt("x", (int) (((a.get("minX").getAsInt() + a.get("maxX").getAsInt()) / 2 - ox) * (long) MAP / size));
+            p.putInt("y", (int) (((a.get("minZ").getAsInt() + a.get("maxZ").getAsInt()) / 2 - oz) * (long) MAP / size));
+            p.putString("name", s(a, "name"));
+            pins.add(p);
+        }
+        out.put("pins", pins);
+        return out;
+    }
+
+    private static CompoundTag lineTag(int rgb, java.util.List<Integer> pts) {
+        var c = new CompoundTag();
+        c.putInt("rgb", rgb);
+        c.putIntArray("p", pts);
+        return c;
+    }
+
     /** A bounded, flattened copy of the dashboard snapshot for the three screens. Nothing is invented: absent data stays absent. */
     CompoundTag build(ServerPlayer p) { return build(viewer(p)); }
 
@@ -198,6 +255,7 @@ public final class RailwayConsole implements ConsoleProvider {
         t.putInt("trainPage", Math.max(0, Math.min(trainPage, Math.max(0, (trains.size() - 1) / ROWS))));
         depPage = t.getInt("depPage"); trainPage = t.getInt("trainPage");
         t.putString("selected", selected);
+        t.put("map", map(snap, scope));
         t.putString("confirmTrain", confirmTrain);
         ListTag events = new ListTag();
         for (JsonElement ee : arr(snap, "events")) {

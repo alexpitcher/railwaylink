@@ -53,7 +53,7 @@ into a shared consolecore library) with railway screens. Place it (3 wide, 2 dee
 company and what the left, centre and right screens show, then right-click to sit. Look freely; right-click a monitor to zoom in and click the glass;
 scroll to page; Esc or right-click leaves focus.
 
-Screens: **Departures** (next services of the company's depots; select one), **Movements** (running trains; Withdraw needs a second press),
+Screens: **Map** (the company's own patch of the network with its stations and depots), **Departures** (next services of the company's depots; select one), **Movements** (running trains; Withdraw needs a second press),
 **Dispatch** (Hold, Release, Cancel, Reinstate the selected departure; Regenerate/Deploy its depot; latest events), **Network** (stations with platforms, depots).
 
 The console owns no data and decides nothing: its view is `DashboardService.snapshot` scoped to the desk's company, and every button is

@@ -36,6 +36,7 @@ public final class RenderConsole implements BlockEntityRenderer<ConsoleDesk> {
         SCREENS.register('1', RenderConsole::movements);
         SCREENS.register('2', RenderConsole::dispatch);
         SCREENS.register('3', RenderConsole::network);
+        SCREENS.register('4', RenderConsole::map);
     }
 
     public record Action(int x, int y, int w, int h, String op, String arg) {
@@ -183,6 +184,40 @@ public final class RenderConsole implements BlockEntityRenderer<ConsoleDesk> {
             p.label(370, 292 + i * 30, 250, d.getInt("vehicles") + " vehicles   /   " + (ok ? "paths ready" : pretty(d.getString("generation"))), 1.9F, ok ? GREEN : AMBER);
         }
         if (dp.isEmpty()) p.label(22, 292, 596, "This company owns no depots yet", 2, FAINT);
+        return p;
+    }
+
+    private static Page map(CompoundTag v) {
+        var m = v.getCompound("map");
+        var pins = m.getList("pins", Tag.TAG_COMPOUND);
+        var p = new Page("Map", pins.isEmpty() ? "Nothing assigned yet" : pins.size() + " stations and depots", pins.isEmpty() ? FAINT : CYAN, "", "");
+        int x0 = 160, y0 = 66, side = 328;   // a square, left of centre, with a legend beside it
+        p.rect(x0 - 2, y0 - 2, side + 4, side + 4, LINE);
+        p.rect(x0, y0, side, side, 0xff091219);
+        if (pins.isEmpty()) { p.label(22, 200, 596, "Assign stations or depots to this company to see them here.", 2, FAINT); return p; }
+        int budget = 1800;
+        for (var t : m.getList("lines", Tag.TAG_COMPOUND)) {
+            var c = (CompoundTag) t;
+            int rgb = 0xff000000 | c.getInt("rgb"), pts[] = c.getIntArray("p");
+            for (int i = 0; i + 3 < pts.length && budget > 0; i += 2) {
+                double ax = x0 + pts[i] * side / 1000.0, ay = y0 + pts[i + 1] * side / 1000.0, bx = x0 + pts[i + 2] * side / 1000.0, by = y0 + pts[i + 3] * side / 1000.0;
+                int steps = (int) Math.max(1, Math.min(120, Math.hypot(bx - ax, by - ay) / 2));
+                for (int k = 0; k <= steps && budget-- > 0; k++) p.rect((int) (ax + (bx - ax) * k / steps) - 1, (int) (ay + (by - ay) * k / steps) - 1, 3, 3, rgb);
+            }
+        }
+        int n = 0;
+        for (var t : pins) {
+            var pin = (CompoundTag) t;
+            int px = x0 + pin.getInt("x") * side / 1000, py = y0 + pin.getInt("y") * side / 1000;
+            boolean depot = pin.getBoolean("depot");
+            p.rect(px - 5, py - 5, 11, 11, INK);
+            p.rect(px - 4, py - 4, 9, 9, depot ? AMBER : WHITE);
+            if (n < 12) { p.label(500, 86 + n * 26, 130, (depot ? "D  " : "S  ") + pin.getString("name"), 1.6F, depot ? AMBER : WHITE); n++; }
+        }
+        p.rect(22, 86, 120, 1, LINE);
+        p.label(22, 112, 130, "S  station", 1.8F, WHITE);
+        p.label(22, 138, 130, "D  depot", 1.8F, AMBER);
+        p.label(22, 164, 130, "Lines: network", 1.8F, FAINT);
         return p;
     }
 

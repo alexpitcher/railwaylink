@@ -782,9 +782,9 @@ public final class ShowcaseHarness {
             lvl.setBlock(anchor, state, 3);
             Content.CONSOLE.get().setPlacedBy(lvl, anchor, state, null, net.minecraft.world.item.ItemStack.EMPTY);
             if (lvl.getBlockEntity(anchor) instanceof io.github.alexpitcher.railwaylink.block.ConsoleDesk desk) {
-                desk.configure("blue-line", "012");
+                desk.configure("blue-line", "402");
                 desk.sit(player);
-                var view = io.github.alexpitcher.railwaylink.console.RailwayConsole.preview(new Viewer(player.getUUID(), "owner", true, fixture.sim.dimension, "blue-line"), "012");
+                var view = io.github.alexpitcher.railwaylink.console.RailwayConsole.preview(new Viewer(player.getUUID(), "owner", true, fixture.sim.dimension, "blue-line"), "402");
                 var deps = view.getList("deps", 10);
                 if (!deps.isEmpty()) { desk.handle(player, player.getVehicle().getId(), "select", deps.getCompound(2).getString("key")); desk.handle(player, player.getVehicle().getId(), "hold", ""); }
             }
