@@ -150,6 +150,12 @@ public final class ShowcaseHarness {
         });
         job(20, () -> {});
         shoot("06_station_inspector");
+        job(2, () -> { screen().showcaseSelect("operator", "red-line"); screen().showcaseSelect("route", fixture.betaRoute.getHexId()); });
+        job(20, () -> {});
+        shoot("06b_unassigned_route_inspector");
+        job(2, () -> screen().showcaseAssign("red-line"));
+        job(40, () -> {});
+        shoot("06c_route_assigned");
         job(2, () -> screen().showcaseOpenCompanyForm());
         job(20, () -> {});
         shoot("07_company_form");
