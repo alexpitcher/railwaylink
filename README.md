@@ -5,7 +5,7 @@ Multi-operator railway management and live train control for Minecraft Transit R
 Minecraft 1.20.1 / Forge 47.4.28 / Java 17 / MTR 4.0.5 (needed at runtime). BorderLink and PassengerLink are optional integrations. MTR stays authoritative for movement, signalling, timetables and doors; RailwayLink manages it and never runs a second simulation.
 
 ## What works now
-- **Operators**: railway operators with roles (admin, dispatcher, member) that own depots, routes, stations and track. Server admins (permission 2) override. `/railwaylink operator ...`
+- **Operators**: railway operators with roles (admin, dispatcher; see docs/permissions.md) that own depots, routes, stations and track. Server admins (permission 2) override. `/railwaylink operator ...`
 - **Live service control** on real MTR departures: cancel/reinstate, hold/release (late departure), depot generate/clear/deploy, station dwell time, live train list. Same checks, audit trail and events everywhere.
 - **Station authority**: a station operator can be given hold/release power over a visiting service (`agreement grant`) and decides which operators' routes may stop at its platforms (`agreement access`).
 - **Native edit guard**: MTR's own dashboard edits are refused server-side when they touch another operator's depots, routes, stations, platforms or rails; new assets are claimed by their builder's operator.

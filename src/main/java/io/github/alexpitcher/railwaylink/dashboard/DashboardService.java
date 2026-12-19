@@ -81,7 +81,7 @@ public final class DashboardService {
         root.add("visiting", visiting);
         JsonArray ags = new JsonArray();
         for (Agreement a : reg.agreements()) {
-            boolean mine = v.serverAdmin() || visible.stream().anyMatch(o -> o.id().equals(a.grantor()) || o.id().equals(a.grantee()));
+            boolean mine = io.github.alexpitcher.railwaylink.core.operator.Visibility.agreement(a, io.github.alexpitcher.railwaylink.core.operator.Visibility.operatorsOf(reg, v.id(), v.serverAdmin(), v.scope()), v.dimension());
             if (!mine) continue;
             JsonObject j = new JsonObject();
             j.addProperty("id", a.id());
@@ -94,7 +94,8 @@ public final class DashboardService {
         }
         root.add("agreements", ags);
         JsonArray evs = new JsonArray();
-        for (ServiceEvent e : Events.log().recent(8)) evs.add(com.google.gson.JsonParser.parseString(e.toJson()));
+        var seeing = io.github.alexpitcher.railwaylink.core.operator.Visibility.operatorsOf(reg, v.id(), v.serverAdmin(), v.scope());
+        for (ServiceEvent e : Events.log().recent(8, e -> io.github.alexpitcher.railwaylink.core.operator.Visibility.event(reg, e, seeing, v.dimension()))) evs.add(com.google.gson.JsonParser.parseString(e.toJson()));
         root.add("events", evs);
         return root;
     }

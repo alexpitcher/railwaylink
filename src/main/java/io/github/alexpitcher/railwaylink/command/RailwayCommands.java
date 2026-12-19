@@ -50,10 +50,12 @@ public final class RailwayCommands {
     public static void register(RegisterCommandsEvent e) { register(e.getDispatcher()); }
 
     public static void register(CommandDispatcher<CommandSourceStack> d) {
-        LiteralArgumentBuilder<CommandSourceStack> admin = Commands.literal("operator").requires(s -> s.hasPermission(2));
-        admin.then(Commands.literal("create").then(Commands.argument("id", StringArgumentType.word())
+        // See docs/permissions.md. Creating, deleting and assigning are server-wide and need vanilla permission 2; an operator's own
+        // administrators may list/inspect it and manage its staff without it (checked per operator in the handlers).
+        LiteralArgumentBuilder<CommandSourceStack> admin = Commands.literal("operator").requires(s -> s.hasPermission(2) || s.getEntity() instanceof net.minecraft.server.level.ServerPlayer);
+        admin.then(Commands.literal("create").requires(s -> s.hasPermission(2)).then(Commands.argument("id", StringArgumentType.word())
                 .then(Commands.argument("name", StringArgumentType.greedyString()).executes(c -> create(c)))));
-        admin.then(Commands.literal("delete").then(Commands.argument("id", StringArgumentType.word()).executes(c -> delete(c))));
+        admin.then(Commands.literal("delete").requires(s -> s.hasPermission(2)).then(Commands.argument("id", StringArgumentType.word()).executes(c -> delete(c))));
         admin.then(Commands.literal("list").executes(c -> list(c)));
         admin.then(Commands.literal("info").then(Commands.argument("id", StringArgumentType.word()).executes(c -> info(c))));
         admin.then(Commands.literal("member").then(Commands.argument("id", StringArgumentType.word())
@@ -64,12 +66,12 @@ public final class RailwayCommands {
         for (AssetRef.Kind kind : AssetRef.Kind.values()) {
             if (kind == AssetRef.Kind.RAIL) continue; // track is claimed by area (claimtrack), not by name
             String word = kind.name().toLowerCase(Locale.ROOT);
-            admin.then(Commands.literal("assign").then(Commands.argument("id", StringArgumentType.word())
+            admin.then(Commands.literal("assign").requires(s -> s.hasPermission(2)).then(Commands.argument("id", StringArgumentType.word())
                     .then(Commands.literal(word).then(Commands.argument("name", StringArgumentType.string()).executes(c -> assign(c, kind, true))))));
-            admin.then(Commands.literal("unassign").then(Commands.argument("id", StringArgumentType.word())
+            admin.then(Commands.literal("unassign").requires(s -> s.hasPermission(2)).then(Commands.argument("id", StringArgumentType.word())
                     .then(Commands.literal(word).then(Commands.argument("name", StringArgumentType.string()).executes(c -> assign(c, kind, false))))));
         }
-        admin.then(Commands.literal("claimtrack").then(Commands.argument("id", StringArgumentType.word())
+        admin.then(Commands.literal("claimtrack").requires(s -> s.hasPermission(2)).then(Commands.argument("id", StringArgumentType.word())
                 .then(Commands.argument("radius", IntegerArgumentType.integer(1, 2000)).executes(c -> claimTrack(c, true))))
                 .then(Commands.literal("release").then(Commands.argument("radius", IntegerArgumentType.integer(1, 2000)).executes(c -> claimTrack(c, false)))));
         LiteralArgumentBuilder<CommandSourceStack> agreement = Commands.literal("agreement");
@@ -197,15 +199,16 @@ public final class RailwayCommands {
     }
 
     private static int list(CommandContext<CommandSourceStack> c) {
-        var all = reg().all();
-        if (all.isEmpty()) return say(c, "No operators yet. /railwaylink operator create <id> <name>");
+        var s = c.getSource();
+        var all = reg().all().stream().filter(o -> s.hasPermission(2) || o.members().containsKey(actorId(s))).toList();
+        if (all.isEmpty()) return say(c, s.hasPermission(2) ? "No operators yet. /railwaylink operator create <id> <name>" : "You are not a member of any operator.");
         for (Operator o : all) say(c, o.id() + ": " + o.name() + " (" + o.members().size() + " members, " + o.assets().size() + " assets)");
         return all.size();
     }
 
     private static int info(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
         var op = reg().get(StringArgumentType.getString(c, "id")).orElse(null);
-        if (op == null) fail(c, "Unknown operator.");
+        if (op == null || (!c.getSource().hasPermission(2) && !op.members().containsKey(actorId(c.getSource())))) fail(c, "Unknown operator.");
         say(c, op.id() + ": " + op.name());
         op.members().forEach((u, r) -> say(c, "  " + r.name().toLowerCase(Locale.ROOT) + " " + name(c, u)));
         op.assets().stream().filter(a -> a.kind() != AssetRef.Kind.RAIL).forEach(a -> say(c, "  " + a.kind().name().toLowerCase(Locale.ROOT) + " " + assetName(a)));
@@ -229,7 +232,17 @@ public final class RailwayCommands {
         return a.dimension() + " id " + a.mtrId();
     }
 
+    /** A server admin, or an administrator of the operator named in the command, may manage that operator's staff; anyone else is refused and audited. */
+    private static void requireManager(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+        var s = c.getSource();
+        String id = StringArgumentType.getString(c, "id");
+        if (reg().canManage(actorId(s), s.hasPermission(2), id)) return;
+        reg().log(actorLabel(s), "denied", "manage members of " + id, now());
+        fail(c, "Only an administrator of that operator (or a server admin) can manage its staff.");
+    }
+
     private static int member(CommandContext<CommandSourceStack> c, Role role) throws CommandSyntaxException {
+        requireManager(c);
         int n = 0;
         for (GameProfile p : GameProfileArgument.getGameProfiles(c, "player")) {
             var r = reg().setMember(actorLabel(c.getSource()), StringArgumentType.getString(c, "id"), p.getId(), role, now());
@@ -241,6 +254,7 @@ public final class RailwayCommands {
     }
 
     private static int unmember(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+        requireManager(c);
         int n = 0;
         for (GameProfile p : GameProfileArgument.getGameProfiles(c, "player")) {
             var r = reg().removeMember(actorLabel(c.getSource()), StringArgumentType.getString(c, "id"), p.getId(), now());
@@ -363,7 +377,9 @@ public final class RailwayCommands {
     }
 
     private static int agreementList(CommandContext<CommandSourceStack> c) {
-        var list = reg().agreements();
+        var s = c.getSource();
+        var seeing = io.github.alexpitcher.railwaylink.core.operator.Visibility.operatorsOf(reg(), actorId(s), s.hasPermission(2), null);
+        var list = reg().agreements().stream().filter(a -> io.github.alexpitcher.railwaylink.core.operator.Visibility.agreement(a, seeing, seeing == null ? null : dim(c))).toList();
         if (list.isEmpty()) return say(c, "No agreements.");
         for (var a : list) {
             String state = a.revoked() ? "revoked" : a.activeAt(now()) ? "active" : "expired";
@@ -579,7 +595,10 @@ public final class RailwayCommands {
 
     private static int events(CommandContext<CommandSourceStack> c) {
         int count; try { count = IntegerArgumentType.getInteger(c, "count"); } catch (IllegalArgumentException ex) { count = 10; }
-        var list = Events.log().recent(count);
+        var s = c.getSource();
+        var seeing = io.github.alexpitcher.railwaylink.core.operator.Visibility.operatorsOf(reg(), actorId(s), s.hasPermission(2), null);
+        String only = seeing == null ? null : dim(c);
+        var list = Events.log().recent(count, e -> io.github.alexpitcher.railwaylink.core.operator.Visibility.event(reg(), e, seeing, only));
         if (list.isEmpty()) return say(c, "No service events yet.");
         for (var e : list) say(c, "#" + e.sequence() + " " + e.status().name().toLowerCase(Locale.ROOT) + " " + e.type().name().toLowerCase(Locale.ROOT).replace('_', ' ')
                 + " " + e.subject() + (e.departureIndex() >= 0 ? " #" + e.departureIndex() : "") + (e.operator() == null ? "" : " [" + e.operator() + "]") + " - " + e.detail());
