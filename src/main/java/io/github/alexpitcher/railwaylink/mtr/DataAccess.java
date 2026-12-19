@@ -56,4 +56,20 @@ final class DataAccess {
             throw new IllegalStateException("MTR 4.0.5 Siding.vehicles not as pinned: " + e, e);
         }
     }
+
+    /** The three path legs MTR generated for one siding: siding to main route, the main route, and main route back to the siding. */
+    @SuppressWarnings("unchecked")
+    static synchronized java.util.List<org.mtr.core.data.PathData> legsOf(Siding siding) {
+        try {
+            java.util.List<org.mtr.core.data.PathData> out = new java.util.ArrayList<>();
+            for (String name : new String[] {"pathSidingToMainRoute", "pathMainRoute", "pathMainRouteToSiding"}) {
+                Field f = Siding.class.getDeclaredField(name);
+                f.setAccessible(true);
+                out.addAll((java.util.Collection<org.mtr.core.data.PathData>) f.get(siding));
+            }
+            return out;
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("MTR 4.0.5 Siding path legs not as pinned: " + e, e);
+        }
+    }
 }

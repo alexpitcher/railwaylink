@@ -95,6 +95,22 @@ public final class MtrNetwork {
         }).orElse(new java.util.LinkedHashSet<>());
     }
 
+    /** The simulator MTR is running for a dimension, or null. Read its data only on its own thread. */
+    public static Simulator simulator(String dimension) { return SIMULATORS.get(dimension); }
+
+    public static boolean onSimulatorThread(String dimension) { return Thread.currentThread() == SIM_THREADS.get(dimension); }
+
+    /**
+     * Every rail one siding's service runs over: the depot's main route plus that siding's own three legs (to the main route, the route,
+     * and back). A restricted rail on any of them counts, wherever it is. Call on the simulator thread.
+     */
+    public static java.util.Set<Long> railsOfSiding(Depot d, Siding s) {
+        java.util.Set<Long> out = new java.util.LinkedHashSet<>();
+        for (var p : d.getPath()) { var r = p.getRail(); if (r != null) out.add(railKey(r.getHexId())); }
+        for (var p : DataAccess.legsOf(s)) { var r = p.getRail(); if (r != null) out.add(railKey(r.getHexId())); }
+        return out;
+    }
+
     /** Keys of the rails that touch a node position. */
     public static java.util.Set<Long> railsAtNode(String dimension, long x, long y, long z) {
         return query(dimension, sim -> {
@@ -289,6 +305,12 @@ public final class MtrNetwork {
      */
     public static void depotOperation(String dimension, long depotId, io.github.alexpitcher.railwaylink.core.control.OperationControls.DepotOp op) {
         runOnSimulator(dimension, sim -> {
+            if (op == io.github.alexpitcher.railwaylink.core.control.OperationControls.DepotOp.DEPLOY && TrackGate.deployRefusal(sim, depotId) != null) {
+                var refused = new org.mtr.core.operation.DepotOperationByIds();
+                refused.addDepotId(depotId);
+                DeployGuard.intercept(refused, sim); // reports the refusal; nothing is asked of MTR
+                return;
+            }
             var req = new org.mtr.core.operation.DepotOperationByIds();
             req.addDepotId(depotId);
             switch (op) {
@@ -312,6 +334,10 @@ public final class MtrNetwork {
             Depot depot = null;
             for (Depot d : sim.depots) if (d.getId() == depotId) depot = d;
             if (depot == null) { done.accept(new Outcome(false, "the depot no longer exists")); return; }
+            if (op == io.github.alexpitcher.railwaylink.core.control.OperationControls.DepotOp.DEPLOY) {
+                String why = TrackGate.deployRefusal(sim, depotId);
+                if (why != null) { done.accept(new Outcome(false, "refused: " + why)); return; }
+            }
             var req = new org.mtr.core.operation.DepotOperationByIds();
             req.addDepotId(depotId);
             switch (op) {
