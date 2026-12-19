@@ -46,24 +46,19 @@ public class StationAuthorityGameTests {
             reg.setMember("test", opb, bob.getUUID(), Role.DISPATCHER, 1);
             String hold = "railwaylink hold " + depotA + " 1 0", release = "railwaylink release " + depotA + " 1 0", cancel = "railwaylink cancel " + depotA + " 1 1";
 
-            if (run(h, bobSrc, hold).ok()) { h.fail("without an agreement Bob must not hold Alpha's service"); return; }
-            if (run(h, bobSrc, "railwaylink agreement grant " + opa + " " + opb + " " + st).ok()) { h.fail("Bob is not an admin of the grantor and must not grant"); return; }
-            if (!run(h, admin, "railwaylink agreement grant " + opa + " " + opb + " " + st).ok()) { h.fail("grant failed"); return; }
-            if (run(h, admin, "railwaylink agreement grant " + opb + " " + opa + " " + st).ok()) { h.fail("a grantee that does not own the station must be refused"); return; }
-
+            // owning the station is the right to hold services calling there: no agreement is needed, and none is given
             var held = run(h, bobSrc, hold);
             if (!held.ok() || Holds.book().stateOf(new io.github.alexpitcher.railwaylink.core.cancel.CancellationBook.Key(f.sim.dimension, f.alphaSiding.getId(), 0)) != HoldBook.State.PENDING) {
-                h.fail("Bob should hold under the agreement: " + held.text()); return;
+                h.fail("Bob owns the station and should hold without any agreement: " + held.text()); return;
             }
-            if (run(h, bobSrc, cancel).ok()) { h.fail("cancel is not delegated by the agreement"); return; }
+            if (reg.agreements().stream().anyMatch(a -> a.grantor().equals(opa) || a.grantee().equals(opb))) { h.fail("no agreement should have been created"); return; }
+            if (run(h, bobSrc, cancel).ok()) { h.fail("cancel is not a station owner's power"); return; }
             if (Cancellations.book().stateOf(new io.github.alexpitcher.railwaylink.core.cancel.CancellationBook.Key(f.sim.dimension, f.alphaSiding.getId(), 1)) != null) { h.fail("a refused cancel must change nothing"); return; }
             if (!run(h, bobSrc, release).ok()) { h.fail("Bob should release what he held"); return; }
-
-            String id = reg.agreements().stream().filter(a -> a.grantor().equals(opa)).findFirst().orElseThrow().id();
-            if (!run(h, admin, "railwaylink agreement revoke " + id).ok()) { h.fail("revoke failed"); return; }
-            if (run(h, bobSrc, hold).ok()) { h.fail("after revocation Bob may no longer hold"); return; }
-            boolean audited = reg.audit().stream().anyMatch(e -> e.action().equals("hold") && e.detail().contains("agreement " + id));
-            if (!audited) { h.fail("the hold must be audited with the agreement that authorised it"); return; }
+            reg.unassign("test", opb, new io.github.alexpitcher.railwaylink.core.operator.AssetRef(io.github.alexpitcher.railwaylink.core.operator.AssetRef.Kind.STATION, f.sim.dimension, stationIdOf(f)), 2);
+            if (run(h, bobSrc, hold).ok()) { h.fail("without the station Bob has no right to hold"); return; }
+            boolean audited = reg.audit().stream().anyMatch(e -> e.action().equals("hold") && e.detail().contains("own:"));
+            if (!audited) { h.fail("the hold must be audited with the station that authorised it"); return; }
             h.succeed();
         });
     }
