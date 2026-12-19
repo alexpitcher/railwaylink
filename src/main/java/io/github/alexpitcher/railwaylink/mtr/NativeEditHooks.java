@@ -38,12 +38,48 @@ public final class NativeEditHooks {
         return t.withRails(keys);
     }
 
-    /** Assets this packet creates become the creating player's operator's, when that is unambiguous. */
+    private record Deferred(String dim, ServerPlayer player, java.util.List<io.github.alexpitcher.railwaylink.core.operator.AssetRef> candidates, int[] left) {}
+
+    private static final java.util.List<Deferred> DEFERRED = new java.util.ArrayList<>();
+    private static final int CHECK_EVERY_TICKS = 20, CHECKS = 3;
+
+    /** Forget queued verifications (server stopping). */
+    public static synchronized void reset() { DEFERRED.clear(); }
+
+    /**
+     * An allowed edit: nothing is claimed yet. MTR applies the request on its own schedule, so ownership is settled afterwards by looking at
+     * what MTR actually has: assets this packet could have created are claimed only once they exist (and did not before), and anything owned
+     * that MTR no longer has (deleted directly or by cascade) is forgotten. A creation that MTR refused claims nothing.
+     */
     private static void claimNew(String content, ServerPlayer player, String dim) {
         var carried = AssetClaims.carried(content, dim);
         for (long[] pair : NativeEditGuard.parse(content).railPairs()) carried.add(new io.github.alexpitcher.railwaylink.core.operator.AssetRef(io.github.alexpitcher.railwaylink.core.operator.AssetRef.Kind.RAIL, dim, MtrNetwork.railKey(MtrNetwork.railHex(pair))));
-        if (carried.isEmpty()) return;
-        var claimed = AssetClaims.claimNew(ServerState.operators(), player.getUUID(), player.getUUID().toString(), carried, MtrNetwork::exists, System.currentTimeMillis());
-        if (!claimed.isEmpty()) player.sendSystemMessage(Component.literal("RailwayLink: " + claimed.size() + " new asset(s) assigned to your operator."));
+        var fresh = new java.util.ArrayList<io.github.alexpitcher.railwaylink.core.operator.AssetRef>();
+        for (var a : carried) if (!MtrNetwork.exists(a)) fresh.add(a); // exists() answers true while MTR cannot be asked, so those are never claimed
+        synchronized (NativeEditHooks.class) { DEFERRED.add(new Deferred(dim, player, fresh, new int[] {CHECKS})); }
+    }
+
+    /** Called every server tick; runs the queued verifications every {@code CHECK_EVERY_TICKS}. */
+    public static void tick(long serverTick) {
+        if (serverTick % CHECK_EVERY_TICKS != 0) return;
+        java.util.List<Deferred> run;
+        synchronized (NativeEditHooks.class) { if (DEFERRED.isEmpty()) return; run = new java.util.ArrayList<>(DEFERRED); }
+        for (Deferred d : run) {
+            MtrNetwork.runOnSimulator(d.dim(), sim -> verify(sim, d));
+            if (--d.left()[0] <= 0) synchronized (NativeEditHooks.class) { DEFERRED.remove(d); }
+        }
+    }
+
+    private static void verify(org.mtr.core.simulation.Simulator sim, Deferred d) {
+        var reg = ServerState.operators();
+        long now = System.currentTimeMillis();
+        var confirmed = new java.util.ArrayList<io.github.alexpitcher.railwaylink.core.operator.AssetRef>();
+        for (var a : d.candidates()) if (MtrNetwork.existsOn(sim, a)) confirmed.add(a);
+        d.candidates().removeAll(confirmed);
+        if (!confirmed.isEmpty()) {
+            var claimed = AssetClaims.claimNew(reg, d.player().getUUID(), d.player().getUUID().toString(), confirmed, a -> false, now);
+            if (!claimed.isEmpty()) d.player().server.execute(() -> d.player().sendSystemMessage(Component.literal("RailwayLink: " + claimed.size() + " new asset(s) assigned to your operator.")));
+        }
+        for (var owned : reg.ownedIn(d.dim())) if (!MtrNetwork.existsOn(sim, owned)) reg.forget("mtr", owned, now);
     }
 }

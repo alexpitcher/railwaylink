@@ -166,14 +166,19 @@ public final class NativeEditGuard {
         }
         // Platform access: a route may stop only at stations its operator owns, unowned stations, or ones whose operator granted access.
         for (RouteUse use : t.routeUses()) {
-            List<String> candidates = new ArrayList<>(reg.operatorsOf(player).stream().map(Operator::id).toList());
-            reg.ownerOf(new AssetRef(AssetRef.Kind.ROUTE, dimension, use.routeId())).ifPresent(o -> { if (!candidates.contains(o.id())) candidates.add(o.id()); });
+            // Access is the route's operator's, never the editor's: an owned route is judged as its owner; a new or unowned route is judged as the
+            // operator AssetClaims would assign it to (the player's only operator), and as nobody's if that is ambiguous.
+            var routeOwner = reg.ownerOf(new AssetRef(AssetRef.Kind.ROUTE, dimension, use.routeId()));
+            List<String> candidates = new ArrayList<>();
+            if (routeOwner.isPresent()) candidates.add(routeOwner.get().id());
+            else { var mine = reg.operatorsOf(player); if (mine.size() == 1) candidates.add(mine.get(0).id()); }
             for (long platform : use.platforms()) {
                 Long stationId = stationOfPlatform.apply(platform);
                 if (stationId == null) continue;
                 AssetRef station = new AssetRef(AssetRef.Kind.STATION, dimension, stationId);
                 Operator owner = reg.ownerOf(station).orElse(null);
                 if (owner == null || candidates.stream().anyMatch(c -> reg.mayUsePlatformsAt(c, station, now))) continue;
+                if (routeOwner.isEmpty() && owner.members().containsKey(player)) continue; // an unassigned route at a station of the editor's own company
                 if (!blocked.contains(station)) blocked.add(station);
                 if (!owners.contains(owner.id())) owners.add(owner.id());
             }

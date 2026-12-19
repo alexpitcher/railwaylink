@@ -71,6 +71,20 @@ public final class OperatorRegistry {
         return Result.OK;
     }
 
+    /** An asset MTR no longer has stops being owned, so a later asset that reuses its id (rails are keyed by their end points) starts unowned. */
+    public synchronized boolean forget(String actor, AssetRef asset, long now) {
+        boolean any = false;
+        for (Operator o : operators.values()) if (o.assets.remove(asset)) { any = true; record(now, actor, "forget", o.id() + " " + asset + " no longer exists"); }
+        return any;
+    }
+
+    /** Every owned asset in a dimension, with its owner. */
+    public synchronized List<AssetRef> ownedIn(String dimension) {
+        List<AssetRef> out = new ArrayList<>();
+        for (Operator o : operators.values()) for (AssetRef a : o.assets) if (a.dimension().equals(dimension)) out.add(a);
+        return out;
+    }
+
     public synchronized Result unassign(String actor, String id, AssetRef asset, long now) {
         Operator op = operators.get(id);
         if (op == null) return Result.UNKNOWN_OPERATOR;
