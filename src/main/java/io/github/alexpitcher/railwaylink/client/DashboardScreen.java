@@ -380,12 +380,6 @@ public final class DashboardScreen extends Screen {
         step(rt > 0 ? "Assign routes (" + rt + " left)" : "Assign routes", rt == 0 && companies > 0);
         add(insp, "", 0);
         note(companies == 0 ? "Press + Create company at the bottom left of the list." : "Pick a company, then click a grey item and press Assign.", Palette.TEXT_DIM);
-        if (companies == 0 && admin()) {
-            tip(btn(add(insp, "", 0), "Quick start", 80, b -> {
-                var q = req("operator_create"); q.addProperty("id", "my-railway"); q.addProperty("name", "My Railway"); q.addProperty("colour", 0x4FA3FF); send(q);
-                var a = req("asset_adopt_all"); a.addProperty("operator", "my-railway"); send(a);
-            }), "Create a company called My Railway and give it every depot, station and route (rename or split later)");
-        }
         note("Then place a Control Room Console and sneak + right-click it to run the company's services.", Palette.TEXT_DIM);
     }
 
@@ -503,7 +497,7 @@ public final class DashboardScreen extends Screen {
         if (selKind.equals("route") && a.has("scope")) {
             String sc = s(a, "scope"); StringBuilder cs = new StringBuilder();
             for (JsonElement c : arr(a, "countries")) cs.append(cs.length() == 0 ? "" : " > ").append(c.getAsString());
-            note(sc.equals("international") ? "International: " + cs : sc.equals("domestic") ? "Domestic: " + cs : "Country not known: some stops are outside every territory.", sc.equals("international") ? Palette.TEXT : Palette.TEXT_DIM);
+            if (sc.equals("international")) note("International: " + cs, Palette.TEXT); else if (sc.equals("domestic")) note("Domestic: " + cs, Palette.TEXT_DIM);
         }
         if (admin()) {
             if (!owned && !taken) {
