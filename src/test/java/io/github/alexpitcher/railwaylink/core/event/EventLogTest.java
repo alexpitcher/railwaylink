@@ -52,4 +52,10 @@ class EventLogTest {
         assertEquals("sncf", json.get("operator").getAsString());
         assertFalse(json.has("actor"), "absent values are omitted");
     }
+
+    @Test void negativeSidingIdsAreKeptInJson() {
+        var e = ServiceEvent.of(ServiceEvent.Type.DEPARTURE_HELD, ServiceEvent.Status.CONFIRMED, "d", "depot:1", -1234567890123L, 3, null, null, null);
+        assertTrue(e.toJson().contains("\"sidingId\":-1234567890123"), e.toJson());
+        assertFalse(ServiceEvent.of(ServiceEvent.Type.DEPOT_CLEARED, ServiceEvent.Status.CONFIRMED, "d", "depot:1", -1, -1, null, null, null).toJson().contains("sidingId"));
+    }
 }
