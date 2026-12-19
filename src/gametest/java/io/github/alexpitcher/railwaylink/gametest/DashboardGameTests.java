@@ -72,19 +72,21 @@ public class DashboardGameTests {
             int siding = first.get("siding").getAsInt(), index = first.get("index").getAsInt();
             String hex = d.get("hex").getAsString();
             String svc = "{\"type\":\"service\",\"depot\":\"" + hex + "\",\"siding\":" + siding + ",\"index\":%d,\"action\":\"%s\"}";
-            if (!DashboardService.act(vb, req(String.format(svc, index, "hold"))).get("ok").getAsBoolean()) { h.fail("Bob should hold under the agreement"); return; }
-            if (DashboardService.act(vb, req(String.format(svc, index + 1, "cancel"))).get("ok").getAsBoolean()) { h.fail("cancel is not delegated to the station operator"); return; }
-            if (!DashboardService.act(va, req(String.format(svc, index + 2, "cancel"))).get("ok").getAsBoolean()) { h.fail("Alice should cancel her own service"); return; }
+            java.util.function.BiFunction<Integer, String, String> svcf = (i, a) -> StaleIds.stamped(String.format(svc, i, a), dim, f.alphaSiding.getId(), i);
+            if (!DashboardService.act(vb, req(svcf.apply(index, "hold"))).get("ok").getAsBoolean()) { h.fail("Bob should hold under the agreement"); return; }
+            if (DashboardService.act(vb, req(svcf.apply(index + 1, "cancel"))).get("ok").getAsBoolean()) { h.fail("cancel is not delegated to the station operator"); return; }
+            if (!DashboardService.act(va, req(svcf.apply(index + 2, "cancel"))).get("ok").getAsBoolean()) { h.fail("Alice should cancel her own service"); return; }
             var after = operatorOf(DashboardService.snapshot(va), opa).getAsJsonArray("depots").get(0).getAsJsonObject().getAsJsonArray("services");
             java.util.Map<Integer, String> states = new java.util.HashMap<>();
             for (var s : after) states.put(s.getAsJsonObject().get("index").getAsInt(), s.getAsJsonObject().get("state").getAsString());
             if (!"hold-pending".equals(states.get(index)) && !"hold-held".equals(states.get(index))) { h.fail("snapshot must show the hold: " + states); return; }
             if (!"cancelled".equals(states.get(index + 2)) && states.containsKey(index + 2)) { h.fail("snapshot must show the cancellation: " + states); return; }
-            if (!DashboardService.act(vb, req(String.format(svc, index, "release"))).get("ok").getAsBoolean()) { h.fail("Bob should release what he held"); return; }
+            if (!DashboardService.act(vb, req(svcf.apply(index, "release"))).get("ok").getAsBoolean()) { h.fail("Bob should release what he held"); return; }
 
             String withdrawReq = "{\"type\":\"withdraw\",\"depot\":\"" + hex + "\",\"siding\":1,\"index\":%d}";
-            if (DashboardService.act(vb, req(String.format(withdrawReq, 0))).get("ok").getAsBoolean()) { h.fail("the station operator may not withdraw trains of the visiting depot"); return; }
-            if (DashboardService.act(va, req(String.format(withdrawReq, 987654))).get("ok").getAsBoolean()) { h.fail("withdrawing a train that does not exist must be refused"); return; }
+            java.util.function.Function<Integer, String> wd = i -> StaleIds.stamped(String.format(withdrawReq, i), dim, f.alphaSiding.getId(), i);
+            if (DashboardService.act(vb, req(wd.apply(0))).get("ok").getAsBoolean()) { h.fail("the station operator may not withdraw trains of the visiting depot"); return; }
+            if (DashboardService.act(va, req(wd.apply(987654))).get("ok").getAsBoolean()) { h.fail("withdrawing a train that does not exist must be refused"); return; }
             String clear = "{\"type\":\"depot\",\"op\":\"clear\",\"depot\":\"" + hex + "\"}";
             if (DashboardService.act(vb, req(clear)).get("ok").getAsBoolean()) { h.fail("the station operator may not clear the visiting depot"); return; }
             String dwellReq = "{\"type\":\"dwell\",\"station\":\"" + station.getHexId() + "\",\"seconds\":%d}";

@@ -47,7 +47,7 @@ public class ScopedAuthorityGameTests {
 
             String hex = depot.getHexId();
             long siding = f.alphaSiding.getId();
-            java.util.function.BiFunction<String, Integer, String> req = (action, index) -> "{\"type\":\"service\",\"action\":\"" + action + "\",\"depot\":\"" + hex + "\",\"siding\":1,\"index\":" + index + "}";
+            java.util.function.BiFunction<String, Integer, String> req = (action, index) -> StaleIds.stamped("{\"type\":\"service\",\"action\":\"" + action + "\",\"depot\":\"" + hex + "\",\"siding\":1,\"index\":" + index + "}", dim, f.alphaSiding.getId(), index);
             java.util.function.Function<Integer, CancellationBook.Key> key = i -> new CancellationBook.Key(dim, siding, i);
             var dualA = new Viewer(dual.getUUID(), "dual", false, dim, stA);
             var dualB = new Viewer(dual.getUUID(), "dual", false, dim, stB);

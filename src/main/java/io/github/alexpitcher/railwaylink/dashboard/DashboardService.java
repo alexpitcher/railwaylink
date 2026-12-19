@@ -116,6 +116,36 @@ public final class DashboardService {
         return "station " + Long.toHexString(ref.mtrId());
     }
 
+    /** The stable identity of a departure: its siding by id and the time of day it is scheduled for. The ordinal and index alone shift when the timetable or sidings are edited. */
+    private static void stamp(JsonObject j, Viewer v, MtrNetwork.DepotInfo d, long sidingId, int index) {
+        j.addProperty("sid", Long.toHexString(sidingId));
+        long dep = -1;
+        for (var s : d.sidings()) if (s.id() == sidingId && index >= 0 && index < s.departures().length) dep = s.departures()[index];
+        j.addProperty("dep", dep);
+    }
+
+    private static void stampOrdinal(JsonObject j, Viewer v, MtrNetwork.DepotInfo d, int ordinal, int index) {
+        for (var s : d.sidings()) if (s.ordinal() == ordinal) { stamp(j, v, d, s.id(), index); return; }
+        j.addProperty("sid", ""); j.addProperty("dep", -1);
+    }
+
+    static final String STALE = "That timetable has changed since your list was loaded. It has been refreshed; check it and try again.";
+
+    /** Finds the siding the request means by id, and confirms the departure at that index is still the one the viewer saw. Null when it is not. */
+    private static MtrNetwork.SidingInfo resolveSiding(MtrNetwork.DepotInfo depot, JsonObject req, boolean mayBeOutOfTimetable) {
+        if (!req.has("sid") || !req.has("dep")) return null;
+        long sid;
+        try { sid = Long.parseUnsignedLong(req.get("sid").getAsString(), 16); } catch (NumberFormatException e) { return null; }
+        int index = req.get("index").getAsInt();
+        long dep = req.get("dep").getAsLong();
+        for (var s : depot.sidings()) {
+            if (s.id() != sid) continue;
+            if (index >= 0 && index < s.departures().length) return s.departures()[index] == dep ? s : null;
+            return mayBeOutOfTimetable && dep == -1 ? s : null;
+        }
+        return null;
+    }
+
     private static JsonObject depot(Viewer v, MtrNetwork.DepotInfo d, Agreement via) {
         JsonObject j = new JsonObject();
         j.addProperty("hex", d.hexId());
@@ -128,6 +158,7 @@ public final class DashboardService {
         for (var u : MtrNetwork.upcoming(v.dimension(), d.ref().mtrId(), SERVICES_PER_DEPOT)) {
             JsonObject s = new JsonObject();
             s.addProperty("siding", u.sidingOrdinal());
+            stamp(s, v, d, u.sidingId(), u.index());
             s.addProperty("index", u.index());
             s.addProperty("inSeconds", u.inMillis() / 1000);
             var key = new CancellationBook.Key(v.dimension(), u.sidingId(), u.index());
@@ -141,6 +172,7 @@ public final class DashboardService {
         for (var c : io.github.alexpitcher.railwaylink.mtr.ActiveControls.of(v.dimension(), d.ref().mtrId())) {
             JsonObject x = new JsonObject();
             x.addProperty("siding", c.sidingOrdinal());
+            stamp(x, v, d, c.sidingId(), c.index());
             x.addProperty("index", c.index());
             x.addProperty("inSeconds", c.inMillis() < 0 ? -1 : c.inMillis() / 1000);
             x.addProperty("kind", c.kind());
@@ -152,6 +184,7 @@ public final class DashboardService {
         for (var t : MtrNetwork.trains(v.dimension(), d.ref().mtrId())) {
             JsonObject x = new JsonObject();
             x.addProperty("siding", t.sidingOrdinal());
+            stampOrdinal(x, v, d, t.sidingOrdinal(), (int) t.departureIndex());
             x.addProperty("index", t.departureIndex());
             x.addProperty("state", !t.onRoute() ? "parked" : t.moving() ? "running" : "stopped");
             x.addProperty("route", t.route());
@@ -222,9 +255,9 @@ public final class DashboardService {
             return result(false, "You may not control " + depot.name() + ".");
         }
         var via = resolved.via();
-        int ordinal = req.get("siding").getAsInt(), index = req.get("index").getAsInt();
-        var siding = depot.sidings().stream().filter(s -> s.ordinal() == ordinal).findFirst().orElse(null);
-        if (siding == null || index < 0 || index >= siding.departures().length) return result(false, "No such departure.");
+        int index = req.get("index").getAsInt();
+        var siding = resolveSiding(depot, req, act == ServiceActions.Action.RELEASE || act == ServiceActions.Action.REINSTATE);
+        if (siding == null) return result(false, STALE);
         var res = ServiceActions.apply(act, who, depot.ref(), v.dimension(), siding.id(), index, via);
         boolean ok = switch (res) {
             case PENDING, REINSTATED, HOLD_PENDING, RELEASING, HOLD_WITHDRAWN, CANCELLED_WHILE_HELD -> true;
@@ -271,9 +304,11 @@ public final class DashboardService {
     private static JsonObject withdraw(Viewer v, JsonObject req) {
         var depot = depotByHex(v, req.get("depot").getAsString());
         if (depot == null) return result(false, "No such depot in this dimension.");
-        int siding = req.get("siding").getAsInt();
-        long index = req.get("index").getAsLong();
         if (outOfScope(v, depot.ref(), null)) return result(false, "This workstation belongs to " + v.scope() + ".");
+        long index = req.get("index").getAsLong();
+        var sidingInfo = resolveSiding(depot, req, true); // the vehicle is named by its siding id and its departure's time of day
+        if (sidingInfo == null) return result(false, STALE);
+        int siding = sidingInfo.ordinal();
         var r = OperationControls.withdraw(ServerState.operators(), v.label(), v.id(), v.serverAdmin(), depot.ref(), siding, index, System.currentTimeMillis());
         if (r != OperationControls.Result.ACCEPTED) return result(false, "You may not withdraw trains of " + depot.name() + ".");
         boolean running = MtrNetwork.trains(v.dimension(), depot.ref().mtrId()).stream().anyMatch(t -> t.sidingOrdinal() == siding && t.departureIndex() == index && t.onRoute());
