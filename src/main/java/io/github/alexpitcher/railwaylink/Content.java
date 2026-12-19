@@ -28,6 +28,12 @@ public final class Content {
     public static final RegistryObject<BlockEntityType<RailwayAdminBlockEntity>> RAILWAY_ADMIN_ENTITY = BLOCK_ENTITIES.register("railway_admin",
             () -> BlockEntityType.Builder.of(RailwayAdminBlockEntity::new, RAILWAY_ADMIN.get()).build(null));
 
+    public static final RegistryObject<Block> RAILWAY_WORKSTATION = BLOCKS.register("railway_workstation", () -> new io.github.alexpitcher.railwaylink.block.WorkstationBlock(
+            BlockBehaviour.Properties.of().mapColor(MapColor.METAL).strength(3.0f, 6.0f).requiresCorrectToolForDrops().sound(SoundType.METAL).noOcclusion()));
+    public static final RegistryObject<Item> RAILWAY_WORKSTATION_ITEM = ITEMS.register("railway_workstation", () -> new BlockItem(RAILWAY_WORKSTATION.get(), new Item.Properties()));
+    public static final RegistryObject<BlockEntityType<io.github.alexpitcher.railwaylink.block.WorkstationBlockEntity>> WORKSTATION_ENTITY = BLOCK_ENTITIES.register("railway_workstation",
+            () -> BlockEntityType.Builder.of(io.github.alexpitcher.railwaylink.block.WorkstationBlockEntity::new, RAILWAY_WORKSTATION.get()).build(null));
+
     private Content() {}
 
     static void register(IEventBus bus) {

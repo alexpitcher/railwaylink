@@ -29,7 +29,8 @@ public final class DashboardService {
     private static final int SERVICES_PER_DEPOT = 8;
 
     /** @param dimension the MTR dimension id the viewer is in; the dashboard shows that dimension's network */
-    public record Viewer(UUID id, String label, boolean serverAdmin, String dimension) {
+    public record Viewer(UUID id, String label, boolean serverAdmin, String dimension, String scope) {
+        public Viewer(UUID id, String label, boolean serverAdmin, String dimension) { this(id, label, serverAdmin, dimension, null); }
         ServiceActions.Actor actor() { return new ServiceActions.Actor(id, label, serverAdmin); }
     }
 
@@ -44,7 +45,8 @@ public final class DashboardService {
         root.addProperty("dimension", v.dimension());
         root.addProperty("serverAdmin", v.serverAdmin());
         root.addProperty("mtrAvailable", MtrNetwork.isAvailable(v.dimension()));
-        List<Operator> visible = reg.all().stream().filter(o -> v.serverAdmin() || o.members().containsKey(v.id())).toList();
+        List<Operator> visible = reg.all().stream().filter(o -> v.scope() != null ? o.id().equals(v.scope()) : (v.serverAdmin() || o.members().containsKey(v.id()))).toList();
+        if (v.scope() != null) root.addProperty("scope", v.scope());
         var depots = MtrNetwork.depots(v.dimension());
         var stations = MtrNetwork.stations(v.dimension());
         JsonArray ops = new JsonArray();
@@ -71,7 +73,7 @@ public final class DashboardService {
             if (a.kind() != Agreement.Kind.HOLD || !a.activeAt(System.currentTimeMillis())) continue;
             Operator grantee = reg.get(a.grantee()).orElse(null);
             Operator grantor = reg.get(a.grantor()).orElse(null);
-            if (grantee == null || grantor == null || !(v.serverAdmin() || grantee.members().containsKey(v.id()))) continue;
+            if (grantee == null || grantor == null || !(v.serverAdmin() || grantee.members().containsKey(v.id())) || (v.scope() != null && !grantee.id().equals(v.scope()))) continue;
             for (var d : depots) {
                 if (grantor.assets().contains(d.ref()) && MtrNetwork.depotServesStation(v.dimension(), d.ref().mtrId(), a.station().mtrId())) visiting.add(depot(v, d, a));
             }
@@ -176,12 +178,21 @@ public final class DashboardService {
         return null;
     }
 
+    /** A workstation is bound to one operator: it may act only on that operator's assets (or, for hold/release, under that operator's agreements). */
+    private static boolean outOfScope(Viewer v, AssetRef depot, Agreement via) {
+        if (v.scope() == null) return false;
+        var owner = ServerState.operators().ownerOf(depot);
+        if (owner.isPresent() && owner.get().id().equals(v.scope())) return false;
+        return via == null || !via.grantee().equals(v.scope());
+    }
+
     private static JsonObject service(Viewer v, JsonObject req) {
         ServiceActions.Action act = ServiceActions.Action.valueOf(req.get("action").getAsString().toUpperCase(Locale.ROOT));
         var depot = depotByHex(v, req.get("depot").getAsString());
         if (depot == null) return result(false, "No such depot in this dimension.");
         var who = v.actor();
         var via = ServiceActions.authority(act, who, depot.ref(), v.dimension());
+        if (outOfScope(v, depot.ref(), via)) return result(false, "This workstation belongs to " + v.scope() + ".");
         if (via == null && !ServerState.operators().canControl(v.id(), v.serverAdmin(), depot.ref())) {
             ServiceActions.apply(act, who, depot.ref(), v.dimension(), -1, -1, null); // records the refusal
             return result(false, "You may not control " + depot.name() + ".");
@@ -219,6 +230,7 @@ public final class DashboardService {
         var op = OperationControls.DepotOp.valueOf(req.get("op").getAsString().toUpperCase(Locale.ROOT));
         var depot = depotByHex(v, req.get("depot").getAsString());
         if (depot == null) return result(false, "No such depot in this dimension.");
+        if (outOfScope(v, depot.ref(), null)) return result(false, "This workstation belongs to " + v.scope() + ".");
         var r = OperationControls.depot(ServerState.operators(), v.label(), v.id(), v.serverAdmin(), depot.ref(), op, System.currentTimeMillis());
         if (r != OperationControls.Result.ACCEPTED) return result(false, "You may not " + op.name().toLowerCase(Locale.ROOT) + " " + depot.name() + ".");
         Events.publish(ServiceEvent.of(switch (op) {
@@ -235,6 +247,7 @@ public final class DashboardService {
         if (depot == null) return result(false, "No such depot in this dimension.");
         int siding = req.get("siding").getAsInt();
         long index = req.get("index").getAsLong();
+        if (outOfScope(v, depot.ref(), null)) return result(false, "This workstation belongs to " + v.scope() + ".");
         var r = OperationControls.withdraw(ServerState.operators(), v.label(), v.id(), v.serverAdmin(), depot.ref(), siding, index, System.currentTimeMillis());
         if (r != OperationControls.Result.ACCEPTED) return result(false, "You may not withdraw trains of " + depot.name() + ".");
         boolean running = MtrNetwork.trains(v.dimension(), depot.ref().mtrId()).stream().anyMatch(t -> t.sidingOrdinal() == siding && t.departureIndex() == index && t.onRoute());
@@ -248,6 +261,7 @@ public final class DashboardService {
         int seconds = req.get("seconds").getAsInt();
         var station = MtrNetwork.stations(v.dimension()).stream().filter(s -> s.hexId().equalsIgnoreCase(hex)).findFirst().orElse(null);
         if (station == null) return result(false, "No such station in this dimension.");
+        if (v.scope() != null && !ServerState.operators().ownerOf(station.ref()).map(o -> o.id().equals(v.scope())).orElse(false)) return result(false, "This workstation belongs to " + v.scope() + ".");
         var r = OperationControls.dwell(ServerState.operators(), v.label(), v.id(), v.serverAdmin(), station.ref(), seconds, System.currentTimeMillis());
         if (r == OperationControls.Result.INVALID) return result(false, "Dwell time must be " + OperationControls.MIN_DWELL_SECONDS + " to " + OperationControls.MAX_DWELL_SECONDS + " seconds.");
         if (r != OperationControls.Result.ACCEPTED) return result(false, "You may not change " + station.name() + ".");

@@ -124,4 +124,49 @@ public class DashboardGameTests {
         if (!far.has("error") || far.has("snapshot")) { h.fail("a player out of reach gets nothing: " + far); return; }
         h.succeed();
     }
+
+    /** A workstation shows and acts for its one operator only, even for a player who is staff of two operators; outsiders and unbound ones get nothing. */
+    @GameTest(template = "empty", timeoutTicks = 800_000)
+    public static void workstationIsScopedToItsOperator(GameTestHelper h) {
+        TwoOperatorFixture.build(h, f -> {
+            var level = h.getLevel();
+            var reg = ServerState.operators();
+            String dim = f.sim.dimension, opa = "wsa" + f.suffixDigits(), opb = "wsb" + f.suffixDigits();
+            var both = net.minecraftforge.common.util.FakePlayerFactory.get(level, new com.mojang.authlib.GameProfile(UUID.nameUUIDFromBytes("ws-both".getBytes()), "ws_both"));
+            var outsider = net.minecraftforge.common.util.FakePlayerFactory.get(level, new com.mojang.authlib.GameProfile(UUID.nameUUIDFromBytes("ws-out".getBytes()), "ws_out"));
+            var alpha = f.sim.depots.stream().filter(d -> d.getName().equals(f.alphaDepot)).findFirst().orElseThrow();
+            var beta = f.sim.depots.stream().filter(d -> d.getName().equals(f.betaDepot)).findFirst().orElseThrow();
+            reg.create("t", opa, "Alpha Rail", 0); reg.create("t", opb, "Beta Rail", 0);
+            reg.setMember("t", opa, both.getUUID(), Role.DISPATCHER, 0);
+            reg.setMember("t", opb, both.getUUID(), Role.DISPATCHER, 0);
+            reg.assign("t", opa, new AssetRef(AssetRef.Kind.DEPOT, dim, alpha.getId()), 0);
+            reg.assign("t", opb, new AssetRef(AssetRef.Kind.DEPOT, dim, beta.getId()), 0);
+            var rel = new net.minecraft.core.BlockPos(1, 2, 1);
+            h.setBlock(rel, io.github.alexpitcher.railwaylink.Content.RAILWAY_WORKSTATION.get());
+            var abs = h.absolutePos(rel);
+            for (var p : new net.minecraft.server.level.ServerPlayer[] {both, outsider}) p.setPos(abs.getX() + 0.5, abs.getY() + 1, abs.getZ() + 0.5);
+            var net = io.github.alexpitcher.railwaylink.network.DashboardNet.class;
+            var refresh = "{\"type\":\"refresh\"}";
+            var unbound = io.github.alexpitcher.railwaylink.network.DashboardNet.reply(both, abs, refresh, true);
+            if (!unbound.has("error") || unbound.has("snapshot")) { h.fail("an unbound workstation must show nothing: " + unbound); return; }
+            var be = (io.github.alexpitcher.railwaylink.block.WorkstationBlockEntity) level.getBlockEntity(abs);
+            be.bind(opa);
+            var shown = io.github.alexpitcher.railwaylink.network.DashboardNet.reply(both, abs, refresh, true);
+            if (!shown.has("snapshot") || shown.getAsJsonObject("snapshot").getAsJsonArray("operators").size() != 1
+                    || !shown.getAsJsonObject("snapshot").getAsJsonArray("operators").get(0).getAsJsonObject().get("id").getAsString().equals(opa)) { h.fail("a bound workstation shows only its operator: " + shown); return; }
+            var out = io.github.alexpitcher.railwaylink.network.DashboardNet.reply(outsider, abs, refresh, true);
+            if (!out.has("error") || out.has("snapshot")) { h.fail("a non-member must be refused: " + out); return; }
+            String clearBeta = "{\"type\":\"depot\",\"op\":\"clear\",\"depot\":\"" + beta.getHexId() + "\"}";
+            var cross = io.github.alexpitcher.railwaylink.network.DashboardNet.reply(both, abs, clearBeta, false);
+            if (cross.getAsJsonObject("result").get("ok").getAsBoolean()) { h.fail("a workstation of Alpha must not act on Beta's depot, even for staff of both: " + cross); return; }
+            if (!DashboardService.act(new DashboardService.Viewer(both.getUUID(), both.getUUID().toString(), false, dim), req(clearBeta)).get("ok").getAsBoolean()) { h.fail("the same player may clear Beta from an unscoped console"); return; }
+            var tag = be.saveWithFullMetadata();
+            if (!opa.equals(tag.getString("operator"))) { h.fail("the binding must be saved with the block"); return; }
+            be.load(new net.minecraft.nbt.CompoundTag());
+            if (be.operator() != null) { h.fail("a block entity with no saved binding is unbound"); return; }
+            be.load(tag);
+            if (!opa.equals(be.operator())) { h.fail("the binding must load back"); return; }
+            h.succeed();
+        });
+    }
 }

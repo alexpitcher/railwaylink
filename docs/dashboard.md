@@ -28,3 +28,16 @@ malformed JSON refused, unaffiliated player cannot operate a depot, out of reach
 and clicking in a real client (needs `gradlew runClient`, `/give @s railwaylink:railway_admin`, right-click).
 
 Also: **withdraw** one running train (own depots only; button beside each running train in the screen).
+
+## Control Room Workstation (#9)
+A second block, **Control Room Workstation** (`railwaylink:railway_workstation`), for an operator's physical control room. An operator administrator
+(or a server admin) looks at it and runs `/railwaylink workstation bind <operator>` (`unbind` to release). Bound, it is that operator's:
+- Only its staff (or a server admin) can open it; anyone else is told whose it is. Unbound, it opens for nobody.
+- It shows and acts for **only that operator**: a player who is staff of two operators sees and controls just the bound one from it
+  (hold/release under that operator's agreements still works; Beta's depot cannot be touched from Alpha's workstation). The same player
+  keeps full access from an unscoped Railway Administration block or the commands.
+- The binding is saved with the block; binds and unbinds are audited. The model reuses the administration block's placeholder look.
+
+Evidence: GameTest `workstationIsScopedToItsOperator`: unbound shows nothing; bound shows only its operator for a two-operator player;
+non-member refused; cross-operator action refused through the workstation but allowed from an unscoped console; binding saves and loads.
+Not verified: placing and using it in a real client, and the `workstation bind` command's look-at targeting (needs a real player).
