@@ -358,6 +358,7 @@ public final class DashboardScreen extends Screen {
 
     private void buildInspector() {
         if (selKind.equals("operator")) { var o = operator(selId); if (o != null) { operatorInspector(o); return; } }
+        if (!selKind.isEmpty() && !selKind.equals("operator")) { assetInspector(); return; }
         head(insp, admin() ? "Setup" : "Inspector");
         if (admin()) checklist(); else note("Select a company, depot or station.", Palette.TEXT_DIM);
 
@@ -516,6 +517,21 @@ public final class DashboardScreen extends Screen {
                 add(insp, (s(ag, "kind").equals("HOLD") ? "hold: " : "platforms: ") + s(ag, "grantor") + " > " + s(ag, "grantee"), Palette.TEXT);
             }
             if (n == 0 && owned) note("No access agreements at this station.", Palette.TEXT_DIM);
+        }
+        if (selKind.equals("station")) {
+            JsonObject sj = stationJson(selId);
+            boolean mine = owned && operator(s(a, "owner")) != null && operator(s(a, "owner")).get("canManage").getAsBoolean();
+            if (sj != null && sj.has("dwellSeconds") && sj.get("dwellSeconds").getAsInt() >= 0 && (mine || admin())) {
+                int cur = sj.get("dwellSeconds").getAsInt();
+                head(insp, "Dwell time");
+                note("Trains wait " + cur + " s at every platform of this station.", Palette.TEXT_DIM);
+                Row r = add(insp, "", 0);
+                for (int d : new int[]{10, 20, 30, 60}) {
+                    final int secs = d;
+                    var b = tip(btn(r, d + " s", 32, x -> { var q = req("dwell"); q.addProperty("station", selId); q.addProperty("seconds", secs); send(q); }), "Set the dwell time to " + d + " seconds");
+                    b.active = cur != d;
+                }
+            }
         }
         if (selKind.equals("depot")) { var d = depotJson(selId); if (d != null) depotServices(d); }
     }
