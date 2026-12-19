@@ -125,6 +125,17 @@ public final class DashboardService {
             services.add(s);
         }
         j.add("services", services);
+        JsonArray controls = new JsonArray();
+        for (var c : io.github.alexpitcher.railwaylink.mtr.ActiveControls.of(v.dimension(), d.ref().mtrId())) {
+            JsonObject x = new JsonObject();
+            x.addProperty("siding", c.sidingOrdinal());
+            x.addProperty("index", c.index());
+            x.addProperty("inSeconds", c.inMillis() < 0 ? -1 : c.inMillis() / 1000);
+            x.addProperty("kind", c.kind());
+            x.addProperty("state", c.state());
+            controls.add(x);
+        }
+        j.add("controls", controls);
         JsonArray trains = new JsonArray();
         for (var t : MtrNetwork.trains(v.dimension(), d.ref().mtrId())) {
             JsonObject x = new JsonObject();

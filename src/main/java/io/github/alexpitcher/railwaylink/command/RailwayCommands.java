@@ -624,6 +624,11 @@ public final class RailwayCommands {
             say(c, "  siding " + u.sidingOrdinal() + " #" + u.index() + " in " + (u.inMillis() / 1000) + "s" + tag);
         }
         if (ups.isEmpty()) say(c, "  none scheduled (has the depot generated its timetable?)");
+        var listed = ups.stream().map(u -> u.sidingId() + ":" + u.index()).collect(java.util.stream.Collectors.toSet());
+        for (var a : io.github.alexpitcher.railwaylink.mtr.ActiveControls.of(dim(c), depot.ref().mtrId())) {
+            if (listed.contains(a.sidingId() + ":" + a.index())) continue;
+            say(c, "  in force: " + a.kind() + " (" + a.state() + ") siding " + a.sidingOrdinal() + " #" + a.index() + (a.inMillis() < 0 ? " - no longer in the timetable" : " in " + a.inMillis() / 1000 + "s"));
+        }
         return ups.size();
     }
 

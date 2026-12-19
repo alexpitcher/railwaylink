@@ -125,5 +125,11 @@ public final class CancellationBook {
 
     public synchronized boolean takeDirty() { boolean d = dirty; dirty = false; return d; }
 
+    /** Forget everything: a new server (world) must not inherit the previous one's controls. */
+    public synchronized void reset() { active.clear(); inProgressBySiding.clear(); history.clear(); sequence = 0; dirty = false; }
+
+    /** Every key with any state, so a UI can list controls regardless of where they fall in the timetable. */
+    public synchronized java.util.Set<Key> allKeys() { return new java.util.HashSet<>(active.keySet()); }
+
     public synchronized void markDirty() { dirty = true; }
 }

@@ -120,6 +120,9 @@ public final class HoldBook {
 
     public synchronized boolean takeDirty() { boolean d = dirty; dirty = false; return d; }
 
+    /** Forget everything: a new server (world) must not inherit the previous one's holds. */
+    public synchronized void reset() { active.clear(); history.clear(); sequence = 0; dirty = false; }
+
     public synchronized void markDirty() { dirty = true; }
     public synchronized State stateOf(CancellationBook.Key key) { return active.get(key); }
 

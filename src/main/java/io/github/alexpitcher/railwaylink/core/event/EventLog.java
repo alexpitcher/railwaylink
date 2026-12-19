@@ -38,4 +38,7 @@ public final class EventLog {
     }
 
     public synchronized long lastSequence() { return sequence; }
+
+    /** A new server starts with an empty journal. */
+    public synchronized void clear() { recent.clear(); undelivered.clear(); sequence = 0; }
 }

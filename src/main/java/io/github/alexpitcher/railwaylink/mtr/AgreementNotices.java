@@ -10,6 +10,8 @@ public final class AgreementNotices {
 
     private AgreementNotices() {}
 
+    public static void reset() { WATCH.reset(); }
+
     public static void tick(long now) {
         for (var n : WATCH.check(ServerState.operators(), now)) {
             var a = n.agreement();

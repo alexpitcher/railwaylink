@@ -60,6 +60,7 @@ public final class ServiceActions {
             case HOLD -> ServiceControls.hold(reg, Cancellations.book(), Holds.book(), who.label(), who.id(), who.serverAdmin(), depot, dim, sidingId, index, now, via);
             case RELEASE -> ServiceControls.release(reg, Holds.book(), who.label(), who.id(), who.serverAdmin(), depot, dim, sidingId, index, now, via);
         };
+        if (res == ServiceControls.Result.PENDING || res == ServiceControls.Result.HOLD_PENDING) IntentPins.pin(dim, sidingId, index);
         emit(act, res, depot, dim, sidingId, index, who.label(), via);
         return res;
     }

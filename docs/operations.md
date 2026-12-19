@@ -68,3 +68,20 @@ no vehicle, a deploy must put some on the line, a missing depot or simulator is 
 `schedule list` shows the history, the last 30 finished. Deleting an operator removes its queued operations and every agreement naming it, and
 operators carry a never-reused identity, so a recreated operator with the same id inherits none of it (workstations bound to the old one
 refuse to open until rebound).
+
+## Pending cancels and holds are pinned to an occurrence
+MTR repeats a siding's departure list every game day, and a regenerated timetable can put a different journey at the same index. A cancel or
+hold requested through any control path is therefore **pinned** when it is accepted: the absolute MTR time of the occurrence it was for and that
+departure's time of day (`pins.json`, saved with the other state). Every second the server checks pending controls against the live timetable.
+If the departure at that index now has a different time, or the occurrence passed without MTR picking it up, the control is **dropped**: the
+cancel/hold is removed, a `CONTROL_EXPIRED` event is published, and `control-expired` is written to the audit log. Controls already applied (a held
+vehicle, a vehicle in progress) are not touched. A control with no pin (made before this version, or while MTR was unavailable) behaves as before.
+
+`services <depot>` and the dashboard now also list **every control in force** for the depot (`in force:` lines / `controls`), including ones beyond
+the next departures window and ones left over from an old timetable ("no longer in the timetable"), so a stale control can be found and reinstated.
+
+## Server lifecycle
+Static state (cancellations, holds, pins, the event journal, agreement notices, track gate cache, deferred native-edit claims, map cache, MTR
+simulator references) is wiped when a server starts and when it stops; only what the new world loads from its own `railwaylink/` folder is put
+back. The registry is replaced at stop. Not verified here: a real singleplayer world switch; covered by a GameTest that proves the wipe, and a unit
+test that proves the books reset completely.

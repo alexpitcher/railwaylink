@@ -28,6 +28,8 @@ public final class TrackGate {
     /** Forget cached answers (after ownership or agreements change). */
     public static synchronized void invalidate() { CACHE.clear(); }
 
+    public static synchronized void reset() { CACHE.clear(); REPORTED.clear(); }
+
     /** True when this siding's departures cannot currently run for lack of track access. Never reports an event; used for passenger predictions. */
     public static synchronized boolean wouldBlock(String dim, long sidingId) {
         var reg = ServerState.operators();
