@@ -38,8 +38,6 @@ A second block, **Control Room Workstation** (`railwaylink:railway_workstation`)
   keeps full access from an unscoped Railway Administration block or the commands.
 - The binding is saved with the block; binds and unbinds are audited. The model reuses the administration block's placeholder look.
 
-Recipe: glass x3 over iron, a Workstation and iron (the Workstation block is the cheap dashboard terminal).
-
 Evidence: GameTest `workstationIsScopedToItsOperator`: unbound shows nothing; bound shows only its operator for a two-operator player;
 non-member refused; cross-operator action refused through the workstation but allowed from an unscoped console; binding saves and loads.
 Not verified: placing and using it in a real client, and the `workstation bind` command's look-at targeting (needs a real player).
@@ -62,8 +60,6 @@ The console owns no data and decides nothing: its view is `DashboardService.snap
 `DashboardService.act` for the seated player, so ownership, agreements, audit and stale-click protection (occurrence `due`, vehicle id) are those of the
 dashboard. Only staff of the company (or a server admin) can sit; access is re-checked every second; the desk remembers the company's never-reused id, so a
 deleted and re-created id is not silently inherited. Only the seated player receives the private snapshot.
-
-Recipe: glass x3 over iron, a Workstation and iron (the Workstation block is the cheap dashboard terminal).
 
 Evidence: GameTest (console view is only its company's data; staff/admin/uid access rules); Screenshots workflow scenes `10*`.
 Not verified: multiplayer seating with two clients; large networks; the focus click path on a real mouse (the showcase starts focus directly).
