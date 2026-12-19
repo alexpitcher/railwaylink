@@ -88,6 +88,7 @@ public final class DashboardScreen extends Screen {
     private final MapView view = new MapView();
     private int mapX, mapY, mapW, mapH;
     private boolean panning; private double pressX, pressY; private boolean moved;
+    private boolean autoExpanded;
     private boolean wide, showDetails;   // below 520 px the inspector takes the map's place instead of vanishing
 
     private String ellipsis(String t, int w) { return font.width(t) <= w ? t : font.plainSubstrByWidth(t, Math.max(0, w - font.width("...")), false) + "..."; }
@@ -103,6 +104,7 @@ public final class DashboardScreen extends Screen {
     JsonObject snapshot() { return snap; }
     boolean snapshotAdmin() { return admin(); }
     public void showcaseSelect(String kind, String id) { selKind = kind; selId = id; if (kind.equals("operator")) curOperator = id; insp.scroll = 0; if (!wide) showDetails = true; rebuild(); }
+    public void showcaseCountry(String c) { countryScope = c; list.scroll = 0; rebuild(); }
     public void showcaseOpenCompanyForm() { minecraft.setScreen(new CompanyForm(this, null)); }
 
     public void update(JsonObject reply) {
@@ -110,6 +112,7 @@ public final class DashboardScreen extends Screen {
         if (reply.has("snapshot")) snap = reply.getAsJsonObject("snapshot");
         if (selKind.isEmpty() && snap.has("scope")) { selKind = "operator"; selId = snap.get("scope").getAsString(); curOperator = selId; }
         if (reply.has("result")) { message = reply.getAsJsonObject("result").get("message").getAsString(); messageOk = reply.getAsJsonObject("result").get("ok").getAsBoolean(); }
+        if (!autoExpanded && snap.has("operators")) { autoExpanded = true; var os = arr(snap, "operators"); if (os.size() <= 3) for (JsonElement e : os) expanded.add("op:" + s(e.getAsJsonObject(), "id")); }
         if (initialised) rebuild();
     }
 
@@ -142,7 +145,8 @@ public final class DashboardScreen extends Screen {
         search = new EditBox(font, MARGIN, TOP, sideW, 18, Component.literal("Search"));
         search.setHint(Component.literal(sideW < 150 ? "Search" : "Search companies, depots, stations").withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
         search.setResponder(t -> { list.scroll = 0; rebuild(); });
-        list.x = MARGIN + 2; list.y = TOP + 24; list.w = sideW - 6; list.h = height - BOTTOM - 6 - list.y - 24;
+        int selector = scopes().size() > 1 ? 22 : 0;
+        list.x = MARGIN + 2; list.y = TOP + 24 + selector; list.w = sideW - 6; list.h = height - BOTTOM - 6 - list.y - 24;
         mapX = MARGIN + sideW + MARGIN;
         mapW = (wide ? width - MARGIN - rightW - MARGIN : width - MARGIN) - mapX;
         mapY = TOP; mapH = height - BOTTOM - 6 - TOP;
@@ -168,6 +172,7 @@ public final class DashboardScreen extends Screen {
         clearWidgets();
         list.rows.clear(); insp.rows.clear();
         addRenderableWidget(search);
+        if (scopes().size() > 1) addRenderableWidget(Button.builder(Component.literal(ellipsis("Country: " + scopeLabel(), list.w + 2)), b -> { var sc = scopes(); int i = 0; for (int k = 0; k < sc.size(); k++) if (sc.get(k)[0].equals(countryScope)) i = k; countryScope = sc.get((i + 1) % sc.size())[0]; list.scroll = 0; rebuild(); }).bounds(MARGIN, TOP + 22, list.w + 4, 18).tooltip(Tooltip.create(Component.literal("Only countries you may administer are offered. Click to change. Your own companies are always under My companies."))).build());
         if (!snap.has("operators")) { layoutAll(); return; }
         buildList();
         if (wide || showDetails) buildInspector();
@@ -190,44 +195,128 @@ public final class DashboardScreen extends Screen {
 
     private void layoutAll() { list.place(); insp.place(); }
 
+    // ---- company and asset tree -----------------------------------------------------------------------------------------------------------
+    // Expansion, scope and search live in fields, keyed by stable ids, so a server refresh rebuilds the rows without losing the player's place.
+
+    private final java.util.Set<String> expanded = new java.util.HashSet<>();
+    private String countryScope = "";   // "" all you may see, "@mine" operators you belong to, "@none" no country, else a BorderLink country id
+
+    private boolean searching() { return search != null && !search.getValue().trim().isEmpty(); }
+
+    private boolean inScope(JsonObject o) {
+        return switch (countryScope) {
+            case "" -> true;
+            case "@mine" -> !s(o, "role").equals("SERVER_ADMIN");
+            case "@none" -> s(o, "country").isEmpty();
+            default -> s(o, "country").equals(countryScope);
+        };
+    }
+
+    private boolean bl() { return snap.has("borderlink") && snap.getAsJsonObject("borderlink").get("available").getAsBoolean(); }
+
+    /** Scope choices: everything, my own companies, each country the viewer may see, and standalone ones. Only offered when it would change anything. */
+    private List<String[]> scopes() {
+        List<String[]> out = new ArrayList<>();
+        out.add(new String[]{"", "All"});
+        boolean member = false, standalone = false;
+        for (JsonElement e : arr(snap, "operators")) { var o = e.getAsJsonObject(); if (!s(o, "role").equals("SERVER_ADMIN")) member = true; if (s(o, "country").isEmpty()) standalone = true; }
+        if (member && (admin() || bl())) out.add(new String[]{"@mine", "My companies"});
+        if (bl()) {
+            for (JsonElement e : arr(snap.getAsJsonObject("borderlink"), "countries")) out.add(new String[]{s(e.getAsJsonObject(), "id"), s(e.getAsJsonObject(), "name")});
+            if (standalone) out.add(new String[]{"@none", "No country"});
+        }
+        return out;
+    }
+
+    private String scopeLabel() { for (String[] sc : scopes()) if (sc[0].equals(countryScope)) return sc[1]; return "All"; }
+
+    private void toggle(String key) { if (!expanded.remove(key)) expanded.add(key); rebuild(); }
+
+    private Row branch(String key, String label, int swatch, Runnable select, boolean selected, int depth) {
+        boolean open = expanded.contains(key) || searching();
+        Row r = new Row("  ".repeat(depth) + (open ? "v " : "> ") + label, Palette.TEXT, swatch, () -> { if (select != null) select.run(); else toggle(key); }, selected, false);
+        list.rows.add(r);
+        return r;
+    }
+
     private void buildList() {
-        JsonArray ops = arr(snap, "operators");
-        if (ops.size() > 0) head(list, "Companies");
-        for (JsonElement e : ops) {
+        int shown = 0;
+        for (JsonElement e : arr(snap, "operators")) {
             var o = e.getAsJsonObject();
-            String id = s(o, "id"), name = s(o, "name");
-            if (!matches(name) && !matches(id)) continue;
-            String staffText = "   " + arr(o, "staff").size() + " staff";
-            Row r = new Row(font.width(name + staffText) + 22 <= list.w ? name + staffText : name, Palette.TEXT, o.get("colour").getAsInt(), () -> selectOperator(id), selKind.equals("operator") && selId.equals(id), false);
+            if (!inScope(o)) continue;
+            String id = s(o, "id"), name = s(o, "name"), opKey = "op:" + id;
+            int colour = o.get("colour").getAsInt();
+            boolean nameHit = matches(name) || matches(id);
+            List<JsonObject>[] groups = groupsOf(o);
+            boolean anyHit = false;
+            for (var g : groups) for (var a : g) if (matches(s(a, "name"))) anyHit = true;
+            if (searching() && !nameHit && !anyHit) continue;
+            if (shown == 0) head(list, "Companies");
+            shown++;
+            boolean open = expanded.contains(opKey) || searching();
+            Row r = new Row((open ? "v " : "> ") + name, Palette.TEXT, colour, () -> { boolean was = expanded.contains(opKey); selectOperator(id, false); if (was) expanded.remove(opKey); else expanded.add(opKey); rebuild(); }, selKind.equals("operator") && selId.equals(id), false);
             list.rows.add(r);
-            if (id.equals(curOperator)) {
-                for (JsonElement d : arr(o, "depots")) listAsset("depot", d.getAsJsonObject(), o.get("colour").getAsInt());
-                for (JsonElement d : arr(o, "stations")) listAsset("station", d.getAsJsonObject(), o.get("colour").getAsInt());
-                for (JsonElement d : arr(o, "routes")) listAsset("route", d.getAsJsonObject(), o.get("colour").getAsInt());
+            if (!open) continue;
+            String[] kinds = {"station", "route", "depot"}, titles = {"Stations", "Routes", "Depots"};
+            for (int k = 0; k < 3; k++) {
+                var all = groups[k];
+                if (all.isEmpty()) continue;
+                var hits = all.stream().filter(a -> !searching() || nameHit || matches(s(a, "name"))).toList();
+                if (hits.isEmpty()) continue;
+                String gk = "grp:" + id + ":" + kinds[k];
+                boolean gopen = expanded.contains(gk) || searching();
+                branch(gk, titles[k] + "  " + (searching() && !nameHit ? hits.size() + "/" : "") + all.size(), colour, null, false, 1);
+                if (gopen) for (var a : hits) assetRow(kinds[k], a, colour, 2);
             }
         }
-        if (admin() && snap.has("unassigned")) {
+        if (admin() && snap.has("unassigned") && (countryScope.isEmpty() || countryScope.equals("@none"))) {
             var un = snap.getAsJsonObject("unassigned");
-            int n = arr(un, "depots").size() + arr(un, "stations").size() + arr(un, "routes").size();
-            if (n > 0) head(list, "Unassigned in this world");
-            for (JsonElement d : arr(un, "depots")) listAsset("depot", d.getAsJsonObject(), -2);
-            for (JsonElement d : arr(un, "stations")) listAsset("station", d.getAsJsonObject(), -2);
-            for (JsonElement d : arr(un, "routes")) listAsset("route", d.getAsJsonObject(), -2);
+            String[] kinds = {"station", "route", "depot"}, titles = {"Stations", "Routes", "Depots"}, keys = {"stations", "routes", "depots"};
+            int total = 0; for (String k : keys) total += arr(un, k).size();
+            boolean headed = false;
+            for (int k = 0; k < 3; k++) {
+                var all = arr(un, keys[k]);
+                var hits = new ArrayList<JsonObject>();
+                for (JsonElement a : all) if (matches(s(a.getAsJsonObject(), "name"))) hits.add(a.getAsJsonObject());
+                if (hits.isEmpty()) continue;
+                if (!headed) { head(list, "Unassigned  " + total); headed = true; }
+                String gk = "un:" + kinds[k];
+                boolean gopen = expanded.contains(gk) || searching();
+                branch(gk, titles[k] + "  " + (searching() ? hits.size() + "/" : "") + all.size(), -2 & 0xFFFFFF, null, false, 0);
+                if (gopen) for (var a : hits) assetRow(kinds[k], a, -2, 1);
+                shown += hits.size();
+            }
         }
-        if (list.rows.isEmpty()) add(list, admin() ? "Nothing yet." : "No companies you can see.", Palette.TEXT_DIM);
+        if (list.rows.isEmpty()) add(list, searching() ? "No matches." : admin() ? "Nothing yet." : "No companies you can see.", Palette.TEXT_DIM);
     }
 
-    private void listAsset(String kind, JsonObject a, int colour) {
+    @SuppressWarnings("unchecked")
+    private List<JsonObject>[] groupsOf(JsonObject o) {
+        List<JsonObject>[] g = new List[3];
+        String[] keys = {"stations", "routes", "depots"};
+        for (int i = 0; i < 3; i++) { g[i] = new ArrayList<>(); for (JsonElement e : arr(o, keys[i])) g[i].add(e.getAsJsonObject()); }
+        return g;
+    }
+
+    private void assetRow(String kind, JsonObject a, int colour, int depth) {
         String hex = s(a, "hex"), name = s(a, "name");
-        if (!matches(name)) return;
-        list.rows.add(new Row("  " + name + "  (" + kind + ")", colour == -2 ? Palette.TEXT_DIM : Palette.TEXT, colour == -2 ? Palette.UNOWNED & 0xFFFFFF : colour, () -> selectAsset(kind, hex), selKind.equals(kind) && selId.equals(hex), false));
+        list.rows.add(new Row("  ".repeat(depth) + name, colour == -2 ? Palette.TEXT_DIM : Palette.TEXT, colour == -2 ? Palette.UNOWNED & 0xFFFFFF : colour, () -> selectAsset(kind, hex), selKind.equals(kind) && selId.equals(hex), false));
     }
 
-    private void selectOperator(String id) { selKind = "operator"; selId = id; curOperator = id; insp.scroll = 0; if (!wide) showDetails = true; rebuild(); }
+    private void selectOperator(String id) { selectOperator(id, true); }
+    private void selectOperator(String id, boolean switchView) {
+        selKind = "operator"; selId = id; curOperator = id; insp.scroll = 0; if (!wide && switchView) showDetails = true;
+        double[] b = {Double.MAX_VALUE, Double.MAX_VALUE, -Double.MAX_VALUE, -Double.MAX_VALUE};
+        if (snap.has("map")) for (JsonElement e : arr(snap.getAsJsonObject("map"), "assets")) { var a = e.getAsJsonObject(); if (id.equals(s(a, "owner"))) grow(b, a); }
+        if (b[0] <= b[2]) { view.fit(b[0], b[1], b[2], b[3], 60); if (view.scale() > 2) view.setScale(2); }
+        rebuild();
+    }
+    private static void grow(double[] b, JsonObject a) { b[0] = Math.min(b[0], a.get("minX").getAsInt()); b[1] = Math.min(b[1], a.get("minZ").getAsInt()); b[2] = Math.max(b[2], a.get("maxX").getAsInt()); b[3] = Math.max(b[3], a.get("maxZ").getAsInt()); }
     private void selectAsset(String kind, String hex) {
         selKind = kind; selId = hex; insp.scroll = 0; if (!wide) showDetails = true;
         var a = asset(kind, hex);
         if (a != null && a.has("owner")) curOperator = s(a, "owner");
+        if (a != null) view.centreOn((a.get("minX").getAsInt() + a.get("maxX").getAsInt()) / 2.0, (a.get("minZ").getAsInt() + a.get("maxZ").getAsInt()) / 2.0);
         rebuild();
     }
 
