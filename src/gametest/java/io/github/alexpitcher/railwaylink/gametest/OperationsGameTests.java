@@ -160,6 +160,7 @@ public class OperationsGameTests {
                 if (!survivors.isEmpty()) { h.fail("the scheduled clear must have removed every vehicle that existed, survivors " + survivors); return; }
                 if (reg.scheduled().stream().anyMatch(s -> s.depot().mtrId() == did)) { h.fail("everything due ran or was cancelled"); return; }
                 if (reg.audit().stream().noneMatch(e -> e.actor().equals("scheduler") && e.action().equals("clear"))) { h.fail("the run is audited as the scheduler's"); return; }
+                if (reg.scheduledHistory().stream().noneMatch(s -> s.depot().mtrId() == did && s.op() == io.github.alexpitcher.railwaylink.core.control.OperationControls.DepotOp.CLEAR && s.status() == io.github.alexpitcher.railwaylink.core.operator.ScheduledOp.Status.APPLIED)) { h.fail("a verified clear is recorded APPLIED: " + reg.scheduledHistory()); return; }
                 h.succeed();
             });
         });
@@ -225,5 +226,21 @@ public class OperationsGameTests {
         if (!board.getOrDefault(a, List.of()).isEmpty() && !board.getOrDefault(b, List.of()).isEmpty()) { then.accept(board); return; }
         if (tries <= 0) { h.fail("MTR gave no predictions at both stations"); return; }
         h.runAfterDelay(10, () -> awaitBoth(h, dim, a, b, tries - 1, then));
+    }
+
+    /** MTR is asked and its state read back: an absent depot or dimension is reported as failed instead of silently succeeding. */
+    @GameTest(template = "empty", timeoutTicks = 800_000)
+    public static void scheduledOperationsReportAbsentDepotsAndSimulators(GameTestHelper h) {
+        TwoOperatorFixture.build(h, f -> {
+            var results = new java.util.concurrent.ConcurrentHashMap<String, io.github.alexpitcher.railwaylink.mtr.MtrNetwork.Outcome>();
+            MtrNetwork.depotOperationChecked(f.sim.dimension, 123456789L, io.github.alexpitcher.railwaylink.core.control.OperationControls.DepotOp.CLEAR, o -> results.put("depot", o));
+            MtrNetwork.depotOperationChecked("minecraft/nowhere", 1L, io.github.alexpitcher.railwaylink.core.control.OperationControls.DepotOp.CLEAR, o -> results.put("dimension", o));
+            h.runAfterDelay(40, () -> {
+                var d = results.get("depot"); var n = results.get("dimension");
+                if (d == null || d.applied() || !d.detail().contains("no longer exists")) { h.fail("an absent depot must be reported failed: " + d); return; }
+                if (n == null || n.applied() || !n.detail().contains("no simulator")) { h.fail("an absent simulator must be reported failed: " + n); return; }
+                h.succeed();
+            });
+        });
     }
 }

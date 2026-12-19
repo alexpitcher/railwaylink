@@ -30,6 +30,7 @@ public final class OperatorStore {
             JsonObject o = new JsonObject();
             o.addProperty("id", op.id());
             o.addProperty("name", op.name());
+            o.addProperty("uid", op.uid());
             JsonObject members = new JsonObject();
             op.members().forEach((u, r) -> members.addProperty(u.toString(), r.name()));
             o.add("members", members);
@@ -76,7 +77,7 @@ public final class OperatorStore {
         }
         root.add("interchanges", ics);
         JsonArray sched = new JsonArray();
-        for (ScheduledOp s : registry.scheduled()) {
+        for (ScheduledOp s : registry.scheduledHistory()) {
             JsonObject j = new JsonObject();
             j.addProperty("id", s.id());
             j.addProperty("kind", s.depot().kind().name());
@@ -85,6 +86,11 @@ public final class OperatorStore {
             j.addProperty("op", s.op().name());
             j.addProperty("runAt", s.runAtMillis());
             if (s.operator() != null) j.addProperty("operator", s.operator());
+            if (s.operatorUid() != null) j.addProperty("operatorUid", s.operatorUid());
+            if (s.creator() != null) j.addProperty("creator", s.creator().toString());
+            j.addProperty("staff", s.creatorWasStaff());
+            j.addProperty("status", s.status().name());
+            if (s.result() != null) j.addProperty("result", s.result());
             j.addProperty("createdBy", s.createdBy());
             sched.add(j);
         }
@@ -111,7 +117,7 @@ public final class OperatorStore {
         JsonObject root = JsonParser.parseString(new String(read.get().data(), StandardCharsets.UTF_8)).getAsJsonObject();
         for (var el : root.getAsJsonArray("operators")) {
             JsonObject o = el.getAsJsonObject();
-            Operator op = new Operator(o.get("id").getAsString(), o.get("name").getAsString());
+            Operator op = o.has("uid") ? new Operator(o.get("id").getAsString(), o.get("name").getAsString(), o.get("uid").getAsString()) : new Operator(o.get("id").getAsString(), o.get("name").getAsString());
             for (Map.Entry<String, com.google.gson.JsonElement> m : o.getAsJsonObject("members").entrySet()) {
                 op.members.put(UUID.fromString(m.getKey()), Role.valueOf(m.getValue().getAsString()));
             }
@@ -139,7 +145,9 @@ public final class OperatorStore {
         if (root.has("scheduled")) for (var el : root.getAsJsonArray("scheduled")) {
             JsonObject j = el.getAsJsonObject();
             sched.add(new ScheduledOp(j.get("id").getAsString(), new AssetRef(AssetRef.Kind.valueOf(j.get("kind").getAsString()), j.get("dimension").getAsString(), j.get("mtrId").getAsLong()),
-                    io.github.alexpitcher.railwaylink.core.control.OperationControls.DepotOp.valueOf(j.get("op").getAsString()), j.get("runAt").getAsLong(), j.has("operator") ? j.get("operator").getAsString() : null, j.get("createdBy").getAsString()));
+                    io.github.alexpitcher.railwaylink.core.control.OperationControls.DepotOp.valueOf(j.get("op").getAsString()), j.get("runAt").getAsLong(), j.has("operator") ? j.get("operator").getAsString() : null,
+                    j.has("operatorUid") ? j.get("operatorUid").getAsString() : null, j.get("createdBy").getAsString(), j.has("creator") ? java.util.UUID.fromString(j.get("creator").getAsString()) : null,
+                    j.has("staff") && j.get("staff").getAsBoolean(), j.has("status") ? ScheduledOp.Status.valueOf(j.get("status").getAsString()) : ScheduledOp.Status.PENDING, j.has("result") ? j.get("result").getAsString() : null));
         }
         reg.restoreScheduled(sched, root.has("scheduledCounter") ? root.get("scheduledCounter").getAsInt() : sched.size());
         List<Interchange> ics = new ArrayList<>();
