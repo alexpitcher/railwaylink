@@ -124,4 +124,42 @@ public class OperationsGameTests {
             });
         });
     }
+
+    /** A scheduled depot operation runs through the real runner at its time, for the owner only, and not if the depot changed hands. */
+    @GameTest(template = "empty", timeoutTicks = 800_000)
+    public static void scheduledDepotOperationsRunWhenDueAndRespectOwnership(GameTestHelper h) {
+        TwoOperatorFixture.build(h, f -> {
+            var level = h.getLevel();
+            var admin = level.getServer().createCommandSourceStack();
+            var alice = FakePlayerFactory.get(level, new GameProfile(UUID.nameUUIDFromBytes("sch-alice".getBytes()), "sch_alice"));
+            var bob = FakePlayerFactory.get(level, new GameProfile(UUID.nameUUIDFromBytes("sch-bob".getBytes()), "sch_bob"));
+            var reg = ServerState.operators();
+            String dim = f.sim.dimension, opa = "sca" + f.suffixDigits(), opb = "scb" + f.suffixDigits();
+            String depot = "\"" + f.alphaDepot + "\"";
+            for (String cmd : new String[] {"railwaylink operator create " + opa + " Alpha Rail", "railwaylink operator create " + opb + " Other Rail", "railwaylink operator assign " + opa + " depot " + depot}) {
+                if (!run(h, admin, cmd).ok()) { h.fail("setup failed: " + cmd); return; }
+            }
+            reg.setMember("test", opa, alice.getUUID(), Role.DISPATCHER, 0);
+            reg.setMember("test", opb, bob.getUUID(), Role.DISPATCHER, 0);
+            long did = depotId(f);
+            if (run(h, bob.createCommandSourceStack(), "railwaylink schedule depot clear 1 " + depot).ok()) { h.fail("another operator must not schedule on Alpha's depot"); return; }
+            if (reg.scheduled().stream().anyMatch(s -> s.depot().mtrId() == did)) { h.fail("a refused schedule queues nothing"); return; }
+            if (!run(h, alice.createCommandSourceStack(), "railwaylink schedule depot deploy 1 " + depot).ok()) { h.fail("Alpha's operator should schedule"); return; }
+            var idsBefore = MtrNetwork.vehicleIds(dim, did);
+            io.github.alexpitcher.railwaylink.mtr.ScheduledRunner.tick(System.currentTimeMillis() + 30_000);
+            if (reg.scheduled().stream().noneMatch(s -> s.depot().mtrId() == did)) { h.fail("not due yet: it must still be queued"); return; }
+            if (!run(h, alice.createCommandSourceStack(), "railwaylink schedule depot clear 1 " + depot).ok()) { h.fail("second schedule refused"); return; }
+            var ids = reg.scheduled().stream().filter(s -> s.depot().mtrId() == did && s.op() == io.github.alexpitcher.railwaylink.core.control.OperationControls.DepotOp.CLEAR).map(s -> s.id()).toList();
+            if (!run(h, alice.createCommandSourceStack(), "railwaylink schedule cancel " + reg.scheduled().stream().filter(s -> s.depot().mtrId() == did && s.op() == io.github.alexpitcher.railwaylink.core.control.OperationControls.DepotOp.DEPLOY).findFirst().orElseThrow().id()).ok()) { h.fail("cancel failed"); return; }
+            if (ids.size() != 1) { h.fail("exactly one clear queued"); return; }
+            io.github.alexpitcher.railwaylink.mtr.ScheduledRunner.tick(System.currentTimeMillis() + 61_000);
+            h.runAfterDelay(40, () -> {
+                var survivors = new java.util.TreeSet<>(MtrNetwork.vehicleIds(dim, did)); survivors.retainAll(idsBefore);
+                if (!survivors.isEmpty()) { h.fail("the scheduled clear must have removed every vehicle that existed, survivors " + survivors); return; }
+                if (reg.scheduled().stream().anyMatch(s -> s.depot().mtrId() == did)) { h.fail("everything due ran or was cancelled"); return; }
+                if (reg.audit().stream().noneMatch(e -> e.actor().equals("scheduler") && e.action().equals("clear"))) { h.fail("the run is audited as the scheduler's"); return; }
+                h.succeed();
+            });
+        });
+    }
 }

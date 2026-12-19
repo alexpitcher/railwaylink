@@ -58,6 +58,7 @@ public final class ServerState {
         if (e.phase != TickEvent.Phase.END || (file == null && cancelFile == null && holdFile == null)) return;
         Events.deliver();
         if (e.getServer().getTickCount() % 1200 == 0) io.github.alexpitcher.railwaylink.mtr.AgreementNotices.tick(System.currentTimeMillis());
+        if (e.getServer().getTickCount() % 20 == 0) io.github.alexpitcher.railwaylink.mtr.ScheduledRunner.tick(System.currentTimeMillis());
         if (e.getServer().getTickCount() % SAVE_CHECK_TICKS == 0) saveIfDirty();
     }
 
