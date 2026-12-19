@@ -297,6 +297,17 @@ public final class MtrNetwork {
         }).orElse(List.of());
     }
 
+    /** The middle (x, z) of a station or depot from live MTR data, or null when MTR does not know it. Used for deciding which country something lies in. */
+    public static int[] centreOf(AssetRef.Kind kind, String dimension, long id) {
+        return query(dimension, sim -> {
+            org.mtr.core.data.AreaBase<?, ?> area = null;
+            if (kind == AssetRef.Kind.STATION) { for (var s : sim.stations) if (s.getId() == id) { area = s; break; } }
+            else if (kind == AssetRef.Kind.DEPOT) { for (var d : sim.depots) if (d.getId() == id) { area = d; break; } }
+            if (area == null || area.getCenter() == null) return null;
+            return new int[] {(int) area.getCenter().getX(), (int) area.getCenter().getZ()};
+        }).orElse(null);
+    }
+
     public record TrainInfo(int sidingOrdinal, long sidingId, long vehicleId, long departureIndex, boolean onRoute, boolean moving, String route, String at, String next) {}
 
     /** Live vehicles of a depot, straight from MTR's simulation (nothing is cached or invented). */
