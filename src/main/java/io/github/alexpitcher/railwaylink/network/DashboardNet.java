@@ -25,7 +25,7 @@ import net.minecraftforge.network.simple.SimpleChannel;
  */
 public final class DashboardNet {
     /** Bumped whenever the messages change incompatibly (2: separate request and reply messages with fixed directions). A mismatched client or server is refused when connecting. */
-    private static final String PROTOCOL = "4";
+    private static final String PROTOCOL = "5";
     private static final int MAX_JSON = 1 << 18;
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(new ResourceLocation(RailwayLink.MOD_ID, "main"), () -> PROTOCOL, PROTOCOL::equals, PROTOCOL::equals);
 
@@ -40,6 +40,9 @@ public final class DashboardNet {
     public static void register() {
         CHANNEL.registerMessage(0, Msg.class, Msg::encode, Msg::decode, DashboardNet::handleRequest, java.util.Optional.of(net.minecraftforge.network.NetworkDirection.PLAY_TO_SERVER));
         CHANNEL.registerMessage(1, Reply.class, Reply::encode, Reply::decode, DashboardNet::handleReply, java.util.Optional.of(net.minecraftforge.network.NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(2, ConsoleAction.class, ConsoleAction::write, ConsoleAction::read, DashboardNet::onConsoleAction, java.util.Optional.of(net.minecraftforge.network.NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(3, ConsoleView.class, ConsoleView::write, ConsoleView::read, DashboardNet::onConsoleView, java.util.Optional.of(net.minecraftforge.network.NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(4, ConsoleSetup.class, ConsoleSetup::write, ConsoleSetup::read, DashboardNet::onConsoleSetup, java.util.Optional.of(net.minecraftforge.network.NetworkDirection.PLAY_TO_SERVER));
     }
 
     public record Reply(BlockPos pos, String json) {
@@ -63,6 +66,48 @@ public final class DashboardNet {
         ctx.setPacketHandled(true);
     }
 
+
+    // ---- control-room console (adapted from BorderLink's console protocol; the argument is a string, not a UUID) ----
+
+    /** Client to server: one button of the seated console. The server believes only the mount, the operation and a short argument, and re-checks everything. */
+    public record ConsoleAction(int mount, String action, String arg) {
+        void write(FriendlyByteBuf b) { b.writeVarInt(mount); b.writeUtf(action, 24); b.writeUtf(arg, 96); }
+        static ConsoleAction read(FriendlyByteBuf b) { return new ConsoleAction(b.readVarInt(), b.readUtf(24), b.readUtf(96)); }
+    }
+
+    /** Server to client: the private snapshot for the seated player ({@code mount} -1 means "open setup", the body then describes the desk). */
+    public record ConsoleView(int mount, net.minecraft.nbt.CompoundTag body) {
+        void write(FriendlyByteBuf b) { b.writeVarInt(mount); b.writeNbt(body); }
+        static ConsoleView read(FriendlyByteBuf b) { return new ConsoleView(b.readVarInt(), b.readNbt()); }
+    }
+
+    /** Client to server: the setup screen's Done. */
+    public record ConsoleSetup(BlockPos pos, java.util.UUID instance, String layout, String scope) {
+        void write(FriendlyByteBuf b) { b.writeBlockPos(pos); b.writeUUID(instance); b.writeUtf(layout, 3); b.writeUtf(scope, 48); }
+        static ConsoleSetup read(FriendlyByteBuf b) { return new ConsoleSetup(b.readBlockPos(), b.readUUID(), b.readUtf(3), b.readUtf(48)); }
+    }
+
+    private static void onConsoleSetup(ConsoleSetup m, Supplier<NetworkEvent.Context> sup) {
+        var ctx = sup.get();
+        ctx.enqueueWork(() -> { if (ctx.getSender() != null) io.github.alexpitcher.railwaylink.console.ConsoleSettings.save(ctx.getSender(), m); });
+        ctx.setPacketHandled(true);
+    }
+
+    private static void onConsoleAction(ConsoleAction a, Supplier<NetworkEvent.Context> sup) {
+        var ctx = sup.get();
+        ServerPlayer p = ctx.getSender();
+        ctx.enqueueWork(() -> {
+            if (p != null && p.getVehicle() instanceof io.github.alexpitcher.railwaylink.console.ConsoleSeat mount && p.level().isLoaded(mount.anchor())
+                    && p.level().getBlockEntity(mount.anchor()) instanceof io.github.alexpitcher.railwaylink.block.ConsoleDesk desk) desk.handle(p, a.mount(), a.action(), a.arg());
+        });
+        ctx.setPacketHandled(true);
+    }
+
+    private static void onConsoleView(ConsoleView v, Supplier<NetworkEvent.Context> sup) {
+        var ctx = sup.get();
+        ctx.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> io.github.alexpitcher.railwaylink.client.ConsoleClient.receive(v)));
+        ctx.setPacketHandled(true);
+    }
     private static boolean isConsole(net.minecraft.world.level.block.state.BlockState s) { return s.is(Content.RAILWAY_ADMIN.get()) || s.is(Content.RAILWAY_WORKSTATION.get()); }
 
     /** The player must be next to a Railway Administration block or a control-room workstation. */
