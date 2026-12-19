@@ -108,12 +108,12 @@ public final class ShowcaseHarness {
         job(60, () -> {
             server(() -> level().setBlockAndUpdate(ADMIN, Content.RAILWAY_ADMIN.get().defaultBlockState()));
             mc().options.pauseOnLostFocus = false;
+        });
         until(10, () -> {
             if (screen() != null) return true;
             if (!openPending) { openPending = true; server(() -> { openErr = DashboardNet.open(mc().getSingleplayerServer().getPlayerList().getPlayers().get(0), ADMIN); openPending = false; if (openErr != null && ++openTries > 40) failure = "open refused: " + openErr; }); }
             return false;
         });
-        job(10, () -> server(() -> { String err = DashboardNet.open(mc().getSingleplayerServer().getPlayerList().getPlayers().get(0), ADMIN); if (err != null) failure = "open refused: " + err; }));
         until(10, () -> screen() != null);
         job(60, () -> {});
         shoot("01_first_run_empty_world");
