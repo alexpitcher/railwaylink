@@ -327,13 +327,13 @@ public final class DashboardScreen extends Screen {
                 var t = e.getAsJsonObject();
                 boolean parked = s(t, "state").equals("parked");
                 Row r = add(insp, parked ? "parked #" + t.get("index").getAsLong() : s(t, "state") + " " + s(t, "route") + ": " + s(t, "at") + " > " + s(t, "next"), Palette.TEXT);
-                if (!parked) { var q = req("withdraw"); q.addProperty("depot", hex); q.addProperty("siding", t.get("siding").getAsInt()); q.addProperty("index", t.get("index").getAsLong()); btn(r, "Withdraw", 50, b -> send(q)); }
+                if (!parked) { var q = req("withdraw"); q.addProperty("depot", hex); q.addProperty("siding", t.get("siding").getAsInt()); q.addProperty("index", t.get("index").getAsLong()); q.addProperty("sid", s(t, "sid")); q.addProperty("dep", t.get("dep").getAsLong()); btn(r, "Withdraw", 50, b -> send(q)); }
             }
         }
     }
 
     private void service(JsonObject d, String action, JsonObject sv) {
-        var q = req("service"); q.addProperty("action", action); q.addProperty("depot", s(d, "hex")); q.addProperty("siding", sv.get("siding").getAsInt()); q.addProperty("index", sv.get("index").getAsInt()); send(q);
+        var q = req("service"); q.addProperty("action", action); q.addProperty("depot", s(d, "hex")); q.addProperty("siding", sv.get("siding").getAsInt()); q.addProperty("index", sv.get("index").getAsInt()); q.addProperty("sid", s(sv, "sid")); q.addProperty("dep", sv.get("dep").getAsLong()); send(q);
     }
 
     private void depotOp(String hex, String op) { var q = req("depot"); q.addProperty("op", op); q.addProperty("depot", hex); send(q); }
