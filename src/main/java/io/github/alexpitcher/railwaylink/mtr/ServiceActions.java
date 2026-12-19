@@ -46,6 +46,34 @@ public final class ServiceActions {
         return MtrNetwork.depotServesStation(dim, depot.mtrId(), a.station().mtrId());
     }
 
+    /** @param outOfScope the actor could do this outside a workstation's operator scope, but not within it */
+    public record Resolution(boolean allowed, Agreement via, boolean outOfScope) {}
+
+    /**
+     * Decides how an actor may act on a depot, optionally from a workstation bound to {@code scope}. The scope is explicit: owner rights
+     * count only when the depot belongs to the scope's operator; otherwise a HOLD agreement is chosen <em>from that operator's own</em>
+     * (grantee == scope), not the first agreement of any operator the actor happens to work for. A server admin keeps unscoped control, but
+     * through a scoped console acts only within that console's operator and its agreements. The dashboard offers controls with {@link #covers}
+     * and acts through this method, so what is shown is what works.
+     */
+    public static Resolution resolve(Action act, Actor who, AssetRef depot, String dim, String scope) {
+        var reg = ServerState.operators();
+        boolean owns = reg.canControl(who.id(), who.serverAdmin(), depot);
+        boolean ownerInScope = scope == null || reg.ownerOf(depot).map(o -> o.id().equals(scope)).orElse(false);
+        if (owns && ownerInScope) return new Resolution(true, null, false);
+        if ((act == Action.HOLD || act == Action.RELEASE) && depot.dimension().equals(dim)) {
+            long now = System.currentTimeMillis();
+            var via = reg.agreements().stream()
+                    .filter(a -> a.kind() == Agreement.Kind.HOLD && (scope == null || a.grantee().equals(scope)))
+                    .filter(a -> who.serverAdmin() || reg.get(a.grantee()).map(g -> g.members().containsKey(who.id())).orElse(false))
+                    .filter(a -> covers(a, depot, dim, now))
+                    .min(java.util.Comparator.comparing(Agreement::id)).orElse(null);
+            if (via != null) return new Resolution(true, via, false);
+        }
+        boolean outside = scope != null && (owns || (resolve(act, who, depot, dim, null).allowed()));
+        return new Resolution(false, null, outside);
+    }
+
     public static boolean permitted(Action act, Actor who, AssetRef depot, String dim) {
         return ServerState.operators().canControl(who.id(), who.serverAdmin(), depot) || authority(act, who, depot, dim) != null;
     }

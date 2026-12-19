@@ -203,12 +203,13 @@ public final class DashboardService {
         var depot = depotByHex(v, req.get("depot").getAsString());
         if (depot == null) return result(false, "No such depot in this dimension.");
         var who = v.actor();
-        var via = ServiceActions.authority(act, who, depot.ref(), v.dimension());
-        if (outOfScope(v, depot.ref(), via)) return result(false, "This workstation belongs to " + v.scope() + ".");
-        if (via == null && !ServerState.operators().canControl(v.id(), v.serverAdmin(), depot.ref())) {
+        var resolved = ServiceActions.resolve(act, who, depot.ref(), v.dimension(), v.scope());
+        if (!resolved.allowed()) {
+            if (resolved.outOfScope()) return result(false, "This workstation belongs to " + v.scope() + ".");
             ServiceActions.apply(act, who, depot.ref(), v.dimension(), -1, -1, null); // records the refusal
             return result(false, "You may not control " + depot.name() + ".");
         }
+        var via = resolved.via();
         int ordinal = req.get("siding").getAsInt(), index = req.get("index").getAsInt();
         var siding = depot.sidings().stream().filter(s -> s.ordinal() == ordinal).findFirst().orElse(null);
         if (siding == null || index < 0 || index >= siding.departures().length) return result(false, "No such departure.");
