@@ -96,6 +96,10 @@ public final class DashboardScreen extends Screen {
 
     public BlockPos pos() { return pos; }
 
+    // Hooks for the dev screenshot harness: they only do what a click would (select a row, open the form).
+    public void showcaseSelect(String kind, String id) { selKind = kind; selId = id; if (kind.equals("operator")) curOperator = id; insp.scroll = 0; rebuild(); }
+    public void showcaseOpenCompanyForm() { minecraft.setScreen(new CompanyForm(this, null)); }
+
     public void update(JsonObject reply) {
         if (reply.has("error")) { message = reply.get("error").getAsString(); messageOk = false; }
         if (reply.has("snapshot")) snap = reply.getAsJsonObject("snapshot");
