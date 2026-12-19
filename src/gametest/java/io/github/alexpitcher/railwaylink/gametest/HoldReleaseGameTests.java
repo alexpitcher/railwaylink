@@ -78,7 +78,7 @@ public class HoldReleaseGameTests {
                 sample(h, f, alphaLate, betaLate, 3000, () -> {
                     LOG.info("phase 2 (released): beta started {} history={} state={} vehicles={}", betaLate, holds.started(), holds.stateOf(key), CancelDepartureGameTests.describe(f.betaSiding));
                     if (!betaLate.contains(holdIdx)) { h.fail("released departure " + holdIdx + " never started: " + betaLate); return; }
-                    if (holds.stateOf(key) != null || holds.started().size() != 1) { h.fail("hold must be consumed exactly once: " + holds.started()); return; }
+                    if (holds.stateOf(key) != null || holds.started().stream().filter(s -> s.key().equals(key)).count() != 1) { h.fail("hold must be consumed exactly once: " + holds.started()); return; }
                     var rel = io.github.alexpitcher.railwaylink.mtr.Events.log().recent(100).stream().filter(e -> e.type() == io.github.alexpitcher.railwaylink.core.event.ServiceEvent.Type.DEPARTURE_RELEASED && e.sidingId() == f.betaSiding.getId()).toList();
                     if (rel.size() != 1 || rel.get(0).departureIndex() != holdIdx || rel.get(0).status() != io.github.alexpitcher.railwaylink.core.event.ServiceEvent.Status.CONFIRMED) { h.fail("expected one CONFIRMED started-late event for #" + holdIdx + ": " + rel); return; }
                     h.succeed();

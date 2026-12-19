@@ -169,4 +169,36 @@ public class DashboardGameTests {
             h.succeed();
         });
     }
+
+    /** One rule for what a hold agreement covers, shared by the snapshot and the action: right dimension, current owners, services that really call. */
+    @GameTest(template = "empty", timeoutTicks = 800_000)
+    public static void holdAgreementsAreRecheckedAgainstCurrentOwnershipAndDimension(GameTestHelper h) {
+        TwoOperatorFixture.build(h, f -> {
+            var reg = ServerState.operators();
+            String dim = f.sim.dimension, opa = "hca" + f.suffixDigits(), opb = "hcb" + f.suffixDigits();
+            UUID bob = UUID.nameUUIDFromBytes("hc-bob".getBytes());
+            var alpha = f.sim.depots.stream().filter(d -> d.getName().equals(f.alphaDepot)).findFirst().orElseThrow();
+            var station = f.sim.stations.stream().filter(s -> s.getName().equals(f.stationA)).findFirst().orElseThrow();
+            var depotRef = new AssetRef(AssetRef.Kind.DEPOT, dim, alpha.getId());
+            var stationRef = new AssetRef(AssetRef.Kind.STATION, dim, station.getId());
+            reg.create("t", opa, "Alpha Rail", 0); reg.create("t", opb, "Station Co", 0);
+            reg.setMember("t", opb, bob, Role.DISPATCHER, 0);
+            reg.assign("t", opa, depotRef, 0);
+            reg.assign("t", opb, stationRef, 0);
+            var gid = reg.grantHold("t", opa, opb, stationRef, 0, 0).id();
+            var ag = reg.agreements().stream().filter(x -> x.id().equals(gid)).findFirst().orElseThrow();
+            long now = System.currentTimeMillis();
+            var bobActor = new io.github.alexpitcher.railwaylink.mtr.ServiceActions.Actor(bob, bob.toString(), false);
+            var act = io.github.alexpitcher.railwaylink.mtr.ServiceActions.Action.HOLD;
+            if (!io.github.alexpitcher.railwaylink.mtr.ServiceActions.covers(ag, depotRef, dim, now)) { h.fail("a live agreement over a depot whose services call at the station covers it"); return; }
+            if (!io.github.alexpitcher.railwaylink.mtr.ServiceActions.permitted(act, bobActor, depotRef, dim)) { h.fail("the station operator may hold"); return; }
+            if (io.github.alexpitcher.railwaylink.mtr.ServiceActions.covers(ag, depotRef, "minecraft/the_nether", now)) { h.fail("the same numeric ids in another dimension are not covered"); return; }
+            if (io.github.alexpitcher.railwaylink.mtr.ServiceActions.permitted(act, bobActor, new AssetRef(AssetRef.Kind.DEPOT, "minecraft/the_nether", alpha.getId()), "minecraft/the_nether")) { h.fail("a depot in another dimension is not authorised by an overworld agreement"); return; }
+            reg.unassign("t", opb, stationRef, 0);
+            if (io.github.alexpitcher.railwaylink.mtr.ServiceActions.covers(ag, depotRef, dim, now) || io.github.alexpitcher.railwaylink.mtr.ServiceActions.permitted(act, bobActor, depotRef, dim)) { h.fail("a station the grantee no longer owns must not authorise"); return; }
+            var snap = DashboardService.snapshot(new DashboardService.Viewer(bob, bob.toString(), false, dim));
+            if (snap.getAsJsonArray("visiting").size() != 0) { h.fail("the snapshot must use the same rule: " + snap.getAsJsonArray("visiting")); return; }
+            h.succeed();
+        });
+    }
 }

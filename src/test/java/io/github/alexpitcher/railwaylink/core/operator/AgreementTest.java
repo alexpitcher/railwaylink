@@ -133,4 +133,12 @@ class AgreementTest {
         assertEquals(Agreement.Kind.HOLD, back.agreements().get(1).kind());
         assertTrue(back.mayUsePlatformsAt("sncf", station, 20));
     }
+
+    @Test void anAgreementAtOneStationNeverCoversADepotInAnotherDimension() {
+        reg.grantHold("c", "sncf", "gb", station, 0, 10);
+        var nether = new AssetRef(AssetRef.Kind.DEPOT, "minecraft/the_nether", 1); // same numeric id as the overworld depot
+        reg.assign("c", "sncf", nether, 0);
+        assertTrue(reg.holdAuthority(alex, nether, 20, s -> true).isEmpty(), "ids are only unique within a dimension");
+        assertTrue(reg.holdAuthority(alex, visitorDepot, 20, s -> true).isPresent(), "the overworld depot is still covered");
+    }
 }

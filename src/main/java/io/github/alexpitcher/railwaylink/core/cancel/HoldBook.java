@@ -37,7 +37,7 @@ public final class HoldBook {
     public synchronized Outcome hold(CancellationBook.Key key) {
         State s = active.get(key);
         dirty = true;
-        if (s == State.RELEASED) { active.put(key, State.PENDING); return Outcome.ACCEPTED; }
+        if (s == State.RELEASED) { active.put(key, State.HELD); return Outcome.ACCEPTED; } // still parked: holding it again keeps this occurrence
         if (s != null) return Outcome.ALREADY_HELD;
         active.put(key, State.PENDING);
         return Outcome.ACCEPTED;
@@ -59,7 +59,13 @@ public final class HoldBook {
      * Returns the index MTR must be told instead: -1 to keep the vehicle parked, a released index to start it late, or
      * {@code due} unchanged.
      */
-    public synchronized int onDue(String dimension, long sidingId, int due) {
+    public synchronized int onDue(String dimension, long sidingId, int due) { return onDue(dimension, sidingId, due, i -> true); }
+
+    /**
+     * As above, but a released departure only starts if {@code mayStart} says it still may (not cancelled meanwhile, track access still
+     * held). If not, the release is kept, not consumed, and nothing starts.
+     */
+    public synchronized int onDue(String dimension, long sidingId, int due, java.util.function.IntPredicate mayStart) {
         if (active.isEmpty()) return due;
         int result = due;
         if (due >= 0) {
@@ -67,18 +73,36 @@ public final class HoldBook {
             State s = active.get(key);
             if (s == State.PENDING) { active.put(key, State.HELD); dirty = true; result = -1; }
             else if (s == State.HELD) result = -1;
-            else if (s == State.RELEASED) { finish(key); return due; }
+            else if (s == State.RELEASED) { if (!mayStart.test(due)) return -1; finish(key); return due; }
         }
         if (result < 0) {
             for (var e : active.entrySet()) {
                 var k = e.getKey();
-                if (e.getValue() == State.RELEASED && k.sidingId() == sidingId && k.dimension().equals(dimension)) {
+                if (e.getValue() == State.RELEASED && k.sidingId() == sidingId && k.dimension().equals(dimension) && mayStart.test(k.departureIndex())) {
                     finish(k);
                     return k.departureIndex();
                 }
             }
         }
         return result;
+    }
+
+    /** Drops any hold on this occurrence (it was cancelled). Returns what state it was in, or null. */
+    public synchronized State discard(CancellationBook.Key key) {
+        State s = active.remove(key);
+        if (s != null) dirty = true;
+        return s;
+    }
+
+    /** True while this departure is parked or about to start late, so its scheduled time must not be shown to passengers. */
+    public synchronized boolean hidesFromPredictions(String dimension, long sidingId, int departureIndex) {
+        State s = active.get(new CancellationBook.Key(dimension, sidingId, departureIndex));
+        return s == State.HELD || s == State.RELEASED;
+    }
+
+    public synchronized boolean hasAnyFor(String dimension, long sidingId) {
+        for (var k : active.keySet()) if (k.sidingId() == sidingId && k.dimension().equals(dimension)) return true;
+        return false;
     }
 
     private void finish(CancellationBook.Key key) {

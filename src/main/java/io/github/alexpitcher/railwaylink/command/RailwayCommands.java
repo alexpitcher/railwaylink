@@ -642,6 +642,7 @@ public final class RailwayCommands {
             case ALREADY_RELEASING -> say(c, where + " is already released.");
             case NOT_HELD -> say(c, where + " was not held.");
             case IS_CANCELLED -> fail(c, where + " is cancelled; reinstate it first if you want to hold it instead.");
+            case CANCELLED_WHILE_HELD -> say(c, "Cancelled " + where + " while it was held: the vehicle stays parked and the hold is dropped.");
         };
     }
 }

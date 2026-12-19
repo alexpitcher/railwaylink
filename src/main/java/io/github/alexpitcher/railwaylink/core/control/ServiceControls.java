@@ -13,7 +13,7 @@ import java.util.UUID;
 public final class ServiceControls {
     public enum Result {
         PENDING, ALREADY_PENDING, REINSTATED, NOT_CANCELLED, TOO_LATE_IN_PROGRESS, DENIED,
-        HOLD_PENDING, ALREADY_HELD, RELEASING, HOLD_WITHDRAWN, ALREADY_RELEASING, NOT_HELD, IS_CANCELLED
+        HOLD_PENDING, ALREADY_HELD, RELEASING, HOLD_WITHDRAWN, ALREADY_RELEASING, NOT_HELD, IS_CANCELLED, CANCELLED_WHILE_HELD
     }
 
     private ServiceControls() {}
@@ -34,6 +34,26 @@ public final class ServiceControls {
         };
         reg.log(actor, "cancel", depot + " siding " + sidingId + " #" + index + " -> " + r, now);
         return r;
+    }
+
+    /**
+     * Cancels one occurrence, and cancellation wins over a hold on it: a hold that has not fallen due is dropped and the cancellation
+     * proceeds; a departure already held (or released but not yet started) is over, its vehicle stays parked and nothing is queued for
+     * the next day's occurrence.
+     */
+    public static Result cancel(OperatorRegistry reg, CancellationBook book, HoldBook holds, String actor, UUID player, boolean serverAdmin,
+                                AssetRef depot, String dimension, long sidingId, int index, long now) {
+        var key = new CancellationBook.Key(dimension, sidingId, index);
+        var held = holds.stateOf(key);
+        if (held == null) return cancel(reg, book, actor, player, serverAdmin, depot, dimension, sidingId, index, now);
+        if (!reg.canControl(player, serverAdmin, depot)) {
+            reg.log(actor, "denied", "cancel " + depot + " siding " + sidingId + " #" + index, now);
+            return Result.DENIED;
+        }
+        holds.discard(key);
+        if (held == HoldBook.State.PENDING) return cancel(reg, book, actor, player, serverAdmin, depot, dimension, sidingId, index, now);
+        reg.log(actor, "cancel", depot + " siding " + sidingId + " #" + index + " -> " + Result.CANCELLED_WHILE_HELD, now);
+        return Result.CANCELLED_WHILE_HELD;
     }
 
     public static Result reinstate(OperatorRegistry reg, CancellationBook book, String actor, UUID player, boolean serverAdmin,

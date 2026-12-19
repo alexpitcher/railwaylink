@@ -28,6 +28,28 @@ public final class TrackGate {
     /** Forget cached answers (after ownership or agreements change). */
     public static synchronized void invalidate() { CACHE.clear(); }
 
+    /** True when this siding's departures cannot currently run for lack of track access. Never reports an event; used for passenger predictions. */
+    public static synchronized boolean wouldBlock(String dim, long sidingId) {
+        var reg = ServerState.operators();
+        if (!reg.anyTrackOwned()) return false;
+        Long depot = MtrNetwork.depotOfSiding(dim, sidingId);
+        if (depot == null) return false;
+        String operator = Events.ownerOf(new AssetRef(AssetRef.Kind.DEPOT, dim, depot));
+        if (operator == null) return false;
+        return !owners(reg, operator, dim, depot).isEmpty();
+    }
+
+    private static Set<String> owners(io.github.alexpitcher.railwaylink.core.operator.OperatorRegistry reg, String operator, String dim, long depot) {
+        long now = System.currentTimeMillis();
+        String key = dim + "/" + depot;
+        Cached c = CACHE.get(key);
+        if (c == null || now - c.at() > TTL_MILLIS) {
+            c = new Cached(now, TrackAccess.violations(reg, operator, dim, MtrNetwork.pathRailKeys(dim, depot), now));
+            CACHE.put(key, c);
+        }
+        return c.owners();
+    }
+
     /** True (and reported once per departure) when this due departure must not run for lack of track access. */
     public static synchronized boolean blocks(String dim, long sidingId, int index) {
         var reg = ServerState.operators();
