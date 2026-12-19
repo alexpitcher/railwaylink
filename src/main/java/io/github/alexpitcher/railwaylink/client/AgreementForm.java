@@ -52,11 +52,11 @@ final class AgreementForm extends Screen {
     }
 
     private void refresh() {
-        kindBtn.setMessage(Component.literal("Right: " + KINDS[kind][1]));
-        partnerBtn.setMessage(Component.literal("Company: " + (partners.isEmpty() ? "(no other company)" : partners.get(partner)[1])));
+        kindBtn.setMessage(Component.literal("Agreement: " + KINDS[kind][1]));
+        partnerBtn.setMessage(Component.literal("With: " + (partners.isEmpty() ? "(no other company)" : partners.get(partner)[1])));
         stationBtn.visible = ownStationNeeded();
-        stationBtn.setMessage(Component.literal("Station: " + (stations.isEmpty() ? "(none owned)" : stations.get(station)[1])));
-        hoursBtn.setMessage(Component.literal("Lasts: " + (HOURS[hours] == 0 ? "until revoked" : HOURS[hours] % 24 == 0 ? HOURS[hours] / 24 + " days" : HOURS[hours] + " hours")));
+        stationBtn.setMessage(Component.literal((KINDS[kind][0].equals("hold") ? "At their station: " : "At our station: ") + (stations.isEmpty() ? "(none owned)" : stations.get(station)[1])));
+        hoursBtn.setMessage(Component.literal("Duration: " + (HOURS[hours] == 0 ? "until revoked" : HOURS[hours] % 24 == 0 ? HOURS[hours] / 24 + " days" : HOURS[hours] + " hours")));
     }
 
     private void submit() {
