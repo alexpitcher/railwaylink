@@ -210,6 +210,53 @@ public final class OperatorRegistry {
     public synchronized void restoreAgreements(List<Agreement> list, int counter) { agreements.clear(); agreements.addAll(list); agreementCounter = counter; }
 
     public synchronized int agreementCounter() { return agreementCounter; }
+
+    // ---- scheduled depot operations ----
+    private final List<ScheduledOp> scheduled = new ArrayList<>();
+    private int scheduledCounter;
+
+    /** Queues a depot operation. The caller has already checked that the actor may control the depot. */
+    public synchronized String schedule(String actor, AssetRef depot, io.github.alexpitcher.railwaylink.core.control.OperationControls.DepotOp op, long runAtMillis, long now) {
+        String owner = ownerOf(depot).map(Operator::id).orElse(null);
+        String id = "sc" + (++scheduledCounter);
+        scheduled.add(new ScheduledOp(id, depot, op, runAtMillis, owner, actor));
+        record(now, actor, "schedule", id + " " + op.name().toLowerCase() + " " + depot + " at " + runAtMillis);
+        return id;
+    }
+
+    public synchronized List<ScheduledOp> scheduled() { return List.copyOf(scheduled); }
+
+    /** Cancels a queued operation if the actor's operator owns it (or is a server admin). */
+    public synchronized boolean cancelScheduled(String actor, java.util.UUID player, boolean serverAdmin, String id, long now) {
+        for (ScheduledOp s : scheduled) {
+            if (!s.id().equals(id)) continue;
+            if (!serverAdmin && !canControl(player, false, s.depot())) { record(now, actor, "denied", "cancel scheduled " + id); return false; }
+            scheduled.remove(s);
+            record(now, actor, "unschedule", id);
+            return true;
+        }
+        return false;
+    }
+
+    /** Removes and returns what has come due. An operation that fell due more than {@code graceMillis} ago (the server was down) is dropped and audited, not run late. */
+    public synchronized List<ScheduledOp> takeDue(long now, long graceMillis) {
+        List<ScheduledOp> due = new ArrayList<>();
+        for (ScheduledOp s : List.copyOf(scheduled)) {
+            if (s.runAtMillis() > now) continue;
+            scheduled.remove(s);
+            if (now - s.runAtMillis() > graceMillis) record(now, "scheduler", "missed", s.id() + " " + s.op().name().toLowerCase() + " " + s.depot() + " (due " + s.runAtMillis() + ")");
+            else due.add(s);
+        }
+        if (!due.isEmpty()) dirty = true;
+        return due;
+    }
+
+    /** True if the depot still belongs to the operator the operation was scheduled for. */
+    public synchronized boolean stillOwnedByScheduler(ScheduledOp s) { return s.operator() == null ? ownerOf(s.depot()).isEmpty() : ownerOf(s.depot()).map(o -> o.id().equals(s.operator())).orElse(false); }
+
+    public synchronized void restoreScheduled(List<ScheduledOp> list, int counter) { scheduled.clear(); scheduled.addAll(list); scheduledCounter = counter; }
+
+    public synchronized int scheduledCounter() { return scheduledCounter; }
     /** Record an action taken elsewhere (e.g. a service control) in the same audit trail. */
     public synchronized void log(String actor, String action, String detail, long now) { record(now, actor, action, detail); }
 

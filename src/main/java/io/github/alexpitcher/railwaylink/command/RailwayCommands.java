@@ -95,6 +95,11 @@ public final class RailwayCommands {
                 .then(admin)
                 .then(agreement)
                 .then(depot)
+                .then(Commands.literal("schedule")
+                        .then(Commands.literal("list").executes(c -> scheduleList(c)))
+                        .then(Commands.literal("cancel").then(Commands.argument("id", StringArgumentType.word()).executes(c -> scheduleCancel(c))))
+                        .then(Commands.literal("depot").then(Commands.argument("op", StringArgumentType.word()).then(Commands.argument("minutes", IntegerArgumentType.integer(1, 7 * 24 * 60))
+                                .then(Commands.argument("depot", StringArgumentType.string()).executes(c -> scheduleDepot(c)))))))
                 .then(Commands.literal("announce").requires(s -> s.hasPermission(2))
                         .then(Commands.literal("on").executes(c -> announce(c, true)))
                         .then(Commands.literal("off").executes(c -> announce(c, false))))
@@ -413,6 +418,41 @@ public final class RailwayCommands {
         board2.bind(station.ref().mtrId(), station.name());
         reg().log(actorLabel(s), "board", "bound " + board2.getBlockPos().toShortString() + " to " + station.name(), now());
         return say(c, "This board now shows " + station.name() + "'s predicted services.");
+    }
+
+    private static int scheduleDepot(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+        var s = c.getSource();
+        io.github.alexpitcher.railwaylink.core.control.OperationControls.DepotOp op;
+        try { op = io.github.alexpitcher.railwaylink.core.control.OperationControls.DepotOp.valueOf(StringArgumentType.getString(c, "op").toUpperCase(Locale.ROOT)); }
+        catch (IllegalArgumentException e) { fail(c, "Operation must be generate, clear or deploy."); return 0; }
+        var depot = oneDepot(c, StringArgumentType.getString(c, "depot"));
+        if (!reg().canControl(actorId(s), s.hasPermission(2), depot.ref())) {
+            reg().log(actorLabel(s), "denied", "schedule " + op.name().toLowerCase() + " " + depot.ref(), now());
+            fail(c, "You may not control " + depot.name() + ": it belongs to " + ownerLabel(depot.ref()) + ".");
+        }
+        int minutes = IntegerArgumentType.getInteger(c, "minutes");
+        String id = reg().schedule(actorLabel(s), depot.ref(), op, now() + minutes * 60_000L, now());
+        return say(c, "Scheduled " + id + ": " + op.name().toLowerCase(Locale.ROOT) + " " + depot.name() + " in " + minutes + " minute(s). Cancel with /railwaylink schedule cancel " + id + ".");
+    }
+
+    private static int scheduleList(CommandContext<CommandSourceStack> c) {
+        var s = c.getSource();
+        int n = 0;
+        for (var so : reg().scheduled()) {
+            if (!s.hasPermission(2) && !reg().canControl(actorId(s), false, so.depot())) continue;
+            long mins = Math.max(0, (so.runAtMillis() - now()) / 60_000L);
+            say(c, so.id() + ": " + so.op().name().toLowerCase(Locale.ROOT) + " " + assetName(so.depot()) + " in " + mins + " min (" + ownerLabel(so.depot()) + ")");
+            n++;
+        }
+        if (n == 0) say(c, "Nothing scheduled.");
+        return n;
+    }
+
+    private static int scheduleCancel(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+        var s = c.getSource();
+        String id = StringArgumentType.getString(c, "id");
+        if (!reg().cancelScheduled(actorLabel(s), actorId(s), s.hasPermission(2), id, now())) fail(c, "No scheduled operation " + id + " that you may cancel.");
+        return say(c, "Cancelled " + id + ".");
     }
 
     private static int withdraw(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {

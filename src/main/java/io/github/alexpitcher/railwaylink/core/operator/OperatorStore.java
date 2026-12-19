@@ -62,6 +62,21 @@ public final class OperatorStore {
         }
         root.add("agreements", agreements);
         root.addProperty("agreementCounter", registry.agreementCounter());
+        root.addProperty("scheduledCounter", registry.scheduledCounter());
+        JsonArray sched = new JsonArray();
+        for (ScheduledOp s : registry.scheduled()) {
+            JsonObject j = new JsonObject();
+            j.addProperty("id", s.id());
+            j.addProperty("kind", s.depot().kind().name());
+            j.addProperty("dimension", s.depot().dimension());
+            j.addProperty("mtrId", s.depot().mtrId());
+            j.addProperty("op", s.op().name());
+            j.addProperty("runAt", s.runAtMillis());
+            if (s.operator() != null) j.addProperty("operator", s.operator());
+            j.addProperty("createdBy", s.createdBy());
+            sched.add(j);
+        }
+        root.add("scheduled", sched);
         JsonArray audit = new JsonArray();
         for (AuditEntry e : registry.audit()) {
             JsonObject j = new JsonObject();
@@ -108,6 +123,13 @@ public final class OperatorStore {
                     j.get("expires").getAsLong(), j.get("revoked").getAsBoolean(), j.get("created").getAsLong()));
         }
         reg.restoreAgreements(agreements, root.has("agreementCounter") ? root.get("agreementCounter").getAsInt() : agreements.size());
+        List<ScheduledOp> sched = new ArrayList<>();
+        if (root.has("scheduled")) for (var el : root.getAsJsonArray("scheduled")) {
+            JsonObject j = el.getAsJsonObject();
+            sched.add(new ScheduledOp(j.get("id").getAsString(), new AssetRef(AssetRef.Kind.valueOf(j.get("kind").getAsString()), j.get("dimension").getAsString(), j.get("mtrId").getAsLong()),
+                    io.github.alexpitcher.railwaylink.core.control.OperationControls.DepotOp.valueOf(j.get("op").getAsString()), j.get("runAt").getAsLong(), j.has("operator") ? j.get("operator").getAsString() : null, j.get("createdBy").getAsString()));
+        }
+        reg.restoreScheduled(sched, root.has("scheduledCounter") ? root.get("scheduledCounter").getAsInt() : sched.size());
         return reg;
     }
 

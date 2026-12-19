@@ -33,3 +33,12 @@ re-run; the next scheduled one starts normally. Passengers aboard are not carrie
 train that is parked or no longer running. A CONFIRMED `TRAIN_WITHDRAWN` event is published. Evidence: GameTest
 `aSingleRunningTrainCanBeWithdrawnByItsOperator` (deploy, refused for another operator and train still running, accepted for the owner, gone from MTR,
 event published, repeat refused).
+
+## Scheduled depot operations
+`/railwaylink schedule depot <generate|clear|deploy> <minutes> "<depot>"` queues an operation for later (1 minute to 7 days), by the
+depot's operator or a server admin (refusals audited). `schedule list` shows what you may see; `schedule cancel <id>`. A queued item is
+saved with the operators file. When due it runs through the same path and events as doing it by hand, audited as `scheduler`. It does
+**not** run if the depot has changed operator since (audited as `skipped`), and one that fell due more than 10 minutes ago, while the
+server was down, is dropped and audited as `missed` rather than run late. Evidence: `ScheduledOpTest` (due once, late dropped,
+permissions, ownership change, restart round trip) and the GameTest `scheduledDepotOperationsRunWhenDueAndRespectOwnership` (refusal,
+not-yet-due, cancel, real MTR clear when due).
