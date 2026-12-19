@@ -38,7 +38,7 @@ import net.minecraftforge.fml.common.Mod;
 @Mod.EventBusSubscriber(modid = RailwayLink.MOD_ID, value = Dist.CLIENT)
 public final class ShowcaseHarness {
     private static final boolean ON = Boolean.getBoolean("railwaylink.showcase");
-    private static final BlockPos ADMIN = new BlockPos(3, -60, 0);
+    private static volatile BlockPos ADMIN = new BlockPos(3, -60, 0);
 
     private record Job(int delay, BooleanSupplier run) {}
 
@@ -106,7 +106,7 @@ public final class ShowcaseHarness {
 
     private static void script() {
         job(60, () -> {
-            server(() -> level().setBlockAndUpdate(ADMIN, Content.RAILWAY_ADMIN.get().defaultBlockState()));
+            server(() -> { ADMIN = mc().getSingleplayerServer().getPlayerList().getPlayers().get(0).blockPosition().relative(net.minecraft.core.Direction.EAST, 2); level().setBlockAndUpdate(ADMIN, Content.RAILWAY_ADMIN.get().defaultBlockState()); });
             mc().options.pauseOnLostFocus = false;
         });
         until(10, () -> {
@@ -153,6 +153,24 @@ public final class ShowcaseHarness {
         job(2, () -> screen().showcaseOpenCompanyForm());
         job(20, () -> {});
         shoot("07_company_form");
+        job(2, () -> mc().screen.onClose());
+        job(2, () -> server(() -> {
+            io.github.alexpitcher.railwaylink.compat.BorderLinkCountries.directory(new io.github.alexpitcher.railwaylink.compat.BorderLinkCountries.Directory() {
+                public boolean available() { return true; }
+                public java.util.List<io.github.alexpitcher.railwaylink.compat.BorderLinkCountries.Country> all(net.minecraft.server.MinecraftServer s) { return java.util.List.of(new io.github.alexpitcher.railwaylink.compat.BorderLinkCountries.Country("uk", "United Kingdom", 0x2255AA), new io.github.alexpitcher.railwaylink.compat.BorderLinkCountries.Country("fr", "France", 0xAA2255)); }
+                public java.util.Set<String> administeredBy(net.minecraft.server.level.ServerPlayer p) { return java.util.Set.of("uk", "fr"); }
+            });
+            var reg = io.github.alexpitcher.railwaylink.ServerState.operators();
+            reg.setCountry("showcase", "blue-line", "uk", 0); reg.setCountry("showcase", "red-line", "fr", 0);
+        }));
+        job(120, () -> {});
+        shoot("08_country_selector");
+        job(2, () -> screen().showcaseExpandAll());
+        job(20, () -> {});
+        shoot("08b_tree_expanded");
+        job(2, () -> screen().showcaseCountry("fr"));
+        job(20, () -> {});
+        shoot("09_country_filtered");
         job(2, () -> mc().setScreen(null));
         job(20, () -> {
             try { java.nio.file.Files.writeString(mc().gameDirectory.toPath().resolve("screenshots/DONE.txt"), failure == null ? "ok" : failure); } catch (java.io.IOException ignored) { }
