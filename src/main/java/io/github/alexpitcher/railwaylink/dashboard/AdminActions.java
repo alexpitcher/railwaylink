@@ -45,9 +45,16 @@ public final class AdminActions {
     private static String refusal(DashboardService.Viewer v, boolean adminOnly, String operator) {
         if (v.scope() != null) return "This workstation is for dispatching. Use a Railway Administration block to manage companies.";
         var reg = ServerState.operators();
-        if (adminOnly ? !v.serverAdmin() : !reg.canManage(v.id(), v.serverAdmin(), operator)) {
+        if (adminOnly ? !v.serverAdmin() : !reg.canManage(v.id(), v.powerful(), operator)) {
             return adminOnly ? "Only a server administrator can do that." : "Only an administrator of " + operator + " can do that.";
         }
+        return null;
+    }
+
+    /** Claiming for a company: its administrator, or a server admin in admin view. */
+    private static String claimRefusal(DashboardService.Viewer v, String operator) {
+        if (v.scope() != null) return "This workstation is for dispatching. Use a Railway Administration block to manage companies.";
+        if (!ServerState.operators().canManage(v.id(), v.powerful(), operator)) return "Only an administrator of " + operator + " can claim for it.";
         return null;
     }
 
@@ -62,6 +69,17 @@ public final class AdminActions {
     }
 
     /** May this viewer put a company in (or move it to) this BorderLink country? "" (no country) is the server administrator's alone to set. */
+    /**
+     * Who may found a company: a server admin; anyone when BorderLink is absent (unclaimed space is open to all); with BorderLink, an administrator of
+     * at least one country, who must found it in that country.
+     */
+    static boolean mayFound(DashboardService.Viewer v) {
+        if (v.id() == null) return false;
+        if (v.serverAdmin()) return true;
+        var dir = io.github.alexpitcher.railwaylink.compat.BorderLinkCountries.directory();
+        return !dir.available() || !v.countries().isEmpty();
+    }
+
     private static String countryRefusal(DashboardService.Viewer v, String country) {
         if (country.isEmpty()) return v.serverAdmin() ? null : "Only a server administrator can remove a company's country.";
         if (country(country).isEmpty()) return "BorderLink has no country " + country + ".";
@@ -100,11 +118,14 @@ public final class AdminActions {
         var reg = ServerState.operators();
         long now = System.currentTimeMillis();
         String actor = v.label();
+        String touched = req.has("operator") ? str(req, "operator") : req.has("grantor") ? str(req, "grantor") : req.has("id") ? str(req, "id") : "";
+        if (v.powerful() && !touched.isEmpty() && reg.get(touched).map(o -> !o.members().containsKey(v.id())).orElse(false)) actor += " (as server admin)";
         switch (type) {
             case "operator_create" -> {
                 String country = req.has("country") ? str(req, "country") : "";
                 String bad = v.scope() != null ? refusal(v, true, null) : null;
-                if (bad == null && !v.serverAdmin() && country.isEmpty()) bad = "Only a server administrator can create a company without a BorderLink country.";
+                if (bad == null && !mayFound(v)) bad = "You can found a company only in a country you administer in BorderLink.";
+                if (bad == null && !v.serverAdmin() && country.isEmpty() && io.github.alexpitcher.railwaylink.compat.BorderLinkCountries.directory().available()) bad = "Choose the BorderLink country this company is founded in.";
                 if (bad == null && !country.isEmpty()) bad = countryRefusal(v, country);
                 if (bad != null) return result(false, bad);
                 String id = str(req, "id"), name = str(req, "name");
@@ -114,7 +135,7 @@ public final class AdminActions {
                 if (r == Result.INVALID_ID) return result(false, "The id must be 2-24 characters: lowercase letters, digits, - or _. The name cannot be empty.");
                 if (r == Result.ALREADY_EXISTS) return result(false, "An operator called " + id + " already exists.");
                 if (v.id() != null) reg.setMember(actor, id, v.id(), Role.ADMIN, now); // the creator runs it; they can still add others
-                return result(true, "Created " + name + " (" + id + "). Assign its depots and stations next.");
+                return result(true, "Founded " + name + ". Now claim what it runs on the map.");
             }
             case "operator_delete" -> {
                 String id = str(req, "operator");
@@ -150,10 +171,11 @@ public final class AdminActions {
                 String id = str(req, "operator");
                 if (reg.get(id).isEmpty()) return result(false, "No such operator.");
                 // Taking an existing asset into a company, or releasing it, is the administrator's decision, as with /railwaylink operator assign.
-                String bad = refusal(v, true, id);
+                String bad = type.equals("asset_assign") ? claimRefusal(v, id) : refusal(v, false, id);
                 if (bad != null) return result(false, bad);
                 AssetRef ref = assetOf(v, str(req, "kind"), str(req, "hex"));
                 if (ref == null) return result(false, "No such depot or station in this dimension.");
+                if (type.equals("asset_assign")) { String why = new Claims(v).refusal(ref); if (why != null) return result(false, why); }
                 Result r = type.equals("asset_assign") ? reg.assign(actor, id, ref, now) : reg.unassign(actor, id, ref, now);
                 return result(r == Result.OK, message(r, (type.equals("asset_assign") ? "Assigned to " : "Released from ") + reg.get(id).map(o -> o.name()).orElse(id) + "."));
             }
@@ -162,12 +184,14 @@ public final class AdminActions {
                 String id = str(req, "operator");
                 var op = reg.get(id);
                 if (op.isEmpty()) return result(false, "No such operator.");
-                String bad = refusal(v, true, id);
+                String bad = claimRefusal(v, id);
                 if (bad != null) return result(false, bad);
                 java.util.LinkedHashSet<AssetRef> refs = new java.util.LinkedHashSet<>();
                 if (type.equals("asset_adopt")) {
                     AssetRef route = assetOf(v, "route", str(req, "hex"));
                     if (route == null) return result(false, "No such route in this dimension.");
+                    String whyNot = new Claims(v).refusal(route);
+                    if (whyNot != null) return result(false, whyNot);
                     refs.add(route);
                     refs.addAll(MtrNetwork.relatedToRoute(v.dimension(), route.mtrId()));
                 } else {
@@ -176,7 +200,8 @@ public final class AdminActions {
                     for (var r : MtrNetwork.routes(v.dimension())) refs.add(r.ref());
                 }
                 int taken = 0;
-                for (AssetRef ref : refs) if (reg.ownerOf(ref).isEmpty() && reg.assign(actor, id, ref, now) == Result.OK) taken++;
+                var claims = new Claims(v);
+                for (AssetRef ref : refs) if (claims.refusal(ref) == null && reg.assign(actor, id, ref, now) == Result.OK) taken++;
                 return result(taken > 0, taken == 0 ? "Nothing unassigned to take." : "Assigned " + taken + " item" + (taken == 1 ? "" : "s") + " to " + op.get().name() + ".");
             }
             case "agreement_grant" -> {
@@ -244,12 +269,12 @@ public final class AdminActions {
 
     /** What the unscoped administrator needs in the snapshot: unowned depots and stations of this dimension, and each operator's staff. */
     public static JsonObject unassigned(DashboardService.Viewer v) {
-        var reg = ServerState.operators();
+        var claims = new Claims(v);
         JsonObject out = new JsonObject();
         JsonArray ds = new JsonArray(), ss = new JsonArray(), rs = new JsonArray();
-        for (var r : MtrNetwork.routes(v.dimension())) if (reg.ownerOf(r.ref()).isEmpty()) { JsonObject j = new JsonObject(); j.addProperty("hex", r.hexId()); j.addProperty("name", r.name()); rs.add(j); }
-        for (var d : MtrNetwork.depots(v.dimension())) if (reg.ownerOf(d.ref()).isEmpty()) { JsonObject j = new JsonObject(); j.addProperty("hex", d.hexId()); j.addProperty("name", d.name()); ds.add(j); }
-        for (var s : MtrNetwork.stations(v.dimension())) if (reg.ownerOf(s.ref()).isEmpty()) { JsonObject j = new JsonObject(); j.addProperty("hex", s.hexId()); j.addProperty("name", s.name()); JsonArray ps = new JsonArray(); for (var p : MtrNetwork.platformsOf(v.dimension(), s.ref().mtrId(), 40)) { JsonObject pj = new JsonObject(); pj.addProperty("name", p.name()); JsonArray prs = new JsonArray(); p.routes().forEach(prs::add); pj.add("routes", prs); ps.add(pj); } j.add("platforms", ps); ss.add(j); }
+        for (var r : MtrNetwork.routes(v.dimension())) if (claims.refusal(r.ref()) == null) { JsonObject j = new JsonObject(); j.addProperty("hex", r.hexId()); j.addProperty("name", r.name()); rs.add(j); }
+        for (var d : MtrNetwork.depots(v.dimension())) if (claims.refusal(d.ref()) == null) { JsonObject j = new JsonObject(); j.addProperty("hex", d.hexId()); j.addProperty("name", d.name()); ds.add(j); }
+        for (var s : MtrNetwork.stations(v.dimension())) if (claims.refusal(s.ref()) == null) { JsonObject j = new JsonObject(); j.addProperty("hex", s.hexId()); j.addProperty("name", s.name()); JsonArray ps = new JsonArray(); for (var p : MtrNetwork.platformsOf(v.dimension(), s.ref().mtrId(), 40)) { JsonObject pj = new JsonObject(); pj.addProperty("name", p.name()); JsonArray prs = new JsonArray(); p.routes().forEach(prs::add); pj.add("routes", prs); ps.add(pj); } j.add("platforms", ps); ss.add(j); }
         out.add("depots", ds);
         out.add("stations", ss);
         out.add("routes", rs);

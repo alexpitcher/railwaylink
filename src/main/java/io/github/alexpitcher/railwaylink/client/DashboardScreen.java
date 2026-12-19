@@ -122,12 +122,17 @@ public final class DashboardScreen extends Screen {
         if (initialised) rebuild();
     }
 
-    void send(JsonObject o) { DashboardNet.CHANNEL.sendToServer(new DashboardNet.Msg(pos, o.toString())); }
+    void send(JsonObject o) { o.addProperty("adminView", adminView); DashboardNet.CHANNEL.sendToServer(new DashboardNet.Msg(pos, o.toString())); }
     private JsonObject req(String type) { JsonObject o = new JsonObject(); o.addProperty("type", type); return o; }
 
     // ---- snapshot access ------------------------------------------------------------------------------------------------------------------
 
     private boolean admin() { return snap.has("canAdminister") && snap.get("canAdminister").getAsBoolean(); }
+    private boolean canFound() { return snap.has("canCreate") && snap.get("canCreate").getAsBoolean(); }
+    private boolean canClaim() { return snap.has("canClaim") && snap.get("canClaim").getAsBoolean(); }
+    private boolean isServerAdmin() { return snap.has("serverAdmin") && snap.get("serverAdmin").getAsBoolean(); }
+    /** A server admin sees only their own companies until they ask for every one; remembered between visits. */
+    private static boolean adminView = AdminViewPref.load();
     private JsonArray arr(JsonObject o, String k) { return o != null && o.has(k) ? o.getAsJsonArray(k) : new JsonArray(); }
     private JsonObject operator(String id) { for (JsonElement e : arr(snap, "operators")) if (e.getAsJsonObject().get("id").getAsString().equals(id)) return e.getAsJsonObject(); return null; }
     private JsonObject asset(String kind, String hex) {
@@ -216,7 +221,8 @@ public final class DashboardScreen extends Screen {
         }
         int bw = Math.max(54, Math.min(80, width / 8));
         addRenderableWidget(Button.builder(Component.literal("Close"), b -> onClose()).bounds(width - MARGIN - bw, height - BOTTOM, bw, 20).build());
-        if (admin() || (snap.has("canCreate") && snap.get("canCreate").getAsBoolean())) addRenderableWidget(Button.builder(Component.literal("+ Create company"), b -> minecraft.setScreen(new CompanyForm(this, null))).bounds(MARGIN, list.y + list.h + 4, list.w + 4, 20).build());
+        if (isServerAdmin() && snap.has("adminView")) addRenderableWidget(Button.builder(Component.literal(adminView ? "Admin view: on" : "Admin view: off"), b -> { adminView = !adminView; AdminViewPref.save(adminView); curOperator = null; selKind = ""; selId = ""; send(req("refresh")); }).bounds(width - MARGIN - bw - 4 - 110, height - BOTTOM, 110, 20).tooltip(Tooltip.create(Component.literal(adminView ? "Showing every company. Press to see only your own." : "Showing only your own companies. Press to see every company as a server admin."))).build());
+        if (canFound()) addRenderableWidget(Button.builder(Component.literal("Found a company"), b -> minecraft.setScreen(new CompanyForm(this, null))).bounds(MARGIN, list.y + list.h + 4, list.w + 4, 20).build());
         if (!framed && snap.has("map")) { framed = true; fit(); }
         layoutAll();
     }
@@ -279,10 +285,18 @@ public final class DashboardScreen extends Screen {
         return r;
     }
 
+    private boolean mine(JsonObject o) { return !s(o, "role").equals("SERVER_ADMIN"); }
+
     private void buildList() {
         int shown = 0;
-        for (JsonElement e : arr(snap, "operators")) {
-            var o = e.getAsJsonObject();
+        String lastHead = "";
+        if (isServerAdmin() && adminView) add(list, "Admin view: every company", Palette.WARN);
+        var mineOps = new ArrayList<JsonObject>();
+        for (JsonElement e : arr(snap, "operators")) if (mine(e.getAsJsonObject())) mineOps.add(e.getAsJsonObject());
+        if (mineOps.size() > 1 && curOperator != null && operator(curOperator) != null && mine(operator(curOperator))) add(list, "Acting as " + s(operator(curOperator), "name"), Palette.TEXT_DIM);
+        var ordered = new ArrayList<JsonObject>(mineOps);
+        for (JsonElement e : arr(snap, "operators")) if (!mine(e.getAsJsonObject())) ordered.add(e.getAsJsonObject());
+        for (var o : ordered) {
             if (!inScope(o)) continue;
             String id = s(o, "id"), name = s(o, "name"), opKey = "op:" + id;
             int colour = o.get("colour").getAsInt();
@@ -291,7 +305,8 @@ public final class DashboardScreen extends Screen {
             boolean anyHit = false;
             for (var g : groups) for (var a : g) if (matches(s(a, "name"))) anyHit = true;
             if (searching() && !nameHit && !anyHit) continue;
-            if (shown == 0) head(list, "Companies");
+            String h = mine(o) ? "My companies" : "Other companies";
+            if (!h.equals(lastHead)) { head(list, h); lastHead = h; }
             shown++;
             boolean open = expanded.contains(opKey) || searching();
             Row r = new Row((open ? "v " : "> ") + name, Palette.TEXT, colour, () -> { boolean was = expanded.contains(opKey); selectOperator(id, false); if (was) expanded.remove(opKey); else expanded.add(opKey); rebuild(); }, selKind.equals("operator") && selId.equals(id), false);
@@ -309,7 +324,7 @@ public final class DashboardScreen extends Screen {
                 if (gopen) for (var a : hits) assetRow(kinds[k], a, colour, 2);
             }
         }
-        if (admin() && snap.has("unassigned") && (countryScope.isEmpty() || countryScope.equals("@none"))) {
+        if (snap.has("unassigned") && (countryScope.isEmpty() || countryScope.equals("@none"))) {
             var un = snap.getAsJsonObject("unassigned");
             String[] kinds = {"station", "route", "depot"}, titles = {"Stations", "Routes", "Depots"}, keys = {"stations", "routes", "depots"};
             int total = 0; for (String k : keys) total += arr(un, k).size();
@@ -365,8 +380,8 @@ public final class DashboardScreen extends Screen {
     private void buildInspector() {
         if (selKind.equals("operator")) { var o = operator(selId); if (o != null) { operatorInspector(o); return; } }
         if (!selKind.isEmpty() && !selKind.equals("operator")) { assetInspector(); return; }
-        head(insp, admin() ? "Setup" : "Inspector");
-        if (admin()) checklist(); else note("Select a company, depot or station.", Palette.TEXT_DIM);
+        head(insp, canFound() || canClaim() ? "Get started" : "Inspector");
+        if (canFound() || canClaim()) checklist(); else note("Select a company, depot or station.", Palette.TEXT_DIM);
 
     }
 
@@ -374,12 +389,12 @@ public final class DashboardScreen extends Screen {
     private void checklist() {
         var un = snap.has("unassigned") ? snap.getAsJsonObject("unassigned") : new JsonObject();
         int companies = arr(snap, "operators").size(), d = arr(un, "depots").size(), st = arr(un, "stations").size(), rt = arr(un, "routes").size();
-        step("Create a company", companies > 0);
-        step(d > 0 ? "Assign depots (" + d + " left)" : "Assign depots", d == 0 && companies > 0);
-        step(st > 0 ? "Assign stations (" + st + " left)" : "Assign stations", st == 0 && companies > 0);
-        step(rt > 0 ? "Assign routes (" + rt + " left)" : "Assign routes", rt == 0 && companies > 0);
+        step("Found a company", companies > 0);
+        step(d > 0 ? "Claim depots (" + d + " left)" : "Claim depots", d == 0 && companies > 0);
+        step(st > 0 ? "Claim stations (" + st + " left)" : "Claim stations", st == 0 && companies > 0);
+        step(rt > 0 ? "Claim routes (" + rt + " left)" : "Claim routes", rt == 0 && companies > 0);
         add(insp, "", 0);
-        note(companies == 0 ? "Press + Create company at the bottom left of the list." : "Pick a company, then click a grey item and press Assign.", Palette.TEXT_DIM);
+        note(companies == 0 ? "Press Found a company at the bottom left of the list." : "Pick a company, then click a grey item on the map or in the list and press Claim.", Palette.TEXT_DIM);
         note("Then place a Control Room Console and sneak + right-click it to run the company's services.", Palette.TEXT_DIM);
     }
 
@@ -388,7 +403,7 @@ public final class DashboardScreen extends Screen {
     /** A bound workstation cannot assign anything; it tells the player what is missing and who can fix it. */
     private void setupHint(JsonObject o) {
         note("This company has no depots, stations or routes yet.", Palette.WARN);
-        note(admin() ? "Click a grey item in the list and press Assign." : "A server administrator assigns them from a Railway Administration block.", Palette.TEXT_DIM);
+        note(canClaim() ? "Click a grey item on the map or in the list and press Claim." : "A company administrator claims them from a Railway Administration block.", Palette.TEXT_DIM);
     }
 
     private String tab = "info";   // info | assets | deals | staff: one inspector, shared selection, the tab is only which part of the company is shown
@@ -449,9 +464,9 @@ public final class DashboardScreen extends Screen {
             if (arr(o, keys[k]).size() == 0) add(insp, "None.", Palette.TEXT_DIM);
             for (JsonElement e : arr(o, keys[k])) { var a = e.getAsJsonObject(); final String kind = kinds[k], hex = s(a, "hex"); insp.rows.add(new Row(s(a, "name"), Palette.TEXT, o.get("colour").getAsInt(), () -> selectAsset(kind, hex), false, false)); }
         }
-        if (admin()) {
-            note("Select a grey item in the list to assign it here, or take everything at once.", Palette.TEXT_DIM);
-            tip(btn(add(insp, "", 0), "Assign all unassigned", Math.min(insp.w - 6, 150), b -> { var q = req("asset_adopt_all"); q.addProperty("operator", s(o, "id")); send(q); }), "Take every depot, station and route nobody owns yet in this dimension");
+        if (canClaim() && o.get("canManage").getAsBoolean()) {
+            note("Click a grey item on the map or in the list to claim it, or take everything at once.", Palette.TEXT_DIM);
+            tip(btn(add(insp, "", 0), "Claim everything unclaimed", Math.min(insp.w - 6, 170), b -> { var q = req("asset_adopt_all"); q.addProperty("operator", s(o, "id")); send(q); }), "Take every depot, station and route nobody owns yet in this dimension");
         }
     }
 
@@ -499,15 +514,15 @@ public final class DashboardScreen extends Screen {
             for (JsonElement c : arr(a, "countries")) cs.append(cs.length() == 0 ? "" : " > ").append(c.getAsString());
             if (sc.equals("international")) note("International: " + cs, Palette.TEXT); else if (sc.equals("domestic")) note("Domestic: " + cs, Palette.TEXT_DIM);
         }
-        if (admin()) {
+        if (canClaim()) {
             if (!owned && !taken) {
-                var co = curOperator == null ? null : operator(curOperator);
-                if (co != null) tip(btn(add(insp, "", 0), "Assign", 60, b -> assign("asset_assign", co)), "Give this to " + s(co, "name")).active = true;
-                if (co != null && selKind.equals("route")) tip(btn(add(insp, "", 0), "Assign with depots and stations", Math.min(insp.w - 6, 170), b -> { var q = req("asset_adopt"); q.addProperty("operator", s(co, "id")); q.addProperty("hex", selId); send(q); }), "Also takes the unassigned depots that run this route and the stations it stops at");
-                else { add(insp, "Assign it to:", Palette.TEXT_DIM); for (JsonElement oe : arr(snap, "operators")) { var oo = oe.getAsJsonObject(); btn(add(insp, "", 0), s(oo, "name"), Math.min(insp.w - 6, 130), b -> assign("asset_assign", oo)); } }
+                var co0 = curOperator == null ? null : operator(curOperator); var co = co0 != null && co0.get("canManage").getAsBoolean() ? co0 : null;
+                if (co != null) tip(btn(add(insp, "", 0), "Claim", 60, b -> assign("asset_assign", co)), "Make this part of " + s(co, "name")).active = true;
+                if (co != null && selKind.equals("route")) tip(btn(add(insp, "", 0), "Claim with depots and stations", Math.min(insp.w - 6, 170), b -> { var q = req("asset_adopt"); q.addProperty("operator", s(co, "id")); q.addProperty("hex", selId); send(q); }), "Also takes the unassigned depots that run this route and the stations it stops at");
+                else { add(insp, "Claim it for:", Palette.TEXT_DIM); for (JsonElement oe : arr(snap, "operators")) { var oo = oe.getAsJsonObject(); if (!oo.get("canManage").getAsBoolean()) continue; btn(add(insp, "", 0), s(oo, "name"), Math.min(insp.w - 6, 130), b -> assign("asset_assign", oo)); } }
             } else if (owned) {
                 var co = operator(s(a, "owner"));
-                if (co != null) tip(btn(add(insp, "", 0), "Release", 60, b -> assign("asset_unassign", co)), "Take this away from " + s(co, "name") + " (it becomes unassigned)");
+                if (co != null && co.get("canManage").getAsBoolean()) tip(btn(add(insp, "", 0), "Release", 60, b -> assign("asset_unassign", co)), "Take this away from " + s(co, "name") + " (it becomes unassigned)");
             }
         }
         if (selKind.equals("station")) {
@@ -769,14 +784,15 @@ public final class DashboardScreen extends Screen {
 
     private void emptyCard(GuiGraphics g) {
         int cw = Math.min(300, mapW - 20), cx = mapX + (mapW - cw) / 2, cy = mapY + mapH / 2 - 50;
-        g.fill(cx, cy, cx + cw, cy + 100, Palette.PANEL);
+        g.fill(cx, cy, cx + cw, cy + 100, 0xFF000000 | Palette.PANEL);
         g.renderOutline(cx, cy, cw, 100, Palette.PANEL_EDGE);
-        String t1 = admin() ? "Set up your railway" : "You're not on a railway company";
+        boolean setup = canFound() || canClaim();
+        String t1 = setup ? "Start your railway" : "You're not on a railway company";
         g.drawCenteredString(font, t1, cx + cw / 2, cy + 8, Palette.TEXT);
         var unx = snap.has("unassigned") ? snap.getAsJsonObject("unassigned") : new JsonObject();
         boolean network = arr(unx, "depots").size() + arr(unx, "stations").size() + arr(unx, "routes").size() > 0;
-        String body = admin() ? (network ? "MTR's network is shown in grey: nobody owns it yet. Press + Create company (bottom left), then Assign all unassigned in the company's Assets tab."
-                : "There is no railway here yet. Build stations, a depot and a route with MTR first, then come back and create a company.")
+        String body = setup ? (network ? (canClaim() ? "Grey is unclaimed. Click a line, station or depot and press Claim, or pick a company's Assets tab and Claim everything unclaimed." : "Grey is unclaimed. Press Found a company (bottom left), then claim what it runs.")
+                : "There is no railway here yet. Build stations, a depot and a route with MTR first, then found a company.")
                 : "Ask an administrator of a company to add you, or ask the server owner. Nothing about other companies is shown here.";
         var lines = font.split(Component.literal(body), cw - 16);
         for (int i = 0; i < Math.min(lines.size(), 6); i++) g.drawString(font, lines.get(i), cx + 8, cy + 24 + i * 11, Palette.TEXT_DIM, false);

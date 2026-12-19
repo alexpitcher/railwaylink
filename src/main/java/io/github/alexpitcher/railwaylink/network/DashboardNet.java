@@ -132,8 +132,11 @@ public final class DashboardNet {
         return op;
     }
 
-    public static DashboardService.Viewer viewerOf(ServerPlayer p, String scope) {
-        return new DashboardService.Viewer(p.getUUID(), p.getUUID().toString(), io.github.alexpitcher.railwaylink.Authority.isAdmin(p), MtrNetwork.dimensionId(p.level().dimension().location().toString()), scope == null || scope.isEmpty() ? null : scope, io.github.alexpitcher.railwaylink.compat.BorderLinkCountries.directory().administeredBy(p));
+    public static DashboardService.Viewer viewerOf(ServerPlayer p, String scope) { return viewerOf(p, scope, true); }
+
+    /** {@code adminView}: whether a server admin asked to see every company; at a bound console the admin keeps their authority over that one company. */
+    public static DashboardService.Viewer viewerOf(ServerPlayer p, String scope, boolean adminView) {
+        return new DashboardService.Viewer(p.getUUID(), p.getUUID().toString(), io.github.alexpitcher.railwaylink.Authority.isAdmin(p), MtrNetwork.dimensionId(p.level().dimension().location().toString()), scope == null || scope.isEmpty() ? null : scope, io.github.alexpitcher.railwaylink.compat.BorderLinkCountries.directory().administeredBy(p), adminView || (scope != null && !scope.isEmpty()));
     }
 
     /** Builds the reply to a request. Separate from the packet plumbing so it can be tested. */
@@ -144,7 +147,9 @@ public final class DashboardNet {
         String scope = scopeFor(p, pos, why);
         if (scope == null) { out.addProperty("error", why[0]); return out; }
         io.github.alexpitcher.railwaylink.dashboard.AdminActions.players(new ServerPlayers(p.getServer()));
-        var viewer = viewerOf(p, scope);
+        boolean wantsAdminView = false;
+        try { var rq = JsonParser.parseString(requestJson).getAsJsonObject(); wantsAdminView = rq.has("adminView") && rq.get("adminView").getAsBoolean(); } catch (RuntimeException ignored) { }
+        var viewer = viewerOf(p, scope, wantsAdminView);
         try {
             JsonObject req = JsonParser.parseString(requestJson).getAsJsonObject();
             if (!"refresh".equals(req.has("type") ? req.get("type").getAsString() : "")) out.add("result", DashboardService.act(viewer, req));

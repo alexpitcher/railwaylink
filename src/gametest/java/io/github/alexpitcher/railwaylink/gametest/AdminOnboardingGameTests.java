@@ -36,7 +36,8 @@ public class AdminOnboardingGameTests {
             var snap = DashboardService.snapshot(ownerV);
             if (!snap.get("canAdminister").getAsBoolean()) { h.fail("an administrator in a fresh world may administer"); return; }
             if (DashboardService.snapshot(guestV).get("canAdminister").getAsBoolean()) { h.fail("a guest must not be offered administration"); return; }
-            if (act(guestV, "{\"type\":\"operator_create\",\"id\":\"" + id + "\",\"name\":\"X\"}").get("ok").getAsBoolean()) { h.fail("a guest must not create a company"); return; }
+            if (!act(guestV, "{\"type\":\"operator_create\",\"id\":\"" + id + "g\",\"name\":\"Guest Line\"}").get("ok").getAsBoolean()) { h.fail("anyone may found their own company in unclaimed space"); return; }
+            reg.delete("test", id + "g", 0);
             var made = act(ownerV, "{\"type\":\"operator_create\",\"id\":\"" + id + "\",\"name\":\"Blue Line\",\"colour\":" + 0x4FA3FF + "}");
             if (!made.get("ok").getAsBoolean()) { h.fail("owner creates a company: " + made); return; }
             var op = reg.get(id).orElseThrow();

@@ -29,9 +29,13 @@ public final class DashboardService {
     private static final int SERVICES_PER_DEPOT = 24;
 
     /** @param dimension the MTR dimension id the viewer is in; the dashboard shows that dimension's network */
-    public record Viewer(UUID id, String label, boolean serverAdmin, String dimension, String scope, java.util.Set<String> countries) {
+    /** @param adminView a server admin looking at every company (true) or only their own (false); it is what lets an op run a line without everyone elses in the way */
+    public record Viewer(UUID id, String label, boolean serverAdmin, String dimension, String scope, java.util.Set<String> countries, boolean adminView) {
         public Viewer { countries = java.util.Set.copyOf(countries); }
+        public Viewer(UUID id, String label, boolean serverAdmin, String dimension, String scope, java.util.Set<String> countries) { this(id, label, serverAdmin, dimension, scope, countries, serverAdmin); }
         public Viewer(UUID id, String label, boolean serverAdmin, String dimension, String scope) { this(id, label, serverAdmin, dimension, scope, java.util.Set.of()); }
+        /** Server-admin authority over companies that are not theirs: only while in admin view. */
+        public boolean powerful() { return serverAdmin && adminView; }
         public Viewer(UUID id, String label, boolean serverAdmin, String dimension) { this(id, label, serverAdmin, dimension, null); }
         ServiceActions.Actor actor() { return new ServiceActions.Actor(id, label, serverAdmin); }
     }
@@ -47,14 +51,18 @@ public final class DashboardService {
         root.addProperty("dimension", v.dimension());
         root.addProperty("serverAdmin", v.serverAdmin());
         root.addProperty("mtrAvailable", MtrNetwork.isAvailable(v.dimension()));
-        boolean administers = v.serverAdmin() && v.scope() == null;
+        boolean administers = v.powerful() && v.scope() == null;
+        boolean manages = v.scope() == null && reg.all().stream().anyMatch(o -> reg.canManage(v.id(), false, o.id()));
+        root.addProperty("adminView", v.adminView());
         root.addProperty("canAdminister", administers);
-        root.addProperty("canCreate", administers || (v.scope() == null && !v.countries().isEmpty()));
+        boolean canFound = v.scope() == null && AdminActions.mayFound(v);
+        root.addProperty("canCreate", canFound);
+        root.addProperty("canClaim", v.scope() == null && (administers || manages));
         root.add("borderlink", AdminActions.borderlink(v));
         root.add("map", MapData.build(v));
-        if (v.scope() == null && (v.serverAdmin() || reg.all().stream().anyMatch(o -> reg.canManage(v.id(), false, o.id())))) root.add("directory", directory(v));
-        if (administers) root.add("unassigned", AdminActions.unassigned(v));
-        List<Operator> visible = reg.all().stream().filter(o -> v.scope() != null ? o.id().equals(v.scope()) : (v.serverAdmin() || o.members().containsKey(v.id()))).toList();
+        if (v.scope() == null && (v.powerful() || manages)) root.add("directory", directory(v));
+        if (administers || manages || canFound) root.add("unassigned", AdminActions.unassigned(v));
+        List<Operator> visible = reg.all().stream().filter(o -> v.scope() != null ? o.id().equals(v.scope()) : (v.powerful() || o.members().containsKey(v.id()))).toList();
         if (v.scope() != null) root.addProperty("scope", v.scope());
         var depots = MtrNetwork.depots(v.dimension());
         var stations = MtrNetwork.stations(v.dimension());
