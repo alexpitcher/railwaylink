@@ -35,15 +35,30 @@ public final class DashboardNet {
 
     private DashboardNet() {}
 
-    public static void register() { CHANNEL.registerMessage(0, Msg.class, Msg::encode, Msg::decode, DashboardNet::handle); }
+    /** Server-bound requests and client-bound replies are separate messages with a fixed direction each. */
+    public static void register() {
+        CHANNEL.registerMessage(0, Msg.class, Msg::encode, Msg::decode, DashboardNet::handleRequest, java.util.Optional.of(net.minecraftforge.network.NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(1, Reply.class, Reply::encode, Reply::decode, DashboardNet::handleReply, java.util.Optional.of(net.minecraftforge.network.NetworkDirection.PLAY_TO_CLIENT));
+    }
 
-    private static void handle(Msg m, Supplier<NetworkEvent.Context> sup) {
+    public record Reply(BlockPos pos, String json) {
+        void encode(FriendlyByteBuf b) { b.writeBlockPos(pos); b.writeUtf(json, MAX_JSON); }
+        static Reply decode(FriendlyByteBuf b) { return new Reply(b.readBlockPos(), b.readUtf(MAX_JSON)); }
+    }
+
+    private static void handleRequest(Msg m, Supplier<NetworkEvent.Context> sup) {
         var ctx = sup.get();
-        if (ctx.getDirection().getReceptionSide().isServer()) {
-            ctx.enqueueWork(() -> { if (ctx.getSender() != null) answer(ctx.getSender(), m.pos(), m.json()); });
-        } else {
-            DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> io.github.alexpitcher.railwaylink.client.DashboardClient.receive(m.pos(), m.json()));
-        }
+        ctx.enqueueWork(() -> { if (ctx.getSender() != null) answer(ctx.getSender(), m.pos(), m.json()); });
+        ctx.setPacketHandled(true);
+    }
+
+    /**
+     * Runs on the network thread, so nothing is touched here: the work is queued onto Minecraft's client thread, where screens may be
+     * created and mutated. (Handling it on the network thread is what crashed the client when the admin block was opened.)
+     */
+    private static void handleReply(Reply r, Supplier<NetworkEvent.Context> sup) {
+        var ctx = sup.get();
+        ctx.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> io.github.alexpitcher.railwaylink.client.DashboardClient.receive(r.pos(), r.json())));
         ctx.setPacketHandled(true);
     }
 
@@ -107,6 +122,6 @@ public final class DashboardNet {
     }
 
     private static void send(ServerPlayer p, BlockPos pos, JsonObject out) {
-        CHANNEL.send(PacketDistributor.PLAYER.with(() -> p), new Msg(pos, out.toString()));
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> p), new Reply(pos, out.toString()));
     }
 }

@@ -22,6 +22,7 @@ public final class DashboardScreen extends Screen {
     private String message = "";
     private boolean messageOk = true;
     private int opIndex, depotIndex, tick;
+    private boolean initialised;
 
     public DashboardScreen(BlockPos pos) {
         super(Component.literal("Railway Administration"));
@@ -37,12 +38,12 @@ public final class DashboardScreen extends Screen {
             message = reply.getAsJsonObject("result").get("message").getAsString();
             messageOk = reply.getAsJsonObject("result").get("ok").getAsBoolean();
         }
-        if (minecraft != null) rebuild();
+        if (initialised) rebuild();
     }
 
     private void send(String json) { DashboardNet.CHANNEL.sendToServer(new DashboardNet.Msg(pos, json)); }
 
-    @Override protected void init() { rebuild(); }
+    @Override protected void init() { initialised = true; rebuild(); }
 
     @Override public void tick() { if (++tick % REFRESH_TICKS == 0) send("{\"type\":\"refresh\"}"); }
 
