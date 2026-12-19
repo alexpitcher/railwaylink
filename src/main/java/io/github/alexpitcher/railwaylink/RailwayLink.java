@@ -15,7 +15,7 @@ public final class RailwayLink {
         io.github.alexpitcher.railwaylink.network.DashboardNet.register();
         net.minecraftforge.fml.ModLoadingContext.get().registerConfig(net.minecraftforge.fml.config.ModConfig.Type.SERVER, io.github.alexpitcher.railwaylink.mtr.NoticeDelivery.SPEC);
         bus.addListener((BuildCreativeModeTabContentsEvent e) -> {
-            if (e.getTabKey() == CreativeModeTabs.FUNCTIONAL_BLOCKS) { e.accept(Content.RAILWAY_ADMIN_ITEM); e.accept(Content.RAILWAY_WORKSTATION_ITEM); }
+            if (e.getTabKey() == CreativeModeTabs.FUNCTIONAL_BLOCKS) { e.accept(Content.RAILWAY_ADMIN_ITEM); e.accept(Content.RAILWAY_WORKSTATION_ITEM); e.accept(Content.STATION_BOARD_ITEM); }
         });
     }
 }

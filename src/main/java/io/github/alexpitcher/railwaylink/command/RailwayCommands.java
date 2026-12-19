@@ -99,6 +99,8 @@ public final class RailwayCommands {
                         .then(Commands.literal("on").executes(c -> announce(c, true)))
                         .then(Commands.literal("off").executes(c -> announce(c, false))))
                 .then(Commands.literal("events").executes(c -> events(c)).then(Commands.argument("count", IntegerArgumentType.integer(1, 100)).executes(c -> events(c))))
+                .then(Commands.literal("board").then(Commands.literal("bind").then(Commands.argument("station", StringArgumentType.string()).executes(c -> bindBoard(c, true))))
+                        .then(Commands.literal("unbind").executes(c -> bindBoard(c, false))))
                 .then(Commands.literal("workstation").then(Commands.literal("bind").then(Commands.argument("operator", StringArgumentType.word()).executes(c -> bindWorkstation(c, true))))
                         .then(Commands.literal("unbind").executes(c -> bindWorkstation(c, false))))
                 .then(Commands.literal("train").then(Commands.literal("withdraw").then(Commands.argument("depot", StringArgumentType.string())
@@ -389,6 +391,28 @@ public final class RailwayCommands {
         ws2.bind(op);
         reg().log(actorLabel(s), "workstation", "bound " + bh2.getBlockPos().toShortString() + " to " + op, now());
         return say(c, "This workstation now belongs to " + op + ": only its staff can use it, and it shows only " + op + ".");
+    }
+
+    /** Binds (or unbinds) the departure board the caller is looking at to a station: its operator's administrator, or a server admin. */
+    private static int bindBoard(CommandContext<CommandSourceStack> c, boolean bind) throws CommandSyntaxException {
+        var s = c.getSource();
+        var player = s.getPlayerOrException();
+        var hit = player.pick(6.0, 0f, false);
+        if (!(hit instanceof net.minecraft.world.phys.BlockHitResult bh) || !(player.level().getBlockEntity(bh.getBlockPos()) instanceof io.github.alexpitcher.railwaylink.block.StationBoardBlockEntity board))
+            fail(c, "Look at a Station Departure Board (within 6 blocks).");
+        var board2 = (io.github.alexpitcher.railwaylink.block.StationBoardBlockEntity) player.level().getBlockEntity(((net.minecraft.world.phys.BlockHitResult) hit).getBlockPos());
+        if (!bind) {
+            board2.bind(-1, "");
+            reg().log(actorLabel(s), "board", "unbound " + board2.getBlockPos().toShortString(), now());
+            return say(c, "Board unbound.");
+        }
+        var station = oneStation(c, StringArgumentType.getString(c, "station"));
+        var owner = reg().ownerOf(station.ref());
+        boolean allowed = s.hasPermission(2) || owner.map(o -> reg().canManage(actorId(s), false, o.id())).orElse(false);
+        if (!allowed) fail(c, "Only an administrator of " + owner.map(Operator::id).orElse("the server") + " (or a server admin) can put a board on " + station.name() + ".");
+        board2.bind(station.ref().mtrId(), station.name());
+        reg().log(actorLabel(s), "board", "bound " + board2.getBlockPos().toShortString() + " to " + station.name(), now());
+        return say(c, "This board now shows " + station.name() + "'s predicted services.");
     }
 
     private static int withdraw(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {

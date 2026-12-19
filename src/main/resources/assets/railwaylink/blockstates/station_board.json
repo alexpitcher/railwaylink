@@ -1,0 +1,8 @@
+{
+  "variants": {
+    "facing=north": { "model": "railwaylink:block/station_board" },
+    "facing=east":  { "model": "railwaylink:block/station_board", "y": 90 },
+    "facing=south": { "model": "railwaylink:block/station_board", "y": 180 },
+    "facing=west":  { "model": "railwaylink:block/station_board", "y": 270 }
+  }
+}

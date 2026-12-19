@@ -301,6 +301,23 @@ public final class MtrNetwork {
         return out;
     }).orElse(List.of()); }
 
+    /** MTR's own arrival predictions for a station's platforms (the data its PIDS uses), soonest first. */
+    public static List<io.github.alexpitcher.railwaylink.core.board.Board.Arrival> arrivals(String dimension, long stationId, int max) {
+        return query(dimension, sim -> {
+            var platformIds = new org.mtr.libraries.it.unimi.dsi.fastutil.longs.LongArrayList();
+            for (var p : sim.platforms) if (p.area != null && p.area.getId() == stationId) platformIds.add(p.getId());
+            if (platformIds.isEmpty()) return List.<io.github.alexpitcher.railwaylink.core.board.Board.Arrival>of();
+            var response = new org.mtr.core.operation.ArrivalsRequest(new org.mtr.libraries.it.unimi.dsi.fastutil.longs.LongImmutableList(platformIds), max, max).getArrivals(sim);
+            long now = response.getCurrentTime();
+            List<io.github.alexpitcher.railwaylink.core.board.Board.Arrival> out = new ArrayList<>();
+            for (var a : response.getArrivals()) {
+                out.add(new io.github.alexpitcher.railwaylink.core.board.Board.Arrival(a.getRouteNumber(), a.getRouteName(), a.getDestination(), a.getPlatformName(),
+                        (a.getDeparture() - now) / 1000, a.getRealtime(), a.getIsTerminating()));
+            }
+            return out;
+        }).orElse(List.of());
+    }
+
     /** Next departures across a depot's sidings, soonest first. */
     public static List<Upcoming> upcoming(String dimension, long depotId, int limit) { return query(dimension, sim -> {
         for (Depot d : sim.depots) {

@@ -1,1 +1,1 @@
-{ "replace": false, "values": [ "railwaylink:railway_admin", "railwaylink:railway_workstation" ] }
+{ "replace": false, "values": [ "railwaylink:railway_admin", "railwaylink:railway_workstation", "railwaylink:station_board" ] }
