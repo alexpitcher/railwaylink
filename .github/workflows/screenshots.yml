@@ -38,7 +38,7 @@ jobs:
             for t in 240 480; do
               sleep $t
               echo "=== watchdog at ${t}s ==="; ls run/screenshots || true
-              for pid in $(pgrep -f cpw.mods.bootstraplauncher); do jcmd $pid Thread.print > run/threads-$t-$pid.txt 2>&1 || true; done
+              for pid in $(jps -l | grep -i BootstrapLauncher | cut -d" " -f1); do jcmd $pid Thread.print > run/threads-$t-$pid.txt 2>&1 || true; done
               import -window root run/screenshots/watchdog-$t.png || true
             done
             wait $GP
