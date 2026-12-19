@@ -15,7 +15,7 @@ jobs:
   screenshots:
     name: Real-client screenshots (xvfb, software GL)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -24,13 +24,25 @@ jobs:
       - name: Install virtual display and Mesa software rendering
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb libgl1-mesa-dri libglx-mesa0 libglu1-mesa libopenal1 libxxf86vm1 libxrandr2 libxcursor1 libxi6
+          sudo apt-get install -y imagemagick xvfb libgl1-mesa-dri libglx-mesa0 libglu1-mesa libopenal1 libxxf86vm1 libxrandr2 libxcursor1 libxi6
       - name: Run the client showcase
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
           MESA_GL_VERSION_OVERRIDE: '4.5'
           MESA_GLSL_VERSION_OVERRIDE: '450'
-        run: xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew runClient -Pshowcase --stacktrace
+        run: |
+          mkdir -p run/screenshots
+          xvfb-run -a -s "-screen 0 1280x720x24" bash -c '
+            timeout 1500 ./gradlew runClient -Pshowcase --stacktrace &
+            GP=$!
+            for t in 240 480; do
+              sleep $t
+              echo "=== watchdog at ${t}s ==="; ls run/screenshots || true
+              for pid in $(pgrep -f cpw.mods.bootstraplauncher); do jcmd $pid Thread.print > run/threads-$t-$pid.txt 2>&1 || true; done
+              import -window root run/screenshots/watchdog-$t.png || true
+            done
+            wait $GP
+          '
       - name: Show the result marker
         if: always()
         run: |
@@ -45,4 +57,5 @@ jobs:
             run/screenshots
             run/logs/latest.log
             run/crash-reports
+            run/threads-*.txt
           if-no-files-found: warn
