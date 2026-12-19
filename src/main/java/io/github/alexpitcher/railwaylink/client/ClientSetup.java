@@ -14,5 +14,6 @@ public final class ClientSetup {
     @SubscribeEvent
     public static void renderers(EntityRenderersEvent.RegisterRenderers event) {
         event.registerBlockEntityRenderer(Content.RAILWAY_ADMIN_ENTITY.get(), AdminMapRenderer::new);
+        event.registerBlockEntityRenderer(Content.STATION_BOARD_ENTITY.get(), StationBoardRenderer::new);
     }
 }

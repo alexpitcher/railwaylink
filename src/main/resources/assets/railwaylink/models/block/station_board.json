@@ -1,0 +1,10 @@
+{
+  "credit": "Original simple panel for RailwayLink (placeholder look; text is drawn live by the block renderer)",
+  "textures": { "0": "minecraft:block/black_concrete", "particle": "minecraft:block/black_concrete" },
+  "elements": [
+    { "from": [0, 2, 6], "to": [16, 14, 10], "faces": {
+        "north": { "uv": [0, 0, 16, 12], "texture": "#0" }, "east": { "uv": [0, 0, 4, 12], "texture": "#0" },
+        "south": { "uv": [0, 0, 16, 12], "texture": "#0" }, "west": { "uv": [0, 0, 4, 12], "texture": "#0" },
+        "up": { "uv": [0, 0, 16, 4], "texture": "#0" }, "down": { "uv": [0, 0, 16, 4], "texture": "#0" } } }
+  ]
+}

@@ -1,5 +1,6 @@
 {
   "block.railwaylink.railway_admin": "Railway Administration",
   "block.railwaylink.railway_workstation": "Control Room Workstation",
+  "block.railwaylink.station_board": "Station Departure Board",
   "railwaylink.admin.status": "Railway Administration - %s operator(s). Use /railwaylink for depots, services and controls."
 }
