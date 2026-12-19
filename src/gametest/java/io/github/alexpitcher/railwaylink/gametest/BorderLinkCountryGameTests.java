@@ -28,6 +28,7 @@ public class BorderLinkCountryGameTests {
             public boolean available() { return present; }
             public List<BorderLinkCountries.Country> all(MinecraftServer s) { return present ? List.of(new BorderLinkCountries.Country("uk", "United Kingdom", 0x2255AA), new BorderLinkCountries.Country("fr", "France", 0xAA2255)) : List.of(); }
             public Set<String> administeredBy(ServerPlayer p) { return Set.of(); }
+            @Override public List<BorderLinkCountries.Border> borders(MinecraftServer s, String dim, int limit) { return present && dim.equals("minecraft:overworld") ? List.of(new BorderLinkCountries.Border("uk", 0, 0, 9, 9)) : List.of(); }
         };
     }
 
@@ -37,10 +38,12 @@ public class BorderLinkCountryGameTests {
         io.github.alexpitcher.railwaylink.dashboard.AdminActions.SERVER.set(() -> server);
         try {
             BorderLinkCountries.directory(fake(true));
-            String dim = "overworld", a = "bl" + (h.getLevel().getGameTime() % 100000), b = a + "b", c = a + "c";
+            String dim = "minecraft/overworld", a = "bl" + (h.getLevel().getGameTime() % 100000), b = a + "b", c = a + "c";
             var ukAdmin = new Viewer(new UUID(9, 1), "ukadmin", false, dim, null, Set.of("uk"));
             var guest = new Viewer(new UUID(9, 2), "guest", false, dim);
             var owner = new Viewer(new UUID(9, 3), "owner", true, dim);
+            var bj = DashboardService.snapshot(owner).getAsJsonObject("borderlink").getAsJsonArray("borders");
+            if (bj.size() != 1 || !bj.get(0).getAsJsonObject().get("name").getAsString().equals("United Kingdom")) { h.fail("borders come from BorderLink for this dimension: " + bj); return; }
             if (!DashboardService.snapshot(ukAdmin).get("canCreate").getAsBoolean()) { h.fail("a country administrator is offered company creation"); return; }
             if (DashboardService.snapshot(guest).get("canCreate").getAsBoolean()) { h.fail("a guest is not"); return; }
             var offered = DashboardService.snapshot(ukAdmin).getAsJsonObject("borderlink").getAsJsonArray("countries");

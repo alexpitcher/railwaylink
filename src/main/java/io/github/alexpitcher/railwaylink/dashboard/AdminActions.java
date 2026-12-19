@@ -80,6 +80,19 @@ public final class AdminActions {
             JsonObject o = new JsonObject(); o.addProperty("id", c.id()); o.addProperty("name", c.name()); o.addProperty("colour", c.colour()); cs.add(o);
         }
         j.add("countries", cs);
+        JsonArray bs = new JsonArray();
+        if (dir.available()) {
+            var names = new java.util.HashMap<String, String>(); var cols = new java.util.HashMap<String, Integer>();
+            for (var c : dir.all(SERVER.get().get())) { names.put(c.id(), c.name()); cols.put(c.id(), c.colour()); }
+            String mcDim = v.dimension().replace('/', ':');
+            for (var b : dir.borders(SERVER.get().get(), mcDim, 512)) {
+                JsonObject o = new JsonObject();
+                o.addProperty("country", b.country()); o.addProperty("name", names.getOrDefault(b.country(), b.country())); o.addProperty("colour", cols.getOrDefault(b.country(), 0x888888));
+                o.addProperty("minX", b.minX()); o.addProperty("minZ", b.minZ()); o.addProperty("maxX", b.maxX()); o.addProperty("maxZ", b.maxZ());
+                bs.add(o);
+            }
+        }
+        j.add("borders", bs);
         return j;
     }
 

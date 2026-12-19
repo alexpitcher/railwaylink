@@ -89,6 +89,8 @@ public final class DashboardScreen extends Screen {
     private int mapX, mapY, mapW, mapH;
     private boolean panning; private double pressX, pressY; private boolean moved;
     private boolean autoExpanded;
+    private final TerrainLayer terrain = new TerrainLayer();
+    private boolean showTerrain = true, showTracks = true, showGrid = true, showNames = true, showBorders = true;
     private boolean wide, showDetails;   // below 520 px the inspector takes the map's place instead of vanishing
 
     private String ellipsis(String t, int w) { return font.width(t) <= w ? t : font.plainSubstrByWidth(t, Math.max(0, w - font.width("...")), false) + "..."; }
@@ -158,7 +160,12 @@ public final class DashboardScreen extends Screen {
         rebuild();
     }
 
-    @Override public void tick() { if (++tick % REFRESH_TICKS == 0) send(req("refresh")); }
+    @Override public void tick() {
+        if (++tick % REFRESH_TICKS == 0) send(req("refresh"));
+        if (showTerrain && snap.has("dimension") && (wide || !showDetails)) terrain.tick(view, s(snap, "dimension"));
+    }
+
+    @Override public void removed() { terrain.close(); }
     @Override public boolean isPauseScreen() { return false; }
 
     private Button btn(Row r, String label, int w, Button.OnPress p) {
@@ -187,6 +194,16 @@ public final class DashboardScreen extends Screen {
         if (showMap) addRenderableWidget(Button.builder(Component.literal(tight ? "Me" : "Centre me"), b -> centreMe()).bounds(bx - cw - 4, mapY + 4, cw, 16).tooltip(Tooltip.create(Component.literal("Centre the map on you"))).build());
         if (showMap) addRenderableWidget(Button.builder(Component.literal(unassignedOnly ? (tight ? "Unassigned*" : "Unassigned only: on") : (tight ? "Unassigned" : "Unassigned only")), b -> { unassignedOnly = !unassignedOnly; rebuild(); }).bounds(mapX + 4, mapY + 4, uw, 16).tooltip(Tooltip.create(Component.literal("Show only depots and stations nobody owns yet"))).build());
         if (showMap) addRenderableWidget(Button.builder(Component.literal("Fit"), b -> fit()).bounds(mapX + 8 + uw, mapY + 4, 30, 16).build());
+        if (showMap && mapH >= (bl() ? 125 : 110)) {
+            int n = bl() ? 5 : 4;
+            String[] names = {"Terrain", "Tracks", "Grid", "Names", "Borders"};
+            boolean[] on = {showTerrain, showTracks, showGrid, showNames, showBorders};
+            for (int i = 0; i < n; i++) {
+                final int k = i;
+                addRenderableWidget(Button.builder(Component.literal((on[i] ? "[x] " : "[ ] ") + names[i]), b -> { switch (k) { case 0 -> showTerrain = !showTerrain; case 1 -> showTracks = !showTracks; case 2 -> showGrid = !showGrid; case 3 -> showNames = !showNames; default -> showBorders = !showBorders; } rebuild(); })
+                        .bounds(mapX + 4, mapY + mapH - 4 - (n - i) * 15, 62, 14).tooltip(Tooltip.create(Component.literal(i == 0 ? "The ground as your client has loaded it. Nothing is requested from the server." : i == 1 ? "MTR's real route geometry" : i == 2 ? "Coordinate grid" : i == 3 ? "Station and depot names" : "BorderLink country territory (read from BorderLink; context only, grants no access)"))).build());
+            }
+        }
         int bw = Math.max(54, Math.min(80, width / 8));
         addRenderableWidget(Button.builder(Component.literal("Close"), b -> onClose()).bounds(width - MARGIN - bw, height - BOTTOM, bw, 20).build());
         if (admin() || (snap.has("canCreate") && snap.get("canCreate").getAsBoolean())) addRenderableWidget(Button.builder(Component.literal("+ Create company"), b -> minecraft.setScreen(new CompanyForm(this, null))).bounds(MARGIN, list.y + list.h + 4, list.w + 4, 20).build());
@@ -484,16 +501,27 @@ public final class DashboardScreen extends Screen {
 
     private void drawMap(GuiGraphics g, int mx, int my) {
         g.fill(mapX, mapY, mapX + mapW, mapY + mapH, Palette.MAP_BG);
+        boolean ground = showTerrain && !terrain.zoomedOut();
         g.renderOutline(mapX, mapY, mapW, mapH, Palette.PANEL_EDGE);
         g.enableScissor(mapX, mapY, mapX + mapW, mapY + mapH);
+        if (showTerrain) { terrain.render(g, view); if (ground) g.fill(mapX, mapY, mapX + mapW, mapY + mapH, 0x66101820); }
         long step = view.gridStep(64);
         long x0 = (long) Math.floor(view.toWorldX(mapX) / step) * step, x1 = (long) Math.ceil(view.toWorldX(mapX + mapW));
-        for (long x = x0; x <= x1; x += step) { int sx = (int) view.toScreenX(x); g.fill(sx, mapY, sx + 1, mapY + mapH, x % (step * 5) == 0 ? Palette.GRID_MAJOR : Palette.GRID); }
+        if (showGrid) for (long x = x0; x <= x1; x += step) { int sx = (int) view.toScreenX(x); g.fill(sx, mapY, sx + 1, mapY + mapH, x % (step * 5) == 0 ? Palette.GRID_MAJOR : Palette.GRID); }
         long z0 = (long) Math.floor(view.toWorldZ(mapY) / step) * step, z1 = (long) Math.ceil(view.toWorldZ(mapY + mapH));
-        for (long z = z0; z <= z1; z += step) { int sy = (int) view.toScreenY(z); g.fill(mapX, sy, mapX + mapW, sy + 1, z % (step * 5) == 0 ? Palette.GRID_MAJOR : Palette.GRID); }
+        if (showGrid) for (long z = z0; z <= z1; z += step) { int sy = (int) view.toScreenY(z); g.fill(mapX, sy, mapX + mapW, sy + 1, z % (step * 5) == 0 ? Palette.GRID_MAJOR : Palette.GRID); }
+        if (showBorders && bl()) for (JsonElement e : arr(snap.getAsJsonObject("borderlink"), "borders")) {
+            var b = e.getAsJsonObject();
+            int bx0 = (int) view.toScreenX(b.get("minX").getAsInt()), by0 = (int) view.toScreenY(b.get("minZ").getAsInt()), bx1 = (int) view.toScreenX(b.get("maxX").getAsInt() + 1), by1 = (int) view.toScreenY(b.get("maxZ").getAsInt() + 1);
+            if (bx1 < mapX || bx0 > mapX + mapW || by1 < mapY || by0 > mapY + mapH) continue;
+            int rgb = b.get("colour").getAsInt() & 0xFFFFFF;
+            g.fill(bx0, by0, bx1, by1, 0x22000000 | rgb);
+            g.renderOutline(bx0, by0, bx1 - bx0, by1 - by0, 0xCC000000 | rgb);
+            if (showNames && bx1 - bx0 > 40) g.drawString(font, ellipsis(s(b, "name"), bx1 - bx0 - 4), bx0 + 3, by0 + 3, 0xFF000000 | rgb, false);
+        }
         if (snap.has("map")) {
             var map = snap.getAsJsonObject("map");
-            if (!unassignedOnly) for (JsonElement e : arr(map, "lines")) {
+            if (!unassignedOnly && showTracks) for (JsonElement e : arr(map, "lines")) {
                 var l = e.getAsJsonObject(); var xz = l.getAsJsonArray("xz"); int rgb = Palette.opaque(l.get("rgb").getAsInt());
                 for (int i = 0; i + 3 < xz.size(); i += 2) line(g, view.toScreenX(xz.get(i).getAsInt()), view.toScreenY(xz.get(i + 1).getAsInt()), view.toScreenX(xz.get(i + 2).getAsInt()), view.toScreenY(xz.get(i + 3).getAsInt()), rgb);
             }
@@ -511,6 +539,7 @@ public final class DashboardScreen extends Screen {
                 g.fill(ax0, ay0, ax1, ay1, station ? (col & 0xFFFFFF) | 0x33000000 : (col & 0xFFFFFF) | 0xAA000000);
                 g.renderOutline(ax0 - 1, ay0 - 1, ax1 - ax0 + 2, ay1 - ay0 + 2, sel ? Palette.ACCENT : col);
                 if (station) g.renderOutline(ax0, ay0, ax1 - ax0, ay1 - ay0, 0xFFFFFFFF);
+                if (!showNames && !sel) continue;
                 String label = ellipsis(s(a, "name"), 120);
                 int lw = font.width(label) + 4, lx = Math.max(mapX + 2, Math.min(ax0, mapX + mapW - lw - 2)), ly = ay0 - 11;
                 boolean clash = false;
@@ -520,6 +549,22 @@ public final class DashboardScreen extends Screen {
         }
         var p = Minecraft.getInstance().player;
         if (p != null) { int px = (int) view.toScreenX(p.getX()), py = (int) view.toScreenY(p.getZ()); g.fill(px - 2, py - 2, px + 3, py + 3, Palette.OK); }
+        if (mapW > 200 && mapH > 110) {
+            String[][] rows = {{"Company", "c"}, {"Unassigned", "u"}, {"Station", "s"}, {"Depot", "d"}, {"Route", "r"}};
+            int lw = 84, lh = rows.length * 11 + 6, lx = mapX + mapW - lw - 4, ly = mapY + mapH - lh - 4;
+            g.fill(lx, ly, lx + lw, ly + lh, 0xCC0B0F14);
+            for (int i = 0; i < rows.length; i++) {
+                int yy = ly + 4 + i * 11;
+                switch (rows[i][1]) {
+                    case "c" -> g.fill(lx + 4, yy + 1, lx + 12, yy + 8, 0xFF4FA3FF);
+                    case "u" -> g.fill(lx + 4, yy + 1, lx + 12, yy + 8, Palette.UNOWNED);
+                    case "s" -> { g.fill(lx + 4, yy + 1, lx + 12, yy + 8, 0x334FA3FF); g.renderOutline(lx + 4, yy + 1, 8, 7, 0xFFFFFFFF); }
+                    case "d" -> g.fill(lx + 4, yy + 1, lx + 12, yy + 8, 0xAA4FA3FF);
+                    default -> g.fill(lx + 3, yy + 4, lx + 13, yy + 6, 0xFFE5484D);
+                }
+                g.drawString(font, rows[i][0], lx + 17, yy, Palette.TEXT_DIM, false);
+            }
+        }
         g.disableScissor();
     }
 

@@ -159,6 +159,7 @@ public final class ShowcaseHarness {
                 public boolean available() { return true; }
                 public java.util.List<io.github.alexpitcher.railwaylink.compat.BorderLinkCountries.Country> all(net.minecraft.server.MinecraftServer s) { return java.util.List.of(new io.github.alexpitcher.railwaylink.compat.BorderLinkCountries.Country("uk", "United Kingdom", 0x2255AA), new io.github.alexpitcher.railwaylink.compat.BorderLinkCountries.Country("fr", "France", 0xAA2255)); }
                 public java.util.Set<String> administeredBy(net.minecraft.server.level.ServerPlayer p) { return java.util.Set.of("uk", "fr"); }
+                @Override public java.util.List<io.github.alexpitcher.railwaylink.compat.BorderLinkCountries.Border> borders(net.minecraft.server.MinecraftServer s, String dim, int limit) { return java.util.List.of(new io.github.alexpitcher.railwaylink.compat.BorderLinkCountries.Border("uk", -150, -150, 140, 150), new io.github.alexpitcher.railwaylink.compat.BorderLinkCountries.Border("fr", 141, -150, 700, 150)); }
             });
             var reg = io.github.alexpitcher.railwaylink.ServerState.operators();
             reg.setCountry("showcase", "blue-line", "uk", 0); reg.setCountry("showcase", "red-line", "fr", 0);
