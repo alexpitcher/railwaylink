@@ -49,6 +49,9 @@ jobs:
         run: |
           ls -la run/screenshots || true
           cat run/screenshots/DONE.txt || true
+      - name: Fail if the in-client checks recorded a failure
+        run: |
+          test -f run/screenshots/DONE.txt && [ "$(cat run/screenshots/DONE.txt)" = "ok" ] || { echo "client checks did not finish ok:"; cat run/screenshots/DONE.txt 2>/dev/null || echo "(no DONE.txt)"; exit 1; }
       - name: Upload screenshots and logs
         if: always()
         uses: actions/upload-artifact@v4
