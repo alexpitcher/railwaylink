@@ -3,6 +3,7 @@ package io.github.alexpitcher.railwaylink.mtr;
 import io.github.alexpitcher.railwaylink.RailwayLink;
 import io.github.alexpitcher.railwaylink.ServerState;
 import io.github.alexpitcher.railwaylink.api.RailwayServiceEvent;
+import io.github.alexpitcher.railwaylink.core.notice.NoticeBatcher;
 import io.github.alexpitcher.railwaylink.core.notice.Notices;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -23,7 +24,20 @@ public final class NoticeDelivery {
         SPEC = b.build();
     }
 
+    /** A bulk change (withdrawing every hold on a depot, say) is announced once and then summarised, not sent line by line. */
+    static final int WINDOW_TICKS = 60;
+    private static final NoticeBatcher BATCH = new NoticeBatcher(WINDOW_TICKS);
+
     private NoticeDelivery() {}
+
+    @SubscribeEvent
+    public static void onTick(net.minecraftforge.event.TickEvent.ServerTickEvent t) {
+        if (t.phase != net.minecraftforge.event.TickEvent.Phase.END || t.getServer() == null || t.getServer().getTickCount() % 10 != 0) return;
+        for (var line : BATCH.expire(t.getServer().getTickCount())) {
+            var p = t.getServer().getPlayerList().getPlayer(line.player());
+            if (p != null) p.sendSystemMessage(Component.literal(line.text()));
+        }
+    }
 
     @SubscribeEvent
     public static void onEvent(RailwayServiceEvent evt) {
@@ -46,9 +60,12 @@ public final class NoticeDelivery {
         String subject = depotName(e.dimension(), e.subject().substring("depot:".length()));
         var online = server.getPlayerList().getPlayers().stream()
                 .filter(p -> MtrNetwork.dimensionId(p.level().dimension().location().toString()).equals(e.dimension())).toList();
-        var lines = Notices.recipients(ServerState.operators(), e, subject, online.stream().map(ServerPlayer::getUUID).toList(), PUBLIC_ANNOUNCEMENTS.get());
+        var items = Notices.recipientItems(ServerState.operators(), e, subject, online.stream().map(ServerPlayer::getUUID).toList(), PUBLIC_ANNOUNCEMENTS.get());
+        long now = server.getTickCount();
         for (ServerPlayer p : online) {
-            String line = lines.get(p.getUUID());
+            var item = items.get(p.getUUID());
+            if (item == null) continue;
+            String line = BATCH.offer(now, p.getUUID(), item.group(), e.departureIndex(), item.text(), item.more());
             if (line != null) p.sendSystemMessage(Component.literal(line));
         }
     }
