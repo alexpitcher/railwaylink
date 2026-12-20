@@ -244,6 +244,17 @@ public final class ShowcaseHarness {
 
     private static int accessWaits;
 
+    /** #176: once Blue Line has asked, the station shows that it is waiting, and no longer offers the same request again. */
+    private static void checkPendingAccessIsShownNotOffered() {
+        var sc = screen();
+        if (sc == null) { failure = "pending access: the dashboard is not open"; return; }
+        boolean waiting = sc.showcaseInspectorTexts().stream().anyMatch(t -> t.contains("Waiting for an answer"));
+        boolean offered = sc.showcaseInspectorButtons().stream().anyMatch(t -> t.startsWith("Request access for Blue"));
+        if (!waiting) failure = "pending access: the station does not say Blue Line is waiting: " + sc.showcaseInspectorTexts();
+        else if (offered) failure = "pending access: the request is still offered after it was made";
+        else LOG.info("pending access shown: {}", sc.showcaseInspectorTexts());
+    }
+
     private static boolean accessRequestedByBlueLine() {
         if (failure != null) return true;
         var reg = io.github.alexpitcher.railwaylink.ServerState.operators();   // its methods are synchronized, so this is safe from the render thread
@@ -537,6 +548,7 @@ public final class ShowcaseHarness {
         job(2, ShowcaseHarness::checkRequestAccessBetweenOwnCompanies);
         until(10, ShowcaseHarness::accessRequestedByBlueLine);
         job(40, () -> {});
+        job(2, ShowcaseHarness::checkPendingAccessIsShownNotOffered);
         shoot("06_station_inspector");
         job(2, () -> { screen().showcaseSelect("operator", "red-line"); screen().showcaseSelect("route", fixture.betaRoute.getHexId()); });
         job(20, () -> {});
