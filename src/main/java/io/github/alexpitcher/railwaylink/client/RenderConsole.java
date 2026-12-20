@@ -279,7 +279,7 @@ public final class RenderConsole implements BlockEntityRenderer<ConsoleDesk> {
         var p = new Page("Selection", sel.isEmpty() ? "" : sel.getString("title"), CYAN, "", "");
         String notice = v.getString("notice");
         if (kind.isEmpty() || sel.getBoolean("gone")) {
-            p.label(22, 100, 596, kind.isEmpty() ? "Nothing selected." : "That is no longer there.", 2.6F, WHITE);
+            p.label(22, 100, 596, kind.isEmpty() ? "Nothing selected." : kind.equals("d") ? "That departure has left." : kind.equals("t") ? "That train has left the line." : "That is no longer there.", 2.6F, WHITE);
             p.label(22, 140, 596, "Click a departure on the left, or a train, station or", 2, FAINT);
             p.label(22, 166, 596, "depot on the map, to see it here and act on it.", 2, FAINT);
         } else if (kind.equals("d")) {
