@@ -115,6 +115,7 @@ public final class DashboardScreen extends Screen {
     private final java.util.Map<String, String> pendingTargets = new java.util.HashMap<>();
     private final java.util.Map<String, JsonObject> previews = new java.util.HashMap<>();   // rid of a dry run -> the real request to send if the player confirms
     private static final int SUCCESS_MESSAGE_TICKS = 160;   // 8 s
+    private static final int ERROR_MESSAGE_TICKS = 400;   // 20 s: long enough to read, short enough not to haunt an unrelated screen
     private String selKind = "", selId = "", curOperator;   // selKind: operator | depot | station
     private boolean unassignedOnly;
     private int tick;
@@ -171,6 +172,19 @@ public final class DashboardScreen extends Screen {
         return n;
     }
     /** Showcase: every row of the list and the inspector whose words are cut short with an ellipsis. */
+    /** Showcase: pairs of visible toolbar buttons whose rectangles overlap (a narrow window must wrap or shrink, never stack controls). */
+    public void showcaseClearMessage() { message = ""; }
+    public List<String> showcaseOverlappingControls() {
+        var out = new ArrayList<String>();
+        var bs = new ArrayList<Button>();
+        for (var w : children()) if (w instanceof Button b && b.visible && b.getWidth() > 0) bs.add(b);
+        for (int i = 0; i < bs.size(); i++) for (int j = i + 1; j < bs.size(); j++) {
+            var p = bs.get(i); var q = bs.get(j);
+            if (p.getX() < q.getX() + q.getWidth() && q.getX() < p.getX() + p.getWidth() && p.getY() < q.getY() + q.getHeight() && q.getY() < p.getY() + p.getHeight())
+                out.add("'" + p.getMessage().getString() + "' overlaps '" + q.getMessage().getString() + "'");
+        }
+        return out;
+    }
     public List<String> showcaseClippedRows() { var out = new ArrayList<String>(); out.addAll(list.clipped()); out.addAll(insp.clipped()); return out; }
 
     /** Showcase (input contract): drive the wheel and the pointer where the map would be, and read what changed. */
@@ -224,7 +238,7 @@ public final class DashboardScreen extends Screen {
             Row r = insp.rows.get(i), nx = insp.rows.get(i + 1);
             if (!r.text.startsWith("Siding ") || !nx.text.isEmpty() || nx.buttons.isEmpty()) continue;
             var names = new ArrayList<String>(); for (Button b : nx.buttons) names.add(b.getMessage().getString());
-            out.add(r.text.substring(r.text.lastIndexOf("  ") + 2).trim() + ": " + String.join(", ", names));
+            out.add((r.text.contains("  ") ? r.text.substring(r.text.lastIndexOf("  ") + 2).trim() : "scheduled") + ": " + String.join(", ", names));   // the default state is not spelled out
         }
         return out;
     }
@@ -443,6 +457,7 @@ public final class DashboardScreen extends Screen {
     @Override public void tick() {
         if (++tick % REFRESH_TICKS == 0) send(req("refresh"));
         if (messageOk && !message.isEmpty() && tick - messageTick > SUCCESS_MESSAGE_TICKS) message = "";
+        else if (!messageOk && !message.isEmpty() && tick - messageTick > ERROR_MESSAGE_TICKS) message = "";
         if (showTerrain && snap.has("dimension") && (wide || !showDetails)) terrain.tick(view, s(snap, "dimension"));
     }
 
@@ -650,7 +665,7 @@ public final class DashboardScreen extends Screen {
     private void buildList() {
         int shown = 0;
         String lastHead = "";
-        if (isServerAdmin() && adminView) add(list, "Admin view: every company", Palette.WARN);
+        if (isServerAdmin() && adminView) add(list, "Admin view: all", Palette.WARN);
         var mineOps = new ArrayList<JsonObject>();
         for (JsonElement e : arr(snap, "operators")) if (mine(e.getAsJsonObject())) mineOps.add(e.getAsJsonObject());
         if (mineOps.size() > 1 && curOperator != null && operator(curOperator) != null && mine(operator(curOperator))) add(list, "Acting as " + s(operator(curOperator), "name"), Palette.TEXT_DIM);
@@ -674,8 +689,10 @@ public final class DashboardScreen extends Screen {
             list.rows.add(r);
             {
                 int ns = groups[0].size(), nr = groups[1].size(), nd = groups[2].size();
-                String sub = "   " + ns + (ns == 1 ? " station, " : " stations, ") + nr + (nr == 1 ? " route, " : " routes, ") + nd + (nd == 1 ? " depot" : " depots") + (o.has("countryName") ? "  |  " + s(o, "countryName") : "");
-                list.rows.add(new Row(sub, Palette.TEXT_DIM, -1, r.click, r.selected, false));
+                String st = ns + (ns == 1 ? " station" : " stations"), rt = nr + (nr == 1 ? " route" : " routes"), dp = nd + (nd == 1 ? " depot" : " depots");
+                String ctry = o.has("countryName") ? "  |  " + s(o, "countryName") : "";
+                String one = "   " + st + ", " + rt + ", " + dp + ctry;
+                for (String ln : wrapLines(one, list.w - 14, "   ")) list.rows.add(new Row(ln, Palette.TEXT_DIM, -1, r.click, r.selected, false));   // as many lines as it takes; nothing is cut off
             }
             if (!open) continue;
             String[] kinds = {"station", "route", "depot"}, titles = {"Stations", "Routes", "Depots"};
@@ -838,7 +855,7 @@ public final class DashboardScreen extends Screen {
         for (int i = 0; i < ts.length; i++) {
             final String key = ts[i][0];
             var b = tip(btn(r, ts[i][1], ws[i], x -> { tab = key; insp.scroll = 0; rebuild(); }), key.equals("info") ? "Summary of the company" : key.equals("assets") ? "Its stations, routes and depots" : key.equals("deals") ? "Who may use whose track and stations" : "Who works for the company");
-            b.active = !tab.equals(key);
+            if (tab.equals(key)) b.setMessage(Component.literal(ts[i][1]).withStyle(net.minecraft.ChatFormatting.YELLOW));   // the open tab is marked, not greyed out like a disabled button
         }
     }
 
@@ -852,7 +869,10 @@ public final class DashboardScreen extends Screen {
         String id = s(o, "id");
         boolean manage = Jx.bool(o, "canManage");
         insp.rows.add(new Row(s(o, "name"), Palette.TEXT, ji(o, "colour"), null, false, false));
-        add(insp, "    " + s(o, "id") + (o.has("countryName") ? "  |  " + s(o, "countryName") : ""), Palette.TEXT_DIM);
+        // the technical id is shown only where it tells two companies of the same name apart; it is always in the Edit form
+        int sameName = 0; for (JsonElement e : arr(snap, "operators")) if (s(e.getAsJsonObject(), "name").equals(s(o, "name"))) sameName++;
+        String sub = (sameName > 1 ? s(o, "id") : "") + (o.has("countryName") ? (sameName > 1 ? "  |  " : "") + s(o, "countryName") : "");
+        if (!sub.isEmpty()) add(insp, "    " + sub, Palette.TEXT_DIM);
         tabs();
         switch (tab) {
             case "assets" -> operatorAssets(o);
@@ -984,7 +1004,7 @@ public final class DashboardScreen extends Screen {
             for (var rco : actingCompanies()) {
                 if (!mine(rco) || s(rco, "id").equals(s(a, "owner"))) continue;
                 String have = accessNote(rco, selId);
-                if (have != null) { add(insp, have, Palette.TEXT_DIM); continue; }
+                if (have != null) { for (String ln : wrapLines(have, insp.w - 8, "")) add(insp, ln, Palette.TEXT_DIM); continue; }
                 if (!forShown) {   // one length for the requests below
                     forShown = true;
                     Row fr = add(insp, "For:", Palette.TEXT_DIM);
@@ -1078,6 +1098,19 @@ public final class DashboardScreen extends Screen {
     private void assign(String type, JsonObject company) { var q = req(type); q.addProperty("operator", s(company, "id")); q.addProperty("kind", selKind); q.addProperty("hex", selId); send(q); }
 
     /** Wrapped text: long sentences take as many lines as they need instead of being cut off. */
+    /** The text broken into lines that fit {@code width} gui pixels; continuation lines start with {@code indent}. */
+    private java.util.List<String> wrapLines(String text, int width, String indent) {
+        var out = new java.util.ArrayList<String>();
+        if (width <= 20) { out.add(text); return out; }
+        for (var line : font.split(Component.literal(text), width)) {
+            var sb = new StringBuilder();
+            line.accept((i, style, cp) -> { sb.appendCodePoint(cp); return true; });
+            out.add((out.isEmpty() ? "" : indent) + sb.toString().stripTrailing());
+        }
+        if (out.isEmpty()) out.add(text);
+        return out;
+    }
+
     private void note(String text, int colour) {
         if (insp.w <= 10) { add(insp, text, colour); return; }
         for (var line : font.split(Component.literal(text), insp.w - 8)) {
@@ -1124,7 +1157,7 @@ public final class DashboardScreen extends Screen {
         for (JsonElement e : arr(d, "services")) {
             var sv = e.getAsJsonObject();
             String st = s(sv, "state");
-            add(insp, "Siding " + ji(sv, "siding") + " #" + ji(sv, "index") + "  " + st, st.equals("cancelled") ? Palette.BAD : st.startsWith("hold") ? Palette.WARN : Palette.TEXT).right("in " + seconds(jl(sv, "inSeconds")));
+            add(insp, "Siding " + ji(sv, "siding") + " #" + ji(sv, "index") + (st.equals("scheduled") ? "" : "  " + st), st.equals("cancelled") ? Palette.BAD : st.startsWith("hold") ? Palette.WARN : Palette.TEXT).right("in " + seconds(jl(sv, "inSeconds")));
             Row r = add(insp, "", 0);
             // only what can apply to this departure now: a scheduled one can be held or cancelled, a held one released or cancelled, a cancelled one reinstated
             if (st.equals("cancelled")) { if (!visiting) tip(btn(r, "Reinstate", 54, b -> service(d, "reinstate", sv)), "Put this departure back on the timetable"); }
@@ -1145,7 +1178,8 @@ public final class DashboardScreen extends Screen {
                 boolean parked = s(t, "state").equals("parked");
                 int sd = ji(t, "siding");
                 String name = parked ? TrainLabels.parked(sd, seenParked.merge(sd, 1, Integer::sum), parkedPerSiding.getOrDefault(sd, 1)) : TrainLabels.running(sd, jl(t, "index"));
-                add(insp, parked ? name + ": parked in the depot" : name + ": " + s(t, "state") + " on " + s(t, "route") + ", " + s(t, "at") + " to " + s(t, "next"), Palette.TEXT);
+                String trainText = parked ? name + ": parked in the depot" : name + ": " + s(t, "state") + " on " + s(t, "route") + ", " + s(t, "at") + " to " + s(t, "next");
+                for (String ln : wrapLines(trainText, insp.w - 8, "  ")) add(insp, ln, Palette.TEXT);   // wrapped: a long route name does not fit a narrow inspector
                 if (!parked) {
                     var q = req("withdraw"); q.addProperty("depot", hex); q.addProperty("vid", s(t, "vid")); q.addProperty("siding", ji(t, "siding")); q.addProperty("index", jl(t, "index")); q.addProperty("sid", s(t, "sid")); q.addProperty("dep", jl(t, "dep"));
                     tip(btn(add(insp, "", 0), "Withdraw", 54, b -> send(q)), "Take this train off the line");
@@ -1371,7 +1405,13 @@ public final class DashboardScreen extends Screen {
         if (wide || showDetails) insp.draw(g, mx, my);
         if (!snap.has("operators")) g.drawCenteredString(font, "Loading from the server...", mapX + mapW / 2, mapY + mapH / 2, Palette.TEXT_DIM);
         else if (!Jx.bool(snap, "mtrAvailable")) g.drawCenteredString(font, "MTR has no data for this dimension yet.", mapX + mapW / 2, mapY + 30, Palette.WARN);
-        if (!message.isEmpty()) g.drawString(font, font.plainSubstrByWidth(message, width - 120), MARGIN, height - BOTTOM + 6, messageOk ? Palette.OK : Palette.BAD);
+        if (!message.isEmpty()) {
+            // the footer buttons are on the right; the message may use the room to their left, on two lines if it needs them
+            int edge = width - MARGIN;
+            for (var w : children()) if (w instanceof Button b && b.visible && b.getY() >= height - BOTTOM) edge = Math.min(edge, b.getX());
+            var lines = wrapLines(message, Math.max(60, edge - MARGIN - 10), "");
+            for (int i = 0; i < Math.min(2, lines.size()); i++) g.drawString(font, i == 1 && lines.size() > 2 ? font.plainSubstrByWidth(lines.get(i), Math.max(60, edge - MARGIN - 10) - 8) + "..." : lines.get(i), MARGIN, height - BOTTOM + 2 + i * 10, messageOk ? Palette.OK : Palette.BAD);
+        }
         super.render(g, mx, my, pt);
         if (countryBox != null) countryBox.renderPopup(g, mx, my, height);
     }

@@ -93,6 +93,19 @@ public final class ShowcaseHarness {
     }
 
     /** One screenshot at each common GUI scale. */
+    /** #126: at every GUI scale of every dashboard screenshot, no meaningful text is cut off and no toolbar buttons overlap. */
+    /** Every layout problem of the whole run, reported together at the end (one CI round shows them all instead of the first). */
+    private static final java.util.List<String> layoutProblems = new java.util.ArrayList<>();
+
+    private static void checkLayoutAtThisScale(String name, int scale) {
+        var sc = screen();
+        if (sc == null) return;
+        var overlaps = sc.showcaseOverlappingControls();
+        if (!overlaps.isEmpty()) layoutProblems.add("at GUI scale " + scale + " in '" + name + "' controls overlap: " + overlaps);
+        var clipped = sc.showcaseClippedRows();
+        if (!clipped.isEmpty()) layoutProblems.add("at GUI scale " + scale + " in '" + name + "' text is cut off: " + (clipped.size() > 3 ? clipped.subList(0, 3) + " (+" + (clipped.size() - 3) + " more)" : clipped));
+    }
+
     private static void shoot(String name) {
         for (int scale : new int[] {2, 3, 4}) {
             job(2, () -> { mc().options.guiScale().set(scale); mc().resizeDisplay(); });
@@ -101,6 +114,7 @@ public final class ShowcaseHarness {
                 int got = (int) mc().getWindow().getGuiScale();
                 if (got != scale && failure == null) failure = "GUI scale " + scale + " was requested but the window gives " + got + " (window " + mc().getWindow().getWidth() + "x" + mc().getWindow().getHeight() + ")";
             });
+            job(2, () -> checkLayoutAtThisScale(name, scale));
             job(40, () -> grab(name + "_gui" + scale));
         }
     }
@@ -400,6 +414,7 @@ public final class ShowcaseHarness {
         String msg = sc.showcaseMessage();
         if (!msg.endsWith(": No such operator.")) { failure = "reply anchoring: a reply about the route, arriving while another item was selected, did not name the route: '" + msg + "'"; return; }
         LOG.info("reply anchoring: '{}'", msg);
+        sc.showcaseClearMessage();   // that error was staged on purpose; the screenshots after it should show an honest footer
     }
 
     /**
@@ -734,6 +749,7 @@ public final class ShowcaseHarness {
             job(30, () -> {});
         }
         job(20, () -> {
+            if (failure == null && !layoutProblems.isEmpty()) failure = "layout: " + layoutProblems.size() + " problem(s): " + String.join(" | ", layoutProblems);
             try { java.nio.file.Files.writeString(mc().gameDirectory.toPath().resolve("screenshots/DONE.txt"), failure == null ? "ok" : failure); } catch (java.io.IOException ignored) { }
             mc().stop();
         });
