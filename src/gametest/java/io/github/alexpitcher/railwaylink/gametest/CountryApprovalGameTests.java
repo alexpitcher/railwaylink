@@ -105,10 +105,28 @@ public class CountryApprovalGameTests {
                 if (routeOf(DashboardService.snapshot(vBoss), mine, f.alphaRoute.getName()).get("cleared").getAsBoolean()) { h.fail("one of two countries approved is not cleared"); return; }
                 fake.state.put(service + "|fr", "APPROVED");
                 if (!routeOf(DashboardService.snapshot(vBoss), mine, f.alphaRoute.getName()).get("cleared").getAsBoolean()) { h.fail("every country approved is cleared"); return; }
+                // enforcement (on by default): the depot runs only this route, so its departures wait for every country
+                fake.state.put(service + "|fr", "REQUESTED");
+                if (!io.github.alexpitcher.railwaylink.mtr.NoticeDelivery.ENFORCE_APPROVALS.get()) { h.fail("enforcement is on by default"); return; }
+                io.github.alexpitcher.railwaylink.mtr.BorderEnforcement.refresh(server);
+                if (!io.github.alexpitcher.railwaylink.mtr.BorderEnforcement.blocked(dim, f.alphaSiding.getId()) || !io.github.alexpitcher.railwaylink.mtr.BorderEnforcement.routeBlocked(dim, f.alphaRoute.getId())) { h.fail("an uncleared international route's depot is blocked"); return; }
+                if (io.github.alexpitcher.railwaylink.mtr.SidingHooks.filterDue(f.alphaSiding, 0) != -1) { h.fail("a blocked siding's due departure is not run"); return; }
+                if (!io.github.alexpitcher.railwaylink.mtr.BorderEnforcement.blocked(dim, f.betaSiding.getId())) { h.fail("the other route here also crosses the border and has no approval, so it is blocked too"); return; }
+                var blockedView = routeOf(DashboardService.snapshot(vBoss), mine, f.alphaRoute.getName());
+                if (!blockedView.get("blocked").getAsBoolean()) { h.fail("the dashboard says its departures are held back: " + blockedView); return; }
+                io.github.alexpitcher.railwaylink.mtr.NoticeDelivery.ENFORCE_APPROVALS.set(false);
+                try {
+                    io.github.alexpitcher.railwaylink.mtr.BorderEnforcement.refresh(server);
+                    if (io.github.alexpitcher.railwaylink.mtr.BorderEnforcement.blocked(dim, f.alphaSiding.getId()) || io.github.alexpitcher.railwaylink.mtr.SidingHooks.filterDue(f.alphaSiding, 0) != 0) { h.fail("with enforcement off nothing is stopped"); return; }
+                } finally { io.github.alexpitcher.railwaylink.mtr.NoticeDelivery.ENFORCE_APPROVALS.set(true); }
+                fake.state.put(service + "|fr", "APPROVED");
+                io.github.alexpitcher.railwaylink.mtr.BorderEnforcement.refresh(server);
+                if (io.github.alexpitcher.railwaylink.mtr.BorderEnforcement.blocked(dim, f.alphaSiding.getId()) || io.github.alexpitcher.railwaylink.mtr.SidingHooks.filterDue(f.alphaSiding, 0) != 0) { h.fail("once every country has approved, departures run"); return; }
                 var seen = routeOf(DashboardService.snapshot(vStranger), mine, f.alphaRoute.getName());
                 if (seen != null && seen.has("canRequestApproval") && seen.get("canRequestApproval").getAsBoolean()) { h.fail("a stranger is not offered the button"); return; }
                 h.succeed();
             } finally {
+                io.github.alexpitcher.railwaylink.mtr.BorderEnforcement.reset();
                 BorderLinkApprovals.reset();
                 BorderLinkCountries.reset();
                 AdminActions.SERVER.set(net.minecraftforge.server.ServerLifecycleHooks::getCurrentServer);

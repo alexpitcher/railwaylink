@@ -16,11 +16,14 @@ import net.minecraftforge.fml.common.Mod;
 public final class NoticeDelivery {
     public static final ForgeConfigSpec SPEC;
     public static final ForgeConfigSpec.BooleanValue PUBLIC_ANNOUNCEMENTS;
+    public static final ForgeConfigSpec.BooleanValue ENFORCE_APPROVALS;
 
     static {
         var b = new ForgeConfigSpec.Builder();
         PUBLIC_ANNOUNCEMENTS = b.comment("Announce confirmed cancellations, holds and late departures to every player in the dimension (staff always get operational notices).")
                 .define("publicAnnouncements", false);
+        ENFORCE_APPROVALS = b.comment("With BorderLink installed: departures of an international route are not run until every country it passes through has approved it (BorderLink's country approvals). Only applies where the depot runs that one route, so the route of each departure is certain.")
+                .define("enforceCountryApprovals", true);
         SPEC = b.build();
     }
 

@@ -15,12 +15,12 @@ import java.util.Map;
  * Derived from territory on demand: there is no separate "international" permission; operating across a border needs the same agreements as any other
  * track or platform use, and BorderLink alone decides immigration. Without BorderLink nothing is added.
  */
-final class RouteScope {
+public final class RouteScope {
     private final String dimension;
     private final List<RouteCountries.Rect> rects;
     private final Map<String, String> names = new HashMap<>();
 
-    RouteScope(String dimension) {
+    public RouteScope(String dimension) {
         this.dimension = dimension;
         var dir = BorderLinkCountries.directory();
         var server = AdminActions.SERVER.get().get();
@@ -41,10 +41,10 @@ final class RouteScope {
     }
 
     /** The id BorderLink knows this route's approvals by: opaque to it, stable for the route, never reused for another. */
-    static String serviceId(String dimension, long routeId) { return "railwaylink:" + dimension + ":route:" + routeId; }
+    public static String serviceId(String dimension, long routeId) { return "railwaylink:" + dimension + ":route:" + routeId; }
 
     /** The complete set of countries an international route passes through, in running order; null when it is not international or not fully known (then nothing may be asked). */
-    List<String> requiredCountries(long routeId) {
+    public List<String> requiredCountries(long routeId) {
         if (rects.isEmpty()) return null;
         var r = RouteCountries.classify(MtrNetwork.routeStops(dimension, routeId, 64), rects);
         return r.kind() == RouteCountries.Kind.INTERNATIONAL && !r.partlyUnknown() ? List.copyOf(r.countries()) : null;
@@ -71,5 +71,8 @@ final class RouteScope {
         j.add("approvals", arr);
         j.addProperty("cleared", src.cleared(server, id, required));
         j.addProperty("canRequestApproval", canRequest);
+        j.addProperty("enforcing", io.github.alexpitcher.railwaylink.mtr.NoticeDelivery.ENFORCE_APPROVALS.get());
+        j.addProperty("blocked", io.github.alexpitcher.railwaylink.mtr.BorderEnforcement.routeBlocked(dimension, routeId));
+        j.addProperty("notEnforceable", io.github.alexpitcher.railwaylink.mtr.BorderEnforcement.routeNotEnforceable(dimension, routeId));
     }
 }

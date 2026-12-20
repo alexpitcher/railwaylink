@@ -245,6 +245,14 @@ public final class AdminActions {
                 boolean preview = req.has("dryRun") && req.get("dryRun").getAsBoolean();
                 return result(taken > 0, taken == 0 ? "Nothing unclaimed to take." + tail : (preview ? "This claims " : "Claimed ") + taken + " item" + (taken == 1 ? "" : "s") + " for " + op.get().name() + "." + tail);
             }
+            case "enforce_approvals" -> {
+                if (!v.serverAdmin()) return result(false, "Only a server administrator may change whether approvals are enforced.");
+                boolean on = req.has("on") && req.get("on").getAsBoolean();
+                io.github.alexpitcher.railwaylink.mtr.NoticeDelivery.ENFORCE_APPROVALS.set(on);
+                io.github.alexpitcher.railwaylink.mtr.NoticeDelivery.SPEC.save();
+                reg.log(actor, "enforce", on ? "country approvals enforced" : "country approvals not enforced", now);
+                return result(true, on ? "International routes now wait for every country's approval." : "Approvals are shown but no longer stop departures.");
+            }
             case "route_request_approval" -> {
                 AssetRef route = assetOf(v, "route", str(req, "a"));
                 if (route == null) return result(false, "Choose a route in this dimension.");

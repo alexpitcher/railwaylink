@@ -25,6 +25,11 @@ public final class SidingHooks {
         String dim = dimensionOf(siding);
         if (dim == null) return due;
         long id = siding.getId();
+        if (due >= 0 && BorderEnforcement.blocked(dim, id)) {   // BorderLink: a country on this route has not approved it
+            Integer prev = BORDER_REPORTED.put(id, due);
+            if (prev == null || prev != due) confirm(siding, dim, ServiceEvent.Type.DEPARTURE_BLOCKED, due, "an international route not approved by every country it passes through");
+            return -1;
+        }
         CancellationBook book = Cancellations.book();
         var holds = Holds.book();
         if (book.activeCount() == 0 && holds.activeCount() == 0) return due;
@@ -41,6 +46,8 @@ public final class SidingHooks {
         return result;
     }
 
+
+    private static final java.util.Map<Long, Integer> BORDER_REPORTED = new java.util.concurrent.ConcurrentHashMap<>();   // siding -> the last blocked departure already announced
 
     private static void confirm(Siding siding, String dim, ServiceEvent.Type type, int index, String detail) { confirm(siding, dim, type, index, detail, -1); }
 
@@ -86,11 +93,12 @@ public final class SidingHooks {
         if (consumer == null) return consumer;
         String dim = dimensionOf(siding);
         if (dim == null) return consumer;
-        if (!book.hasAnyFor(dim, siding.getId()) && !holds.hasAnyFor(dim, siding.getId())) return consumer;
+        boolean border = BorderEnforcement.blocked(dim, siding.getId());   // not approved by every country: none of this siding's departures run, so none is predicted
+        if (!border && !book.hasAnyFor(dim, siding.getId()) && !holds.hasAnyFor(dim, siding.getId())) return consumer;
         long id = siding.getId();
         return Proxy.newProxyInstance(consumer.getClass().getClassLoader(), consumer.getClass().getInterfaces(), (proxy, method, args) -> {
             if ("accept".equals(method.getName()) && args != null && args.length == 9
-                    && args[7] instanceof Integer index && (book.hidesFromPredictions(dim, id, index) || holds.hidesFromPredictions(dim, id, index))) {
+                    && args[7] instanceof Integer index && (border || book.hidesFromPredictions(dim, id, index) || holds.hidesFromPredictions(dim, id, index))) {
                 return null;
             }
             method.setAccessible(true);
