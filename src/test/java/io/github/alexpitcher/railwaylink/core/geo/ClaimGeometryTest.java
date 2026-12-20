@@ -59,4 +59,57 @@ class ClaimGeometryTest {
         var a = new RouteCountries.Rect("a", 0, 0, 10, 10); var b = new RouteCountries.Rect("b", 5, 5, 20, 20);
         assertEquals("That lies in b, which you do not administer in BorderLink.", ClaimGeometry.refusal(at(7, 7), false, true, List.of(a, b), Set.of("a")));
     }
+
+    // ---- whole footprint (owner's review of #124): areas and rails are tested as areas and paths, not by corners, centre and endpoints ----
+
+    private static ClaimGeometry.Geometry area(int minX, int minZ, int maxX, int maxZ) { return new ClaimGeometry.Geometry(List.of(new int[] {minX, minZ, maxX, maxZ}), List.of()); }
+    private static ClaimGeometry.Geometry path(double... xz) {
+        List<double[]> l = new ArrayList<>();
+        for (int i = 0; i + 3 < xz.length; i += 2) l.add(new double[] {xz[i], xz[i + 1], xz[i + 2], xz[i + 3]});
+        return new ClaimGeometry.Geometry(List.of(), l);
+    }
+
+    @Test void aForeignRegionWhollyInsideAStationIsRefused() {
+        // the review's fixture: station (0,0)..(100,100), foreign rectangle (20,20)..(30,30) touching neither the corners nor the centre
+        var inside = new RouteCountries.Rect("north", 20, 20, 30, 30);
+        assertTrue(ClaimGeometry.refusal(area(0, 0, 100, 100), true, List.of(inside), Set.of("south")).contains("north"));
+    }
+
+    @Test void anAreaThatOnlySharesAnEdgeWithForeignLandIsStillRefusedBecauseTheEdgeIsInclusive() {
+        var next = new RouteCountries.Rect("north", 100, 0, 200, 100);
+        assertNotNull(ClaimGeometry.refusal(area(0, 0, 100, 100), true, List.of(next), Set.of()));
+        var apart = new RouteCountries.Rect("north", 101, 0, 200, 100);
+        assertNull(ClaimGeometry.refusal(area(0, 0, 100, 100), true, List.of(apart), Set.of()));
+    }
+
+    @Test void anAreaInsideItsOwnCountryIsOpenToItsAdministrator() {
+        var own = new RouteCountries.Rect("north", -50, -50, 500, 500);
+        assertNull(ClaimGeometry.refusal(area(0, 0, 100, 100), true, List.of(own), Set.of("north")));
+    }
+
+    @Test void aRailCrossingForeignLandBetweenItsEndsIsRefused() {
+        // the review's second fixture: a rail from (0,0) to (100,0) crossing x=40..60
+        var strip = new RouteCountries.Rect("north", 40, -5, 60, 5);
+        assertTrue(ClaimGeometry.refusal(path(0, 0, 100, 0), true, List.of(strip), Set.of("south")).contains("north"));
+    }
+
+    @Test void aCurvedRailIsFollowedPieceByPiece() {
+        // an arc from (0,0) bulging up to z=50 and back to (100,0): the straight chord misses a region sitting on the bulge, the pieces do not
+        var bulge = new RouteCountries.Rect("north", 45, 45, 55, 55);
+        var pieces = path(0, 0, 25, 40, 25, 40, 50, 50, 50, 50, 75, 40, 75, 40, 100, 0);
+        assertNull(ClaimGeometry.refusal(path(0, 0, 100, 0), true, List.of(bulge), Set.of()));
+        assertNotNull(ClaimGeometry.refusal(pieces, true, List.of(bulge), Set.of()));
+    }
+
+    @Test void anEmptyOrUnknownFootprintStillRefuses() {
+        assertNotNull(ClaimGeometry.refusal((ClaimGeometry.Geometry) null, true, List.of(), Set.of()));
+        assertNotNull(ClaimGeometry.refusal(new ClaimGeometry.Geometry(List.of(), List.of()), true, List.of(), Set.of()));
+        assertNotNull(ClaimGeometry.refusal(area(0, 0, 10, 10), false, List.of(), Set.of()));
+    }
+
+    @Test void aViewerCanBeJudgedInTheAssetsDimensionNotTheOneItIsIn() {
+        var v = new io.github.alexpitcher.railwaylink.dashboard.DashboardService.Viewer(java.util.UUID.randomUUID(), "p", false, "overworld", null, Set.of("north"), false).inDimension("the_nether");
+        assertEquals("the_nether", v.dimension());
+        assertEquals(Set.of("north"), v.countries());
+    }
 }
