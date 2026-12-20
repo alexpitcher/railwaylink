@@ -258,11 +258,13 @@ public final class ShowcaseHarness {
             sc.showcaseSelect("station", "ssyn7x3");
             String sel = sc.showcaseSelection();
             boolean exp = sc.showcaseCompanyExpanded("syn7");
+            var rowsBefore = sc.showcaseListRows();
             sc.showcaseUpdate(snapReply(syntheticLarge(live)));
             if (!sc.showcaseSearchText().equals("Station 7-3")) { failure = "large network: a refresh cleared the search: '" + sc.showcaseSearchText() + "'"; return; }
             if (!sc.showcaseSelection().equals(sel)) { failure = "large network: a refresh changed the selection to " + sc.showcaseSelection(); return; }
             if (sc.showcaseCompanyExpanded("syn7") != exp) { failure = "large network: a refresh changed a company's expansion"; return; }
-            if (sc.showcaseListRows().size() != hit.size()) { failure = "large network: the filtered list changed size across a refresh"; return; }
+            var rowsAfter = sc.showcaseListRows();
+            if (!rowsAfter.equals(rowsBefore)) { failure = "large network: a refresh changed the filtered list. before=" + rowsBefore + " after=" + rowsAfter; return; }
             LOG.info("large network: {} rows, search and refresh ok", rows);
         } catch (Throwable t) {
             failure = "large network failed: " + t;
