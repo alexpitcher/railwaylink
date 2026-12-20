@@ -97,6 +97,7 @@ public final class RailwayConsole implements ConsoleProvider {
     @Override
     public void handle(ServerPlayer operator, String op, String arg) {
         if (!mayUse(operator, scope, uid())) return;
+        if (shown.isEmpty()) build(operator);   // a click before the first update still pins the run that was on screen
         switch (op) {
             case "dep-" -> depPage = Math.max(0, depPage - 1);
             case "dep+" -> depPage++;
