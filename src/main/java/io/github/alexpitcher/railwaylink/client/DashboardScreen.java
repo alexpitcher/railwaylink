@@ -712,7 +712,7 @@ public final class DashboardScreen extends Screen {
                 for (var co : cos) {
                     int w = Math.min(insp.w - 6, 190);
                     tip(btn(add(insp, "", 0), forLabel("Claim", co), w, b -> assign("asset_assign", co)), "Make this part of " + s(co, "name"));
-                    if (selKind.equals("route")) tip(btn(add(insp, "", 0), ellipsis("  with its depots and stations", w - 8), w, b -> { var q = req("asset_adopt"); q.addProperty("operator", s(co, "id")); q.addProperty("hex", selId); send(q); }), "Claim this route for " + s(co, "name") + " and also take the unassigned depots that run it and the stations it stops at");
+                    if (selKind.equals("route")) tip(btn(add(insp, "", 0), ellipsis("  With depots and stations", w - 8), w, b -> { var q = req("asset_adopt"); q.addProperty("operator", s(co, "id")); q.addProperty("hex", selId); send(q); }), "Claim this route for " + s(co, "name") + " and also take the unassigned depots that run it and the stations it stops at");
                 }
             } else if (owned) {
                 var co = operator(s(a, "owner"));

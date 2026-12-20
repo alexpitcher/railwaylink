@@ -211,6 +211,7 @@ public final class ShowcaseHarness {
         if (labels.stream().noneMatch(l -> l.startsWith("Claim for Blue"))) { failure = "claim targets: no button names Blue Line Rail: " + labels; return; }
         if (labels.stream().noneMatch(l -> l.startsWith("Claim for Red"))) { failure = "claim targets: no button names Red Express: " + labels; return; }
         if (!sc.showcaseClickInspectorButton("Claim for Red")) { failure = "claim targets: a real click on 'Claim for Red Express' did nothing: " + labels; return; }
+        if (labels.stream().anyMatch(l -> l.endsWith("..."))) { failure = "claim targets: a button label is cut off with an ellipsis: " + labels; return; }
         LOG.info("claim targets: buttons {} ; clicked the Red Express one", labels);
     }
 
