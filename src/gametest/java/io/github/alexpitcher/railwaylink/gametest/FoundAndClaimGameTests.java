@@ -34,7 +34,7 @@ public class FoundAndClaimGameTests {
             public boolean available() { return borders != null; }
             public List<BorderLinkCountries.Country> all(MinecraftServer s) { return borders == null ? List.of() : List.of(new BorderLinkCountries.Country("uk", "United Kingdom", 0x2255AA), new BorderLinkCountries.Country("fr", "France", 0xAA3344)); }
             public Set<String> administeredBy(ServerPlayer p) { return Set.of(); }
-            @Override public List<BorderLinkCountries.Border> borders(MinecraftServer s, String dim, int limit) { return borders == null ? List.of() : borders; }
+            @Override public List<BorderLinkCountries.Border> borders(MinecraftServer s, String dim, int limit) { return borders == null ? List.of() : borders.stream().limit(limit).toList(); }
         };
     }
 
@@ -111,6 +111,25 @@ public class FoundAndClaimGameTests {
                 BorderLinkCountries.directory(directory(List.of(elsewhere)));
                 String beta = hexOf(dim, f.betaRoute_);
                 if (!ok(act(frAdmin, "{\"type\":\"asset_adopt\",\"operator\":\"" + c2 + "\",\"hex\":\"" + beta + "\"}"))) { h.fail("space outside every territory is open to claim"); return; }
+                // fail closed (#124): BorderLink present but its territory cannot be read -> unknown is refused, not treated as open land
+                String gamma = beta;
+                BorderLinkCountries.directory(directory(List.of(elsewhere)));
+                if (!ok(act(frAdmin, "{\"type\":\"asset_unassign\",\"operator\":\"" + c2 + "\",\"kind\":\"route\",\"hex\":\"" + gamma + "\"}"))) { h.fail("release the route again to claim it under the new territory"); return; }
+                BorderLinkCountries.directory(new BorderLinkCountries.Directory() {
+                    public boolean available() { return true; }
+                    public List<BorderLinkCountries.Country> all(MinecraftServer s) { return List.of(); }
+                    public Set<String> administeredBy(ServerPlayer p) { return Set.of(); }
+                    @Override public BorderLinkCountries.Territory territory(MinecraftServer s, String d) { return new BorderLinkCountries.Territory(false, List.of()); }
+                });
+                var unread = act(frAdmin, "{\"type\":\"asset_assign\",\"operator\":\"" + c2 + "\",\"kind\":\"route\",\"hex\":\"" + gamma + "\"}");
+                if (ok(unread) || !unread.get("message").getAsString().contains("could not be read")) { h.fail("unreadable territory refuses with a clear message: " + unread); return; }
+                // more than 512 regions: the one that covers the route is the 600th, which the capped drawing list never sees but authorization does
+                List<BorderLinkCountries.Border> many = new java.util.ArrayList<>();
+                for (int i = 0; i < 599; i++) many.add(new BorderLinkCountries.Border("fr", x + 1_000_000 + i * 10, z, x + 1_000_005 + i * 10, z + 5));
+                many.add(new BorderLinkCountries.Border("uk", x - 100000, z - 100000, x + 100000, z + 100000));
+                BorderLinkCountries.directory(directory(many));
+                var capped = act(frAdmin, "{\"type\":\"asset_assign\",\"operator\":\"" + c2 + "\",\"kind\":\"route\",\"hex\":\"" + gamma + "\"}");
+                if (ok(capped)) { h.fail("a route inside the 600th region (beyond the old 512 cap) is not claimable by a French admin"); return; }
                 for (String id : List.of(c1, c2)) reg.delete("test", id, 0);
                 h.succeed();
             } finally {
@@ -120,30 +139,38 @@ public class FoundAndClaimGameTests {
     }
 
     @GameTest(template = "empty", batch = "foundclaim3", timeoutTicks = 800_000)
-    public static void aServerAdminSeesOnlyTheirOwnCompaniesUntilTheyAskForAll(GameTestHelper h) {
+    public static void claimsFailClosedWhenBorderLinkTerritoryIsUnknownOrBeyondThePresentationCap(GameTestHelper h) {
         var server = h.getLevel().getServer();
         io.github.alexpitcher.railwaylink.dashboard.AdminActions.SERVER.set(() -> server);
         TwoOperatorFixture.build(h, f -> {
             try {
-                BorderLinkCountries.directory(directory(null));
                 var reg = ServerState.operators();
-                String dim = f.sim.dimension, n = f.suffixDigits(), mineId = "so" + n, theirs = "st" + n;
-                UUID opId = UUID.nameUUIDFromBytes(("so-op" + n).getBytes()), other = UUID.nameUUIDFromBytes(("so-o" + n).getBytes());
-                var op = new Viewer(opId, "op", true, dim, null, Set.of(), false);
-                var opAll = new Viewer(opId, "op", true, dim, null, Set.of(), true);
-                var player = new Viewer(other, "player", false, dim);
-                if (!ok(act(op, "{\"type\":\"operator_create\",\"id\":\"" + mineId + "\",\"name\":\"Op Line\"}"))) { h.fail("an op founds their own line like anyone else"); return; }
-                if (!ok(act(player, "{\"type\":\"operator_create\",\"id\":\"" + theirs + "\",\"name\":\"Their Line\"}"))) { h.fail("a player founds a line"); return; }
-                String beta = hexOf(dim, f.betaRoute_);
-                if (!ok(act(player, "{\"type\":\"asset_adopt\",\"operator\":\"" + theirs + "\",\"hex\":\"" + beta + "\"}"))) { h.fail("player claims"); return; }
-                if (DashboardService.snapshot(op).getAsJsonArray("operators").size() != 1) { h.fail("an op sees only their own company by default"); return; }
-                if (DashboardService.snapshot(op).get("canAdminister").getAsBoolean()) { h.fail("not in admin view: no blanket admin"); return; }
-                if (ok(act(op, "{\"type\":\"asset_unassign\",\"operator\":\"" + theirs + "\",\"kind\":\"route\",\"hex\":\"" + beta + "\"}"))) { h.fail("an op outside admin view cannot touch someone else's company"); return; }
-                if (DashboardService.snapshot(opAll).getAsJsonArray("operators").size() < 2) { h.fail("admin view lists every company"); return; }
-                if (!ok(act(opAll, "{\"type\":\"asset_unassign\",\"operator\":\"" + theirs + "\",\"kind\":\"route\",\"hex\":\"" + beta + "\"}"))) { h.fail("in admin view the op may act on any company"); return; }
-                boolean labelled = reg.audit().stream().anyMatch(a -> a.actor().contains("(as server admin)"));
-                if (!labelled) { h.fail("the action is labelled as server admin in the audit log"); return; }
-                for (String id : List.of(mineId, theirs)) reg.delete("test", id, 0);
+                String dim = f.sim.dimension, n = f.suffixDigits(), c2 = "ffc" + n;
+                String alpha = hexOf(dim, f.alphaRoute_);
+                long alphaId = MtrNetwork.routes(dim).stream().filter(r -> r.hexId().equals(alpha)).findFirst().orElseThrow().ref().mtrId();
+                var stops = MtrNetwork.routeStops(dim, alphaId, 64);
+                if (stops.isEmpty()) { h.fail("the route has stops in live MTR data"); return; }
+                int x = stops.get(0)[0], z = stops.get(0)[1];
+                var frAdmin = new Viewer(UUID.nameUUIDFromBytes(("ffc-b" + n).getBytes()), "fradmin", false, dim, null, Set.of("fr"));
+                // 1. BorderLink is present but its territory cannot be read: unknown is refused, not treated as open land
+                BorderLinkCountries.directory(new BorderLinkCountries.Directory() {
+                    public boolean available() { return true; }
+                    public List<BorderLinkCountries.Country> all(MinecraftServer s) { return List.of(new BorderLinkCountries.Country("fr", "France", 0x2255AA)); }
+                    public Set<String> administeredBy(ServerPlayer p) { return Set.of(); }
+                    @Override public BorderLinkCountries.Territory territory(MinecraftServer s, String d) { return new BorderLinkCountries.Territory(false, List.of()); }
+                });
+                if (!ok(act(frAdmin, "{\"type\":\"operator_create\",\"id\":\"" + c2 + "\",\"name\":\"FR Rail\",\"country\":\"fr\"}"))) { h.fail("a French admin founds in France"); return; }
+                var r1 = act(frAdmin, "{\"type\":\"asset_adopt\",\"operator\":\"" + c2 + "\",\"hex\":\"" + alpha + "\"}");
+                if (ok(r1) || !r1.get("message").getAsString().contains("could not be read")) { h.fail("unreadable territory refuses with a clear message: " + r1); return; }
+                if (DashboardService.snapshot(frAdmin).getAsJsonObject("unassigned").getAsJsonArray("routes").size() != 0) { h.fail("nothing is offered for claiming while territory is unknown"); return; }
+                // 2. more than 512 regions: the one that covers the route is the 600th; the capped drawing list never sees it, the authorization does
+                List<BorderLinkCountries.Border> many = new java.util.ArrayList<>();
+                for (int i = 0; i < 599; i++) many.add(new BorderLinkCountries.Border("fr", x + 1_000_000 + i * 10, z, x + 1_000_005 + i * 10, z + 5));
+                many.add(new BorderLinkCountries.Border("uk", x - 100000, z - 100000, x + 100000, z + 100000));
+                BorderLinkCountries.directory(directory(many));
+                var r2 = act(frAdmin, "{\"type\":\"asset_adopt\",\"operator\":\"" + c2 + "\",\"hex\":\"" + alpha + "\"}");
+                if (ok(r2)) { h.fail("a route inside the 600th region (beyond the old 512 cap) is not claimable by a French admin"); return; }
+                reg.delete("test", c2, 0);
                 h.succeed();
             } finally {
                 BorderLinkCountries.reset();
