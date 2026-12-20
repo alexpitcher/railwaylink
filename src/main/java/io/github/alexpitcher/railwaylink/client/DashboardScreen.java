@@ -846,7 +846,10 @@ public final class DashboardScreen extends Screen {
         String id = s(o, "id");
         boolean manage = Jx.bool(o, "canManage");
         insp.rows.add(new Row(s(o, "name"), Palette.TEXT, ji(o, "colour"), null, false, false));
-        add(insp, "    " + s(o, "id") + (o.has("countryName") ? "  |  " + s(o, "countryName") : ""), Palette.TEXT_DIM);
+        // the technical id is shown only where it tells two companies of the same name apart; it is always in the Edit form
+        int sameName = 0; for (JsonElement e : arr(snap, "operators")) if (s(e.getAsJsonObject(), "name").equals(s(o, "name"))) sameName++;
+        String sub = (sameName > 1 ? s(o, "id") : "") + (o.has("countryName") ? (sameName > 1 ? "  |  " : "") + s(o, "countryName") : "");
+        if (!sub.isEmpty()) add(insp, "    " + sub, Palette.TEXT_DIM);
         tabs();
         switch (tab) {
             case "assets" -> operatorAssets(o);
