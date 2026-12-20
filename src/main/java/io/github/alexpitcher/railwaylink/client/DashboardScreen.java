@@ -115,6 +115,7 @@ public final class DashboardScreen extends Screen {
     public void showcaseExpandAll() { for (JsonElement e : arr(snap, "operators")) { String id = s(e.getAsJsonObject(), "id"); expanded.add("op:" + id); for (String k : new String[]{"station", "route", "depot"}) expanded.add("grp:" + id + ":" + k); } rebuild(); }
     /** Presses the inspector's Assign button for the selected asset, the same call the button makes. */
     public void showcaseAssign(String operatorId) { var co = operator(operatorId); if (co != null) assign("asset_assign", co); }
+    public void showcaseClear() { selKind = ""; selId = ""; insp.scroll = 0; rebuild(); }
     public void showcaseLayers(boolean open) { layersOpen = open; rebuild(); }
     public void showcaseTab(String t) { tab = t; insp.scroll = 0; rebuild(); }
     public void showcaseCountry(String c) { countryScope = c; list.scroll = 0; rebuild(); }
