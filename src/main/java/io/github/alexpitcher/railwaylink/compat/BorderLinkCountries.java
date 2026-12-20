@@ -41,6 +41,29 @@ public final class BorderLinkCountries {
 
     public static void reset() { directory = new Reflective(); }
 
+    /**
+     * Walks every BorderLink accessor this integration uses on live data and throws at the first one that no longer exists or fails, naming it. The
+     * production readers above degrade to "none" on any error, which would hide an API change; the interop test calls this to fail loudly instead.
+     */
+    public static void verifyContract(MinecraftServer server, UUID player) throws ReflectiveOperationException {
+        Object data = Class.forName("io.github.alexpitcher.borderlink.persist.BorderLinkData").getMethod("get", MinecraftServer.class).invoke(null, server);
+        Object defs = data.getClass().getMethod("definitions").invoke(data);
+        Map<?, ?> countries = (Map<?, ?>) defs.getClass().getMethod("countries").invoke(defs);
+        for (Object c : countries.values()) {
+            c.getClass().getMethod("id").invoke(c); c.getClass().getMethod("displayName").invoke(c); c.getClass().getMethod("colour").invoke(c);
+        }
+        Object territory = data.getClass().getMethod("territory").invoke(data);
+        Object registry = territory.getClass().getMethod("map").invoke(territory);
+        for (Object r : (List<?>) registry.getClass().getMethod("regions").invoke(registry)) {
+            r.getClass().getMethod("dimension").invoke(r); r.getClass().getMethod("countryId").invoke(r);
+            Object rect = r.getClass().getMethod("rect").invoke(r);
+            for (String m : new String[] {"minX", "minZ", "maxX", "maxZ"}) rect.getClass().getMethod(m).invoke(rect);
+        }
+        Object admins = territory.getClass().getMethod("admins").invoke(territory);
+        admins.getClass().getMethod("countriesOf", UUID.class).invoke(admins, player);
+        Class.forName("io.github.alexpitcher.borderlink.admin.Authorization").getMethod("isAdmin", ServerPlayer.class);   // signature only: a real player is needed to call it
+    }
+
     /** BorderLink 1.x read through its own classes. A BorderLink that changes these accessors degrades to "none" rather than failing. */
     private static final class Reflective implements Directory {
         private Boolean present;
@@ -103,7 +126,7 @@ public final class BorderLinkCountries {
                 if (global) { for (Country c : all(server)) out.add(c.id()); return out; }
                 Object territory = data(server).getClass().getMethod("territory").invoke(data(server));
                 Object admins = territory.getClass().getMethod("admins").invoke(territory);
-                @SuppressWarnings("unchecked") Set<String> mine = (Set<String>) admins.getClass().getMethod("countriesOf", UUID.class).invoke(admins, player.getUUID());
+                @SuppressWarnings("unchecked") Set<String> mine = (Set<String>) admins.getClass().getMethod("countriesOf", UUID.class).invoke(admins, player);
                 out.addAll(mine);
                 return out;
             } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {

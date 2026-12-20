@@ -98,3 +98,14 @@ tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 tasks.matching { it.name == 'runGameTestServer' }.configureEach {
     doFirst { delete project.file('run-gametest/world') }
 }
+
+// Optional interop run: -PborderlinkJar=<path to a BorderLink production jar> puts the real BorderLink into the dev runtime (deobfuscated like MTR)
+// and tells the GameTests to expect it. Never part of the shipped jar and never a compile dependency; CI builds that jar from the SHA in ci/borderlink.sha.
+if (project.hasProperty('borderlinkJar')) {
+    def blDir = layout.buildDirectory.dir('borderlink-lib').get().asFile
+    blDir.mkdirs()
+    java.nio.file.Files.copy(file(project.property('borderlinkJar')).toPath(), new File(blDir, 'borderlink-ci.jar').toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+    repositories { flatDir { dirs blDir } }
+    dependencies { runtimeOnly fg.deobf('local:borderlink:ci') }
+    tasks.matching { it.name == 'runGameTestServer' }.configureEach { systemProperty 'railwaylink.expectBorderLink', 'true' }
+}
