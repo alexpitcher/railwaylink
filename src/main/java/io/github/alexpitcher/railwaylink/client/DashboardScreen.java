@@ -609,6 +609,21 @@ public final class DashboardScreen extends Screen {
                     for (JsonElement r : arr(pj, "routes")) rs.append(rs.length() == 0 ? "" : ", ").append(r.getAsString());
                     note("Platform " + s(pj, "name") + (rs.length() == 0 ? ": no routes" : ": " + rs), Palette.TEXT);
                 }
+                // who actually runs trains here: the owners of the routes that call at this station (others shown as 'another company')
+                var runners = new java.util.TreeSet<String>(); boolean unowned = false;
+                var calling = new java.util.HashSet<String>();
+                for (JsonElement pe : arr(sj, "platforms")) for (JsonElement r : arr(pe.getAsJsonObject(), "routes")) calling.add(r.getAsString());
+                for (JsonElement re : arr(snap.has("map") ? snap.getAsJsonObject("map") : null, "routes")) {
+                    var rj = re.getAsJsonObject();
+                    if (!calling.contains(s(rj, "name"))) continue;
+                    if (rj.has("owner")) { var ro = operator(s(rj, "owner")); runners.add(ro == null ? s(rj, "owner") : s(ro, "name")); }
+                    else if (rj.has("taken")) runners.add("Another company"); else unowned = true;
+                }
+                if (!runners.isEmpty() || unowned) {
+                    head(insp, "Trains run by");
+                    for (String rn : runners) add(insp, rn, Palette.TEXT);
+                    if (unowned) add(insp, "Unclaimed routes", Palette.TEXT_DIM);
+                }
             }
         }
         if (selKind.equals("station")) {
