@@ -172,6 +172,13 @@ public final class DashboardScreen extends Screen {
     /** Showcase: every row of the list and the inspector whose words are cut short with an ellipsis. */
     public List<String> showcaseClippedRows() { var out = new ArrayList<String>(); out.addAll(list.clipped()); out.addAll(insp.clipped()); return out; }
 
+    /** Showcase (input contract): drive the wheel and the pointer where the map would be, and read what changed. */
+    public boolean showcaseMapShown() { return mapShown(); }
+    public double showcaseMapScale() { return view.scale(); }
+    public boolean showcaseScrollAtMapCentre(double delta) { return mouseScrolled(view.viewX() + view.viewWidth() * 0.6, view.viewY() + view.viewHeight() * 0.8, delta); }
+    public boolean showcaseReleaseMapCentre() { return mouseReleased(view.viewX() + view.viewWidth() * 0.6, view.viewY() + view.viewHeight() * 0.8, 0); }
+    public boolean showcaseWide() { return wide; }
+
     /** Showcase: the labels of the buttons in the inspector, in order, and a real mouse click on the first whose label starts with the given text. */
     public List<String> showcaseInspectorButtons() { var out = new ArrayList<String>(); for (Row r : insp.rows) for (Button b : r.buttons) out.add(b.getMessage().getString()); return out; }
     public boolean showcaseClickInspectorButton(String labelStart) {
@@ -184,6 +191,9 @@ public final class DashboardScreen extends Screen {
     public boolean showcaseMessageOk() { return messageOk; }
     public String showcaseSelectionKey() { return selKind + ":" + selId; }
     public String showcaseSendTagged(JsonObject o) { send(o); return Jx.str(o, "rid"); }
+    /** Showcase: how many track lines the map would draw now, under the current country scope. */
+    public int showcaseVisibleLines() { return visibleLines().size(); }
+
     /** Showcase: for each departure row in the inspector, "state: Button, Button", read from what is actually drawn. */
     public List<String> showcaseDepartureActions() {
         var out = new ArrayList<String>();
@@ -195,6 +205,10 @@ public final class DashboardScreen extends Screen {
         }
         return out;
     }
+    /** Showcase: whether the country selector is on screen. */
+    public boolean showcaseCountrySelectorShown() { return countryBox != null; }
+    /** Showcase: sets Admin view as its button does. */
+    public boolean showcaseAdminView(boolean on) { boolean was = adminView; if (was != on) { adminView = on; AdminViewPref.save(adminView); curOperator = null; selKind = ""; selId = ""; send(req("refresh")); } return was; }
     public void showcaseClear() { selKind = ""; selId = ""; insp.scroll = 0; rebuild(); }
     public void showcaseLayers(boolean open) { layersOpen = open; rebuild(); }
     /** Showcase: on narrow screens the map and the details are alternate views; show the map (the Layers menu lives there). */
@@ -477,6 +491,24 @@ public final class DashboardScreen extends Screen {
         return o != null && inScope(o);
     }
 
+    /** The track lines the map draws: each is a route, and it follows the same country scope as the route it draws (a line with no route in the snapshot is not drawn under a country). */
+    private List<JsonObject> visibleLines() {
+        var out = new ArrayList<JsonObject>();
+        if (!snap.has("map")) return out;
+        var map = snap.getAsJsonObject("map");
+        var routes = new java.util.HashMap<String, JsonObject>();
+        for (JsonElement e : arr(map, "routes")) { var r = e.getAsJsonObject(); routes.put(s(r, "hex"), r); }
+        for (JsonElement e : arr(map, "lines")) {
+            var l = e.getAsJsonObject();
+            if (countryScope.isEmpty()) { out.add(l); continue; }
+            var r = routes.get(s(l, "route"));
+            if (r == null || !assetInScope(r)) continue;
+            if (countryScope.equals("@intl") && !s(r, "scope").equals("international")) continue;
+            out.add(l);
+        }
+        return out;
+    }
+
     private boolean hasInternational(JsonObject o) { for (JsonElement r : arr(o, "routes")) if (s(r.getAsJsonObject(), "scope").equals("international")) return true; return false; }
 
     private boolean bl() { return snap.has("borderlink") && Jx.bool(snap.getAsJsonObject("borderlink"), "available"); }
@@ -485,9 +517,10 @@ public final class DashboardScreen extends Screen {
     private List<String[]> scopes() {
         List<String[]> out = new ArrayList<>();
         out.add(new String[]{"", "All"});
+        if (!bl()) { countryScope = ""; return out; }   // countries come from BorderLink: without it there is nothing to choose between, so no selector is drawn
         boolean member = false, standalone = false;
         for (JsonElement e : arr(snap, "operators")) { var o = e.getAsJsonObject(); if (!s(o, "role").equals("SERVER_ADMIN")) member = true; if (s(o, "country").isEmpty()) standalone = true; }
-        if (member && (admin() || bl())) out.add(new String[]{"@mine", "My companies"});
+        if (member) out.add(new String[]{"@mine", "My companies"});
         if (bl()) {
             for (JsonElement e : arr(snap.getAsJsonObject("borderlink"), "countries")) out.add(new String[]{s(e.getAsJsonObject(), "id"), s(e.getAsJsonObject(), "name")});
             if (standalone) out.add(new String[]{"@none", "No country"});
@@ -508,6 +541,9 @@ public final class DashboardScreen extends Screen {
         list.rows.add(r);
         return r;
     }
+
+    /** On narrow screens the map and the inspector take turns in the same space. Only a map that is on screen may take clicks, drags and the wheel. */
+    private boolean mapShown() { return wide || !showDetails; }
 
     /** The companies the viewer may act for, the one they are currently working in first. Every ownership action offers each of these by name instead of silently using one. */
     private List<JsonObject> actingCompanies() {
@@ -733,7 +769,7 @@ public final class DashboardScreen extends Screen {
         if (manage) {
             Row r = add(insp, "", 0);
             btn(r, "Edit", 40, b -> minecraft.setScreen(new CompanyForm(this, o)));
-            if (admin()) btn(r, "Delete", 46, b -> minecraft.setScreen(new ConfirmScreen(yes -> { minecraft.setScreen(this); if (yes) { var q = req("operator_delete"); q.addProperty("operator", id); send(q); selKind = ""; } }, Component.literal("Delete " + s(o, "name") + "?"), Component.literal("Its depots and stations become unassigned again. Agreements and scheduled operations of this company are removed."))));
+            btn(r, "Delete", 46, b -> minecraft.setScreen(new ConfirmScreen(yes -> { minecraft.setScreen(this); if (yes) { var q = req("operator_delete"); q.addProperty("operator", id); send(q); selKind = ""; } }, Component.literal("Delete " + s(o, "name") + "?"), Component.literal("Its depots, stations and routes become unassigned again and its agreements and scheduled operations are removed. Trains already running are not stopped."))));
         }
     }
 
@@ -1018,8 +1054,8 @@ public final class DashboardScreen extends Screen {
         }
         if (snap.has("map")) {
             var map = snap.getAsJsonObject("map");
-            if (!unassignedOnly && showTracks) for (JsonElement e : arr(map, "lines")) {
-                var l = e.getAsJsonObject(); var xz = l.getAsJsonArray("xz"); int rgb = Palette.opaque(ji(l, "rgb"));
+            if (!unassignedOnly && showTracks) for (var l : visibleLines()) {
+                var xz = l.getAsJsonArray("xz"); int rgb = Palette.opaque(ji(l, "rgb"));
                 for (int i = 0; i + 3 < xz.size(); i += 2) line(g, view.toScreenX(num(xz.get(i))), view.toScreenY(num(xz.get(i + 1))), view.toScreenX(num(xz.get(i + 2))), view.toScreenY(num(xz.get(i + 3))), rgb);
             }
             var placed = new java.util.ArrayList<int[]>();
@@ -1137,8 +1173,8 @@ public final class DashboardScreen extends Screen {
         if (countryBox != null && countryBox.popupClick(mx, my, height)) return true;   // an open country list takes the click first and nothing behind it sees it
         if (super.mouseClicked(mx, my, button)) return true;
         // an open Layers menu closes on any click that is not on it; a click on the map that only dismisses it does nothing else
-        if (layersOpen) { layersOpen = false; rebuild(); if (view.inViewport(mx, my)) return true; }
-        if (view.inViewport(mx, my)) { panning = true; pressX = mx; pressY = my; moved = false; return true; }
+        if (layersOpen) { layersOpen = false; rebuild(); if (mapShown() && view.inViewport(mx, my)) return true; }
+        if (mapShown() && view.inViewport(mx, my)) { panning = true; pressX = mx; pressY = my; moved = false; return true; }
         for (Pane p : List.of(list, insp)) if (p.contains(mx, my)) { Row r = p.at(mx, my); if (r != null && r.click != null) { if (r.toggle != null && r.arrow > 0 && mx >= p.arrowX(r) - 2 && mx < p.arrowX(r) + 12) r.toggle.run(); else r.click.run(); return true; } }
         return false;
     }
@@ -1159,7 +1195,7 @@ public final class DashboardScreen extends Screen {
 
     @Override public boolean mouseScrolled(double mx, double my, double delta) {
         if (countryBox != null && countryBox.popupScroll(mx, my, delta, height)) return true;
-        if (view.inViewport(mx, my)) { view.zoomAt(mx, my, delta > 0 ? 1.25 : 1 / 1.25); return true; }
+        if (mapShown() && view.inViewport(mx, my)) { view.zoomAt(mx, my, delta > 0 ? 1.25 : 1 / 1.25); return true; }
         for (Pane p : List.of(list, insp)) if (p.contains(mx, my)) { p.scroll -= (int) Math.signum(delta) * ROW * 2; p.place(); return true; }
         return super.mouseScrolled(mx, my, delta);
     }

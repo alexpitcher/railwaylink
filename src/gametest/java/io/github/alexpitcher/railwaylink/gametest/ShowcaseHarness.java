@@ -311,6 +311,29 @@ public final class ShowcaseHarness {
     }
 
     /**
+     * #160: below 520 logical pixels the inspector replaces the map in the same space. The hidden map must not start a pan, select an asset or zoom when the
+     * pointer is over the inspector. Real mouse events at the spot where the map would be.
+     */
+    private static void checkHiddenMapTakesNoInput() {
+        var sc = screen();
+        if (sc == null) { failure = "hidden map input: the dashboard is not open"; return; }
+        if (sc.showcaseWide()) { failure = "hidden map input: GUI scale 4 did not give a narrow layout, so the check could not run"; return; }
+        boolean details = sc.showcaseDetailsShown();
+        sc.showcaseMapView(false);
+        if (sc.showcaseMapShown()) { failure = "hidden map input: the map is still shown with the details open"; return; }
+        String sel = sc.showcaseSelection();
+        double scale = sc.showcaseMapScale();
+        sc.showcaseClickMapCentre();
+        if (sc.showcasePanning()) { failure = "hidden map input: a click on the inspector started a pan of the hidden map"; return; }
+        sc.showcaseReleaseMapCentre();
+        if (!sc.showcaseSelection().equals(sel)) { failure = "hidden map input: a click on the inspector selected an asset on the hidden map: " + sel + " -> " + sc.showcaseSelection(); return; }
+        sc.showcaseScrollAtMapCentre(1);
+        if (sc.showcaseMapScale() != scale) { failure = "hidden map input: scrolling over the inspector zoomed the hidden map (" + scale + " -> " + sc.showcaseMapScale() + ")"; return; }
+        sc.showcaseMapView(!details);
+        LOG.info("hidden map input: ok");
+    }
+
+    /**
      * #92: a network far bigger than the two-company fixture. SYNTHETIC: the snapshot is the live one with its first company cloned into 14 companies of 8
      * stations, 5 routes and 3 depots each, so this proves layout and state handling (rows, scrolling, search, state kept across a refresh), not a real MTR network.
      */
@@ -393,6 +416,8 @@ public final class ShowcaseHarness {
         LOG.info("first run: guidance appears once");
     }
 
+    private static int lineCountAll;
+
     /** Workstream 2: a departure offers only the actions that can apply to its state. */
     private static void checkDepartureActionsMatchState() {
         var sc = screen();
@@ -410,6 +435,8 @@ public final class ShowcaseHarness {
         }
         LOG.info("departure actions: {} rows match their state", rows.size());
     }
+
+    private static boolean adminViewWas;
 
     private static void script() {
         job(60, () -> {
@@ -433,6 +460,18 @@ public final class ShowcaseHarness {
         job(2, () -> act("{\"type\":\"operator_create\",\"id\":\"red-line\",\"name\":\"Red Express\",\"colour\":" + 0xE5484D + "}"));
         job(60, () -> {});
         shoot("03_companies_created");
+        // Without BorderLink there are no countries: no selector is drawn, even for a server admin with Admin view on (who used to get "Country: All")
+        job(2, () -> { var sc = screen(); if (sc != null) adminViewWas = sc.showcaseAdminView(true); });
+        job(40, () -> {});
+        job(2, () -> {
+            var sc = screen();
+            if (sc == null) { failure = "country selector: the dashboard is not open"; return; }
+            if (sc.showcaseCountrySelectorShown()) failure = "country selector: shown with BorderLink absent (Admin view on)";
+            else if (!sc.showcaseCountryScope().isEmpty()) failure = "country selector: a country scope is active with BorderLink absent: " + sc.showcaseCountryScope();
+        });
+        shoot("03b_no_country_selector_without_borderlink");
+        job(2, () -> { var sc = screen(); if (sc != null) sc.showcaseAdminView(adminViewWas); });
+        job(40, () -> {});
         job(2, () -> server(() -> {
             var reg = io.github.alexpitcher.railwaylink.ServerState.operators();
             String dim = fixture.sim.dimension;
@@ -514,6 +553,10 @@ public final class ShowcaseHarness {
         job(2, ShowcaseHarness::checkTreeClickSplit);
         job(10, () -> {});
         job(2, ShowcaseHarness::checkLayersDismissal);
+        job(2, () -> { mc().options.guiScale().set(4); mc().resizeDisplay(); });
+        job(40, () -> {});
+        job(2, ShowcaseHarness::checkHiddenMapTakesNoInput);
+        job(10, () -> {});
         job(10, () -> {});
         job(2, () -> { var sc = screen(); if (sc != null) { LIVE = sc.showcaseLiveSnapshot().deepCopy(); sc.showcaseFreeze(true); sc.showcaseUpdate(snapReply(syntheticLarge(LIVE))); sc.showcaseExpandAll(); } });
         job(20, () -> {});
@@ -531,8 +574,13 @@ public final class ShowcaseHarness {
         job(2, () -> screen().showcaseTab("staff"));
         job(20, () -> {});
         shoot("08d_company_staff");
-        job(2, () -> screen().showcaseCountry("fr"));
+        job(2, () -> { var all = screen().showcaseVisibleLines(); lineCountAll = all; screen().showcaseCountry("fr"); });
         job(20, () -> {});
+        job(2, () -> {
+            int fr = screen().showcaseVisibleLines();
+            if (lineCountAll > 0 && fr >= lineCountAll) failure = "route lines: under the France scope the map still draws " + fr + " of " + lineCountAll + " track lines, including routes that are not French";
+            else LOG.info("route lines: {} track lines drawn for all, {} under France", lineCountAll, fr);
+        });
         shoot("09_country_filtered");
         job(2, () -> mc().setScreen(null));
         // the physical control-room console: placed, set up for Blue Line, sat at, then each monitor focused
