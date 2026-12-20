@@ -425,10 +425,15 @@ public final class DashboardScreen extends Screen {
     private void checklist() {
         var un = snap.has("unassigned") ? snap.getAsJsonObject("unassigned") : new JsonObject();
         int companies = arr(snap, "operators").size(), d = arr(un, "depots").size(), st = arr(un, "stations").size(), rt = arr(un, "routes").size();
+        int owned = 0; for (JsonElement e : arr(snap, "operators")) { var o = e.getAsJsonObject(); owned += arr(o, "stations").size() + arr(o, "routes").size() + arr(o, "depots").size(); }
+        boolean anyAssets = d + st + rt + owned > 0;
+        step("Build stations, a depot and a route in MTR", anyAssets);
         step("Found a company", companies > 0);
+        if (anyAssets) {
         step(d > 0 ? "Claim depots (" + d + " left)" : "Claim depots", d == 0 && companies > 0);
         step(st > 0 ? "Claim stations (" + st + " left)" : "Claim stations", st == 0 && companies > 0);
         step(rt > 0 ? "Claim routes (" + rt + " left)" : "Claim routes", rt == 0 && companies > 0);
+        }
         add(insp, "", 0);
         note(companies == 0 ? "Press Found a company at the bottom left of the list." : "Pick a company, then click a grey item on the map or in the list and press Claim.", Palette.TEXT_DIM);
     }
@@ -786,8 +791,8 @@ public final class DashboardScreen extends Screen {
         if (over) {
             String pos = "X " + Math.round(view.toWorldX(mx)) + "  Z " + Math.round(view.toWorldZ(my));
             int pw = font.width(pos) + 6;
-            g.fill(mapX + mapW / 2 - pw / 2, mapY + 3, mapX + mapW / 2 + pw / 2, mapY + 15, 0xCC0B0F14);
-            g.drawString(font, pos, mapX + mapW / 2 - pw / 2 + 3, mapY + 5, Palette.TEXT_DIM, false);
+            g.fill(mapX + mapW / 2 - pw / 2, mapY + mapH - 16, mapX + mapW / 2 + pw / 2, mapY + mapH - 4, 0xCC0B0F14);
+            g.drawString(font, pos, mapX + mapW / 2 - pw / 2 + 3, mapY + mapH - 14, Palette.TEXT_DIM, false);
         }
         if (mapW > 200) {
             long bar = view.gridStep(64); int bw = (int) Math.max(8, view.toScreenX(bar) - view.toScreenX(0));
