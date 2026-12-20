@@ -824,7 +824,8 @@ public final class DashboardScreen extends Screen {
         if (owned) { var ow = operator(s(a, "owner")); add(insp, "Owner: " + (ow == null ? s(a, "owner") : s(ow, "name")), Palette.TEXT_DIM); }
         else if (taken) add(insp, "Owned by another company.", Palette.TEXT_DIM);
         else note("Unassigned: no company owns it yet.", Palette.WARN);
-        if (taken && selKind.equals("station")) {
+        // A station someone else owns can be asked for by each of the viewer's other companies, whether or not the owner's identity is hidden from them: managing both companies grants neither access to the other's station.
+        if ((taken || owned) && selKind.equals("station")) {
             for (var rco : actingCompanies()) {
                 if (!mine(rco) || s(rco, "id").equals(s(a, "owner"))) continue;
                 tip(btn(add(insp, "", 0), forLabel("Request access", rco), Math.min(insp.w - 6, 190), b -> { var q = req("access_request"); q.addProperty("kind", "platform"); q.addProperty("requester", s(rco, "id")); q.addProperty("station", selId); q.addProperty("hours", 720); send(q); }),
