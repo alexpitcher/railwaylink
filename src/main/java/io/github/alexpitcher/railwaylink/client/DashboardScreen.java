@@ -122,8 +122,9 @@ public final class DashboardScreen extends Screen {
 
     /** A small filled triangle, as BorderLink draws its expanders: pointing down when open, right when closed. */
     private static void drawArrow(GuiGraphics g, int x, int y, boolean down, int rgb) {
-        if (down) { for (int i = 0; i < 4; i++) g.fill(x + i, y + 2 + i, x + 8 - i, y + 3 + i, rgb); }
-        else { for (int i = 0; i < 4; i++) g.fill(x + 2 + i, y + i, x + 3 + i, y + 8 - i, rgb); }
+        // both are 7 px across their long side and centred on the same point (x + 4, y + 4), so opening a menu or a tree row swaps one for the other without it jumping or changing size
+        if (down) { for (int i = 0; i < 4; i++) g.fill(x + i, y + 2 + i, x + 7 - i, y + 3 + i, rgb); }
+        else { for (int i = 0; i < 4; i++) g.fill(x + 2 + i, y + 1 + i, x + 3 + i, y + 8 - i, rgb); }
     }
     private String ellipsis(String t, int w) { return font.width(t) <= w ? t : font.plainSubstrByWidth(t, Math.max(0, w - font.width("...")), false) + "..."; }
 
@@ -303,7 +304,7 @@ public final class DashboardScreen extends Screen {
             var layersBtn = new Button(mapX + 4, mapY + 4, 74, 16, Component.literal("Layers"), b -> { layersOpen = !layersOpen; rebuild(); }, java.util.function.Supplier::get) {
                 // label left-aligned with padding, disclosure triangle right-aligned with its own gap: the two never touch
                 @Override protected void renderScrollingString(GuiGraphics g, net.minecraft.client.gui.Font f, int inset, int colour) { g.drawString(f, getMessage(), getX() + 8, getY() + (getHeight() - 8) / 2, colour); }
-                @Override public void renderWidget(GuiGraphics g, int mx, int my, float pt) { super.renderWidget(g, mx, my, pt); drawArrow(g, getX() + getWidth() - 16, getY() + 5, layersOpen, 0xFFFFFFFF); }
+                @Override public void renderWidget(GuiGraphics g, int mx, int my, float pt) { super.renderWidget(g, mx, my, pt); drawArrow(g, getX() + getWidth() - 16, getY() + (getHeight() - 8) / 2, layersOpen, 0xFFFFFFFF); }
             };
             layersBtn.setTooltip(Tooltip.create(Component.literal("Choose what the map shows")));
             addRenderableWidget(layersBtn);
