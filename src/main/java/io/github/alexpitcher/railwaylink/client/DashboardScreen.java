@@ -148,6 +148,13 @@ public final class DashboardScreen extends Screen {
     public void showcaseExpandAll() { for (JsonElement e : arr(snap, "operators")) { String id = s(e.getAsJsonObject(), "id"); expanded.add("op:" + id); for (String k : new String[]{"station", "route", "depot"}) expanded.add("grp:" + id + ":" + k); } rebuild(); }
     /** Presses the inspector's Assign button for the selected asset, the same call the button makes. */
     public void showcaseAssign(String operatorId) { var co = operator(operatorId); if (co != null) assign("asset_assign", co); }
+    /** Showcase (input contract): drive the wheel and the pointer where the map would be, and read what changed. */
+    public boolean showcaseMapShown() { return mapShown(); }
+    public double showcaseMapScale() { return view.scale(); }
+    public boolean showcaseScrollAtMapCentre(double delta) { return mouseScrolled(view.viewX() + view.viewWidth() * 0.6, view.viewY() + view.viewHeight() * 0.8, delta); }
+    public boolean showcaseReleaseMapCentre() { return mouseReleased(view.viewX() + view.viewWidth() * 0.6, view.viewY() + view.viewHeight() * 0.8, 0); }
+    public boolean showcaseWide() { return wide; }
+
     /** Showcase: the labels of the buttons in the inspector, in order, and a real mouse click on the first whose label starts with the given text. */
     public List<String> showcaseInspectorButtons() { var out = new ArrayList<String>(); for (Row r : insp.rows) for (Button b : r.buttons) out.add(b.getMessage().getString()); return out; }
     public boolean showcaseClickInspectorButton(String labelStart) {
@@ -496,6 +503,9 @@ public final class DashboardScreen extends Screen {
         list.rows.add(r);
         return r;
     }
+
+    /** On narrow screens the map and the inspector take turns in the same space. Only a map that is on screen may take clicks, drags and the wheel. */
+    private boolean mapShown() { return wide || !showDetails; }
 
     /** The companies the viewer may act for, the one they are currently working in first. Every ownership action offers each of these by name instead of silently using one. */
     private List<JsonObject> actingCompanies() {
@@ -1120,8 +1130,8 @@ public final class DashboardScreen extends Screen {
         if (countryBox != null && countryBox.popupClick(mx, my, height)) return true;   // an open country list takes the click first and nothing behind it sees it
         if (super.mouseClicked(mx, my, button)) return true;
         // an open Layers menu closes on any click that is not on it; a click on the map that only dismisses it does nothing else
-        if (layersOpen) { layersOpen = false; rebuild(); if (view.inViewport(mx, my)) return true; }
-        if (view.inViewport(mx, my)) { panning = true; pressX = mx; pressY = my; moved = false; return true; }
+        if (layersOpen) { layersOpen = false; rebuild(); if (mapShown() && view.inViewport(mx, my)) return true; }
+        if (mapShown() && view.inViewport(mx, my)) { panning = true; pressX = mx; pressY = my; moved = false; return true; }
         for (Pane p : List.of(list, insp)) if (p.contains(mx, my)) { Row r = p.at(mx, my); if (r != null && r.click != null) { if (r.toggle != null && r.arrow > 0 && mx >= p.arrowX(r) - 2 && mx < p.arrowX(r) + 12) r.toggle.run(); else r.click.run(); return true; } }
         return false;
     }
@@ -1142,7 +1152,7 @@ public final class DashboardScreen extends Screen {
 
     @Override public boolean mouseScrolled(double mx, double my, double delta) {
         if (countryBox != null && countryBox.popupScroll(mx, my, delta, height)) return true;
-        if (view.inViewport(mx, my)) { view.zoomAt(mx, my, delta > 0 ? 1.25 : 1 / 1.25); return true; }
+        if (mapShown() && view.inViewport(mx, my)) { view.zoomAt(mx, my, delta > 0 ? 1.25 : 1 / 1.25); return true; }
         for (Pane p : List.of(list, insp)) if (p.contains(mx, my)) { p.scroll -= (int) Math.signum(delta) * ROW * 2; p.place(); return true; }
         return super.mouseScrolled(mx, my, delta);
     }
