@@ -281,6 +281,15 @@ public final class DashboardScreen extends Screen {
                 }
             }
         }
+        if (showMap && snap.has("operators") && arr(snap, "operators").size() == 0 && !emptyDismissed) {
+            int ecw = Math.min(300, mapW - 20), cx = mapX + (mapW - ecw) / 2, cy = mapY + mapH / 2 - 50;
+            var close = new Button(cx + ecw - 18, cy + 4, 14, 14, Component.literal("Close"), b -> { emptyDismissed = true; rebuild(); }, java.util.function.Supplier::get) {
+                @Override protected void renderScrollingString(GuiGraphics g, net.minecraft.client.gui.Font f, int inset, int colour) {}
+                @Override public void renderWidget(GuiGraphics g, int mx, int my, float pt) { super.renderWidget(g, mx, my, pt); int c = isHoveredOrFocused() ? 0xFFFF5555 : 0xFFFFFFFF; for (int i = 0; i < 6; i++) { g.fill(getX() + 4 + i, getY() + 4 + i, getX() + 5 + i, getY() + 5 + i, c); g.fill(getX() + 9 - i, getY() + 4 + i, getX() + 10 - i, getY() + 5 + i, c); } }
+            };
+            close.setTooltip(Tooltip.create(Component.literal("Dismiss. You can found a company any time from the list.")));
+            addRenderableWidget(close);
+        }
         int bw = Math.max(54, Math.min(80, width / 8));
         addRenderableWidget(Button.builder(Component.literal("Close"), b -> onClose()).bounds(width - MARGIN - bw, height - BOTTOM, bw, 20).build());
         if (isServerAdmin() && snap.has("adminView")) addRenderableWidget(Button.builder(Component.literal(adminView ? "Admin view: on" : "Admin view: off").withStyle(adminView ? net.minecraft.ChatFormatting.YELLOW : net.minecraft.ChatFormatting.WHITE), b -> { adminView = !adminView; AdminViewPref.save(adminView); curOperator = null; selKind = ""; selId = ""; send(req("refresh")); }).bounds(width - MARGIN - bw - 4 - 110, height - BOTTOM, 110, 20).tooltip(Tooltip.create(Component.literal(adminView ? "Showing every company. Press to see only your own." : "Showing only your own companies. Press to see every company as a server admin."))).build());
@@ -478,7 +487,6 @@ public final class DashboardScreen extends Screen {
         add(insp, "Running now", running > 0 ? Palette.OK : Palette.TEXT_DIM).right(String.valueOf(running));
         if (unclaimed > 0 && canClaim()) add(insp, "Unclaimed", Palette.WARN).right(String.valueOf(unclaimed));
         if (waiting > 0) add(insp, "Access requests waiting", Palette.WARN).right(String.valueOf(waiting));
-        note("Select a company, station, route or depot in the list or on the map.", Palette.TEXT_DIM);
     }
 
     /** The first-run path, step by step, with what is still to do counted from the live snapshot. */
@@ -497,7 +505,7 @@ public final class DashboardScreen extends Screen {
         step(rt > 0 ? "Claim routes (" + rt + " left)" : "Claim routes", rt == 0 && companies > 0);
         }
         add(insp, "", 0);
-        note(companies == 0 ? "Press Found a company at the bottom left of the list." : "Pick a company, then click a grey item on the map or in the list and press Claim.", Palette.TEXT_DIM);
+        note(companies == 0 ? "Found a company to begin." : "Pick a company, then claim a grey item.", Palette.TEXT_DIM);
     }
 
     private void step(String text, boolean done) { add(insp, text, done ? Palette.OK : Palette.TEXT).check(done); }
@@ -505,7 +513,7 @@ public final class DashboardScreen extends Screen {
     /** A bound workstation cannot assign anything; it tells the player what is missing and who can fix it. */
     private void setupHint(JsonObject o) {
         note("This company has no depots, stations or routes yet.", Palette.WARN);
-        note(canClaim() ? "Click a grey item on the map or in the list and press Claim." : "A company administrator claims them from a Railway Administration block.", Palette.TEXT_DIM);
+        note(canClaim() ? "Select a grey item and press Claim." : "A company administrator claims them.", Palette.TEXT_DIM);
     }
 
     private String tab = "info";   // info | assets | deals | staff: one inspector, shared selection, the tab is only which part of the company is shown
@@ -569,7 +577,7 @@ public final class DashboardScreen extends Screen {
             for (JsonElement e : arr(o, keys[k])) { var a = e.getAsJsonObject(); final String kind = kinds[k], hex = s(a, "hex"); insp.rows.add(new Row(s(a, "name"), Palette.TEXT, ji(o, "colour"), () -> selectAsset(kind, hex), false, false)); }
         }
         if (canClaim() && Jx.bool(o, "canManage")) {
-            note("Click a grey item on the map or in the list to claim it, or take everything at once.", Palette.TEXT_DIM);
+            note("Select a grey item to claim it, or take everything.", Palette.TEXT_DIM);
             tip(btn(add(insp, "", 0), "Claim everything unclaimed", Math.min(insp.w - 6, 170), b -> { var q = req("asset_adopt_all"); q.addProperty("operator", s(o, "id")); send(q); }), "Take every depot, station and route nobody owns yet in this dimension");
         }
     }
@@ -658,7 +666,7 @@ public final class DashboardScreen extends Screen {
                 else { add(insp, "Claim it for:", Palette.TEXT_DIM); for (JsonElement oe : arr(snap, "operators")) { var oo = oe.getAsJsonObject(); if (!Jx.bool(oo, "canManage")) continue; btn(add(insp, "", 0), s(oo, "name"), Math.min(insp.w - 6, 130), b -> assign("asset_assign", oo)); } }
             } else if (owned) {
                 var co = operator(s(a, "owner"));
-                if (co != null && Jx.bool(co, "canManage")) tip(btn(add(insp, "", 0), "Release", 60, b -> assign("asset_unassign", co)), "Take this away from " + s(co, "name") + " (it becomes unassigned)");
+                if (co != null && Jx.bool(co, "canManage")) tip(btn(add(insp, "", 0), "Unassign", 60, b -> assign("asset_unassign", co)), "Take this away from " + s(co, "name") + " (it becomes unassigned)");
             }
         }
         if (selKind.equals("station")) {
@@ -974,10 +982,12 @@ public final class DashboardScreen extends Screen {
         if (wide || showDetails) insp.draw(g, mx, my);
         if (!snap.has("operators")) g.drawCenteredString(font, "Loading from the server...", mapX + mapW / 2, mapY + mapH / 2, Palette.TEXT_DIM);
         else if (!Jx.bool(snap, "mtrAvailable")) g.drawCenteredString(font, "MTR has no data for this dimension yet.", mapX + mapW / 2, mapY + 30, Palette.WARN);
-        else if (arr(snap, "operators").size() == 0) emptyCard(g);
+        else if (arr(snap, "operators").size() == 0 && !emptyDismissed) emptyCard(g);
         if (!message.isEmpty()) g.drawString(font, font.plainSubstrByWidth(message, width - 120), MARGIN, height - BOTTOM + 6, messageOk ? Palette.OK : Palette.BAD);
         super.render(g, mx, my, pt);
     }
+
+    private boolean emptyDismissed;   // the first-run card was closed by the player; stays closed across refreshes
 
     private void emptyCard(GuiGraphics g) {
         int cw = Math.min(300, mapW - 20), cx = mapX + (mapW - cw) / 2, cy = mapY + mapH / 2 - 50;
@@ -988,7 +998,7 @@ public final class DashboardScreen extends Screen {
         g.drawCenteredString(font, t1, cx + cw / 2, cy + 8, Palette.TEXT);
         var unx = snap.has("unassigned") ? snap.getAsJsonObject("unassigned") : new JsonObject();
         boolean network = arr(unx, "depots").size() + arr(unx, "stations").size() + arr(unx, "routes").size() > 0;
-        String body = setup ? (network ? (canClaim() ? "Grey is unclaimed. Click a line, station or depot and press Claim, or pick a company's Assets tab and Claim everything unclaimed." : "Grey is unclaimed. Press Found a company (bottom left), then claim what it runs.")
+        String body = setup ? (network ? (canClaim() ? "Grey is unclaimed. Select it and press Claim." : "Grey is unclaimed. Found a company, then claim what it runs.")
                 : "There is no railway here yet. Build stations, a depot and a route with MTR first, then found a company.")
                 : "Ask an administrator of a company to add you, or ask the server owner. Nothing about other companies is shown here.";
         var lines = font.split(Component.literal(body), cw - 16);
