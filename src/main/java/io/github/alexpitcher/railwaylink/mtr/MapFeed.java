@@ -53,7 +53,7 @@ public final class MapFeed {
                 xz.add((int) c.getX());
                 xz.add((int) c.getZ());
             }
-            if (xz.size() >= 4) lines.add(new NetworkGeometry.Line(r.getColor() & 0xFFFFFF, xz.stream().mapToInt(Integer::intValue).toArray()));
+            if (xz.size() >= 4) lines.add(new NetworkGeometry.Line(r.getId(), r.getColor() & 0xFFFFFF, xz.stream().mapToInt(Integer::intValue).toArray()));
         }
         return new NetworkGeometry(List.copyOf(depots), List.copyOf(stations), List.copyOf(lines));
     }

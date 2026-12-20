@@ -405,6 +405,8 @@ public final class ShowcaseHarness {
         }
     }
 
+    private static int lineCountAll;
+
     /** Workstream 2: a departure offers only the actions that can apply to its state. */
     private static void checkDepartureActionsMatchState() {
         var sc = screen();
@@ -560,8 +562,13 @@ public final class ShowcaseHarness {
         job(2, () -> screen().showcaseTab("staff"));
         job(20, () -> {});
         shoot("08d_company_staff");
-        job(2, () -> screen().showcaseCountry("fr"));
+        job(2, () -> { var all = screen().showcaseVisibleLines(); lineCountAll = all; screen().showcaseCountry("fr"); });
         job(20, () -> {});
+        job(2, () -> {
+            int fr = screen().showcaseVisibleLines();
+            if (lineCountAll > 0 && fr >= lineCountAll) failure = "route lines: under the France scope the map still draws " + fr + " of " + lineCountAll + " track lines, including routes that are not French";
+            else LOG.info("route lines: {} track lines drawn for all, {} under France", lineCountAll, fr);
+        });
         shoot("09_country_filtered");
         job(2, () -> mc().setScreen(null));
         // the physical control-room console: placed, set up for Blue Line, sat at, then each monitor focused

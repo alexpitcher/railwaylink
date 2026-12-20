@@ -167,6 +167,9 @@ public final class DashboardScreen extends Screen {
     public boolean showcaseMessageOk() { return messageOk; }
     public String showcaseSelectionKey() { return selKind + ":" + selId; }
     public String showcaseSendTagged(JsonObject o) { send(o); return Jx.str(o, "rid"); }
+    /** Showcase: how many track lines the map would draw now, under the current country scope. */
+    public int showcaseVisibleLines() { return visibleLines().size(); }
+
     /** Showcase: for each departure row in the inspector, "state: Button, Button", read from what is actually drawn. */
     public List<String> showcaseDepartureActions() {
         var out = new ArrayList<String>();
@@ -469,6 +472,24 @@ public final class DashboardScreen extends Screen {
         if (!a.has("owner")) return countryScope.equals("@none");
         var o = operator(s(a, "owner"));
         return o != null && inScope(o);
+    }
+
+    /** The track lines the map draws: each is a route, and it follows the same country scope as the route it draws (a line with no route in the snapshot is not drawn under a country). */
+    private List<JsonObject> visibleLines() {
+        var out = new ArrayList<JsonObject>();
+        if (!snap.has("map")) return out;
+        var map = snap.getAsJsonObject("map");
+        var routes = new java.util.HashMap<String, JsonObject>();
+        for (JsonElement e : arr(map, "routes")) { var r = e.getAsJsonObject(); routes.put(s(r, "hex"), r); }
+        for (JsonElement e : arr(map, "lines")) {
+            var l = e.getAsJsonObject();
+            if (countryScope.isEmpty()) { out.add(l); continue; }
+            var r = routes.get(s(l, "route"));
+            if (r == null || !assetInScope(r)) continue;
+            if (countryScope.equals("@intl") && !s(r, "scope").equals("international")) continue;
+            out.add(l);
+        }
+        return out;
     }
 
     private boolean hasInternational(JsonObject o) { for (JsonElement r : arr(o, "routes")) if (s(r.getAsJsonObject(), "scope").equals("international")) return true; return false; }
@@ -1011,8 +1032,8 @@ public final class DashboardScreen extends Screen {
         }
         if (snap.has("map")) {
             var map = snap.getAsJsonObject("map");
-            if (!unassignedOnly && showTracks) for (JsonElement e : arr(map, "lines")) {
-                var l = e.getAsJsonObject(); var xz = l.getAsJsonArray("xz"); int rgb = Palette.opaque(ji(l, "rgb"));
+            if (!unassignedOnly && showTracks) for (var l : visibleLines()) {
+                var xz = l.getAsJsonArray("xz"); int rgb = Palette.opaque(ji(l, "rgb"));
                 for (int i = 0; i + 3 < xz.size(); i += 2) line(g, view.toScreenX(num(xz.get(i))), view.toScreenY(num(xz.get(i + 1))), view.toScreenX(num(xz.get(i + 2))), view.toScreenY(num(xz.get(i + 3))), rgb);
             }
             var placed = new java.util.ArrayList<int[]>();
