@@ -226,12 +226,14 @@ public final class AdminActions {
                 var skipped = new java.util.LinkedHashMap<String, Integer>();   // why each item was left alone, so a partial claim is not reported as complete
                 for (AssetRef ref : refs) {
                     String why = claims.refusal(ref);
-                    if (why == null && reg.assign(actor, id, ref, now) == Result.OK) taken++;
+                    boolean dry = req.has("dryRun") && req.get("dryRun").getAsBoolean();   // a preview: say what would happen, change nothing
+                    if (why == null && (dry || reg.assign(actor, id, ref, now) == Result.OK)) taken++;
                     else if (why != null && type.equals("asset_adopt")) skipped.merge(why, 1, Integer::sum);   // a route's own dependencies; "everything" skips what is simply not available
                 }
                 int left = skipped.values().stream().mapToInt(Integer::intValue).sum();
                 String tail = left == 0 ? "" : " Skipped " + left + ": " + skipped.entrySet().stream().limit(3).map(e -> e.getKey() + (e.getValue() > 1 ? " (" + e.getValue() + ")" : "")).collect(java.util.stream.Collectors.joining("; ")) + ".";
-                return result(taken > 0, taken == 0 ? "Nothing unclaimed to take." + tail : "Claimed " + taken + " item" + (taken == 1 ? "" : "s") + " for " + op.get().name() + "." + tail);
+                boolean preview = req.has("dryRun") && req.get("dryRun").getAsBoolean();
+                return result(taken > 0, taken == 0 ? "Nothing unclaimed to take." + tail : (preview ? "This claims " : "Claimed ") + taken + " item" + (taken == 1 ? "" : "s") + " for " + op.get().name() + "." + tail);
             }
             case "agreement_grant" -> {
                 String grantor = str(req, "grantor"), grantee = str(req, "grantee"), kind = str(req, "kind");

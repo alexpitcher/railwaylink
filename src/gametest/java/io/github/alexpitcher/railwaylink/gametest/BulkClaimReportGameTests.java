@@ -28,6 +28,11 @@ public class BulkClaimReportGameTests {
             reg.setMember("t", mine, boss, Role.ADMIN, 0);
             reg.assign("t", rival, new AssetRef(AssetRef.Kind.DEPOT, dim, depot.getId()), 0);   // part of what the route needs is already taken
             var v = new Viewer(boss, "boss", false, dim);
+            var routeRef = new AssetRef(AssetRef.Kind.ROUTE, dim, f.alphaRoute.getId());
+            var preview = DashboardService.act(v, JsonParser.parseString("{\"type\":\"asset_adopt\",\"dryRun\":true,\"operator\":\"" + mine + "\",\"hex\":\"" + f.alphaRoute.getHexId() + "\"}").getAsJsonObject());
+            String pm = preview.get("message").getAsString();
+            if (!pm.startsWith("This claims ") || !pm.contains("Skipped 1")) { h.fail("a preview says what it would claim and what it would skip: " + pm); return; }
+            if (reg.ownerOf(routeRef).isPresent()) { h.fail("a preview must not claim anything"); return; }
             var r = DashboardService.act(v, JsonParser.parseString("{\"type\":\"asset_adopt\",\"operator\":\"" + mine + "\",\"hex\":\"" + f.alphaRoute.getHexId() + "\"}").getAsJsonObject());
             String msg = r.get("message").getAsString();
             if (!r.get("ok").getAsBoolean() || !msg.startsWith("Claimed ")) { h.fail("the free parts are still claimed: " + r); return; }

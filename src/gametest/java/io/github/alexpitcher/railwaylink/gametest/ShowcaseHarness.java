@@ -226,9 +226,9 @@ public final class ShowcaseHarness {
         if (labels.stream().anyMatch(l -> l.equals("Claim") || l.equals("Claim it for:"))) { failure = "claim targets: a claim button does not say who it claims for: " + labels; return; }
         if (labels.stream().noneMatch(l -> l.startsWith("Claim for Blue"))) { failure = "claim targets: no button names Blue Line Rail: " + labels; return; }
         if (labels.stream().noneMatch(l -> l.startsWith("Claim for Red"))) { failure = "claim targets: no button names Red Express: " + labels; return; }
-        if (!sc.showcaseClickInspectorButton("Claim for Red")) { failure = "claim targets: a real click on 'Claim for Red Express' did nothing: " + labels; return; }
+        if (!sc.showcaseClickLastInspectorButton("  With depots")) { failure = "claim targets: a real click on Red Express's 'With depots and stations' did nothing: " + labels; return; }
         if (labels.stream().anyMatch(l -> l.endsWith("..."))) { failure = "claim targets: a button label is cut off with an ellipsis: " + labels; return; }
-        LOG.info("claim targets: buttons {} ; clicked the Red Express one", labels);
+        LOG.info("claim targets: buttons {} ; clicked the Red Express bulk one", labels);
     }
 
     /** #176: a station owned by another of the viewer's own companies can be asked for, by name; the request reaches the server, and nothing is granted by it. */
@@ -304,6 +304,23 @@ public final class ShowcaseHarness {
         }
         if (++accessWaits > 400) { failure = "request access: the server never recorded Blue Line Rail's request to Red Express"; return true; }
         return false;
+    }
+
+    private static int claimConfirmWaits;
+    /** #95: a bulk claim first shows what it would take and skip, and does nothing until the player answers Yes. */
+    private static boolean claimConfirmationIsOpen() {
+        if (failure != null) return true;
+        if (mc().screen instanceof net.minecraft.client.gui.screens.ConfirmScreen) return true;
+        if (++claimConfirmWaits > 200) { failure = "claim preview: pressing 'With depots and stations' did not open a confirmation"; return true; }
+        return false;
+    }
+
+    private static void answerYesToTheClaimConfirmation() {
+        if (failure != null) return;
+        if (!(mc().screen instanceof net.minecraft.client.gui.screens.ConfirmScreen cs)) { failure = "claim preview: the confirmation is gone before it was answered"; return; }
+        var map = screen() == null ? null : cs.children();
+        for (var w : cs.children()) if (w instanceof net.minecraft.client.gui.components.Button b && b.getMessage().getString().equals("Yes")) { b.onPress(); LOG.info("claim preview: confirmation shown, answered Yes"); return; }
+        failure = "claim preview: the confirmation has no Yes button";
     }
 
     private static boolean routeClaimedByRedExpress() {
@@ -596,6 +613,8 @@ public final class ShowcaseHarness {
         job(20, () -> {});
         shoot("06b_unassigned_route_inspector");
         job(2, ShowcaseHarness::checkClaimNamesItsTarget);
+        until(10, ShowcaseHarness::claimConfirmationIsOpen);
+        job(2, ShowcaseHarness::answerYesToTheClaimConfirmation);
         until(10, ShowcaseHarness::routeClaimedByRedExpress);
         job(40, () -> {});
         shoot("06c_route_assigned");

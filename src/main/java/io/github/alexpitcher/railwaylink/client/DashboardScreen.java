@@ -113,6 +113,7 @@ public final class DashboardScreen extends Screen {
     private int ridSeq;
     /** What each in-flight action request was about, by request id, so its reply is shown against that target. */
     private final java.util.Map<String, String> pendingTargets = new java.util.HashMap<>();
+    private final java.util.Map<String, JsonObject> previews = new java.util.HashMap<>();   // rid of a dry run -> the real request to send if the player confirms
     private static final int SUCCESS_MESSAGE_TICKS = 160;   // 8 s
     private String selKind = "", selId = "", curOperator;   // selKind: operator | depot | station
     private boolean unassignedOnly;
@@ -196,6 +197,13 @@ public final class DashboardScreen extends Screen {
         return n;
     }
     public List<String> showcaseInspectorButtons() { var out = new ArrayList<String>(); for (Row r : insp.rows) for (Button b : r.buttons) out.add(b.getMessage().getString()); return out; }
+    /** Showcase: a real click on the LAST visible inspector button whose label starts so (the buttons for several companies repeat a label; the last is the second company's). */
+    public boolean showcaseClickLastInspectorButton(String labelStart) {
+        Button hit = null;
+        for (Row r : insp.rows) for (Button b : r.buttons) if (b.getMessage().getString().startsWith(labelStart) && b.visible) hit = b;
+        return hit != null && mouseClicked(hit.getX() + hit.getWidth() / 2.0, hit.getY() + hit.getHeight() / 2.0, 0);
+    }
+
     public boolean showcaseClickInspectorButton(String labelStart) {
         for (Row r : insp.rows) for (Button b : r.buttons) if (b.getMessage().getString().startsWith(labelStart) && b.visible) return mouseClicked(b.getX() + b.getWidth() / 2.0, b.getY() + b.getHeight() / 2.0, 0);
         return false;
@@ -324,9 +332,16 @@ public final class DashboardScreen extends Screen {
         if (reply.has("result")) {
             String text = Jx.str(reply.getAsJsonObject("result"), "message");
             String target = reply.has("rid") ? pendingTargets.remove(Jx.str(reply, "rid")) : null;
+            JsonObject realRequest = reply.has("rid") ? previews.remove(Jx.str(reply, "rid")) : null;
+            if (realRequest != null && Jx.bool(reply.getAsJsonObject("result"), "ok")) {
+                // the server says what the claim would do; the player decides with that in front of them
+                String shown = text; JsonObject toSend = realRequest;
+                confirm("Claim these?", shown, () -> send(toSend));
+                text = null;   // asked, not reported
+            }
             // a reply about something that is no longer selected says what it was about, instead of reading as if it concerned the current selection
-            if (target != null && !target.isEmpty() && !target.startsWith(selKind + ":" + selId + "|")) text = target.substring(target.indexOf('|') + 1) + ": " + text;
-            message = text; messageOk = Jx.bool(reply.getAsJsonObject("result"), "ok"); messageTick = tick;
+            if (text != null && target != null && !target.isEmpty() && !target.startsWith(selKind + ":" + selId + "|")) text = target.substring(target.indexOf('|') + 1) + ": " + text;
+            if (text != null) { message = text; messageOk = Jx.bool(reply.getAsJsonObject("result"), "ok"); messageTick = tick; }
         }
         if (!autoExpanded && snap.has("operators")) { autoExpanded = true; var os = arr(snap, "operators"); if (os.size() <= 3) for (JsonElement e : os) expanded.add("op:" + s(e.getAsJsonObject(), "id")); }
         if (initialised) rebuild();
@@ -345,6 +360,12 @@ public final class DashboardScreen extends Screen {
             if (!messageOk) { message = ""; }   // an error stays until the next action is tried
         }
         DashboardNet.CHANNEL.sendToServer(new DashboardNet.Msg(pos, o.toString()));
+    }
+    /** Sends a dry run of a bulk action; the server's answer (what would be claimed, what skipped) is shown in a confirmation, and only Yes sends the real request. */
+    private void previewThenSend(JsonObject real) {
+        var dry = real.deepCopy(); dry.addProperty("dryRun", true);
+        send(dry);
+        previews.put(Jx.str(dry, "rid"), real);
     }
     private JsonObject req(String type) { JsonObject o = new JsonObject(); o.addProperty("type", type); return o; }
 
@@ -869,7 +890,7 @@ public final class DashboardScreen extends Screen {
         }
         if (canClaim() && Jx.bool(o, "canManage")) {
             note("Select a grey item to claim it, or take everything.", Palette.TEXT_DIM);
-            tip(btn(add(insp, "", 0), forLabel("Claim everything", o), Math.min(insp.w - 6, 190), b -> { var q = req("asset_adopt_all"); q.addProperty("operator", s(o, "id")); send(q); }), "Take every depot, station and route nobody owns yet in this dimension");
+            tip(btn(add(insp, "", 0), forLabel("Claim everything", o), Math.min(insp.w - 6, 190), b -> { var q = req("asset_adopt_all"); q.addProperty("operator", s(o, "id")); previewThenSend(q); }), "Take every depot, station and route nobody owns yet in this dimension");
         }
     }
 
@@ -990,7 +1011,7 @@ public final class DashboardScreen extends Screen {
                 for (var co : cos) {
                     int w = Math.min(insp.w - 6, 190);
                     tip(btn(add(insp, "", 0), forLabel("Claim", co), w, b -> assign("asset_assign", co)), "Make this part of " + s(co, "name"));
-                    if (selKind.equals("route")) tip(btn(add(insp, "", 0), ellipsis("  With depots and stations", w - 8), w, b -> { var q = req("asset_adopt"); q.addProperty("operator", s(co, "id")); q.addProperty("hex", selId); send(q); }), "Claim this route for " + s(co, "name") + " and also take the unassigned depots that run it and the stations it stops at");
+                    if (selKind.equals("route")) tip(btn(add(insp, "", 0), ellipsis("  With depots and stations", w - 8), w, b -> { var q = req("asset_adopt"); q.addProperty("operator", s(co, "id")); q.addProperty("hex", selId); previewThenSend(q); }), "Claim this route for " + s(co, "name") + " and also take the unassigned depots that run it and the stations it stops at");
                 }
             } else if (owned) {
                 var co = operator(s(a, "owner"));
