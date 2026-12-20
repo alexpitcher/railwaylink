@@ -32,6 +32,15 @@ Station announcements use it ("about 3 minutes late") only when present, and are
 - In game: `/railwaylink events [count]`.
 The journal keeps the last 256 events in memory; it is not persisted.
 
+## PIDS and passenger displays (JCM and others)
+There is no separate PIDS adapter and no second store of cancellations. RailwayLink applies holds and cancellations *inside* MTR's own arrival
+iteration (`SidingHooks.iterateArrivals` replaces MTR's call), so anything that asks MTR for predictions (MTR's own boards, a station board of
+this mod, or a PIDS mod reading MTR's arrivals) already gets a held or cancelled departure left out, with no invented time. Held or cancelled
+departures at a station also raise a one-line notice on RailwayLink's own boards (`Disruption`). A PIDS that wants to say *why* or *how late* can
+subscribe to `RailwayServiceEvent` (above).
+Verified: the hold and cancel GameTests assert MTR's real predictions omit the affected departure. Not verified: any specific third-party PIDS
+(no JCM build is available here); the claim for those is by construction, not by test.
+
 ## Evidence
 `EventLogTest` (ordering, delivery once, bound, JSON shape) and the existing cancel and hold GameTests, which now also assert that real
 MTR produces exactly one CONFIRMED cancelled / held / started-late event for the right departure and none for its neighbours.
