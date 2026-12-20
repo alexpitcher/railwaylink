@@ -114,6 +114,7 @@ public final class DashboardScreen extends Screen {
     /** What each in-flight action request was about, by request id, so its reply is shown against that target. */
     private final java.util.Map<String, String> pendingTargets = new java.util.HashMap<>();
     private static final int SUCCESS_MESSAGE_TICKS = 160;   // 8 s
+    private static final int ERROR_MESSAGE_TICKS = 400;   // 20 s: long enough to read, short enough not to haunt an unrelated screen
     private String selKind = "", selId = "", curOperator;   // selKind: operator | depot | station
     private boolean unassignedOnly;
     private int tick;
@@ -171,6 +172,7 @@ public final class DashboardScreen extends Screen {
     }
     /** Showcase: every row of the list and the inspector whose words are cut short with an ellipsis. */
     /** Showcase: pairs of visible toolbar buttons whose rectangles overlap (a narrow window must wrap or shrink, never stack controls). */
+    public void showcaseClearMessage() { message = ""; }
     public List<String> showcaseOverlappingControls() {
         var out = new ArrayList<String>();
         var bs = new ArrayList<Button>();
@@ -431,6 +433,7 @@ public final class DashboardScreen extends Screen {
     @Override public void tick() {
         if (++tick % REFRESH_TICKS == 0) send(req("refresh"));
         if (messageOk && !message.isEmpty() && tick - messageTick > SUCCESS_MESSAGE_TICKS) message = "";
+        else if (!messageOk && !message.isEmpty() && tick - messageTick > ERROR_MESSAGE_TICKS) message = "";
         if (showTerrain && snap.has("dimension") && (wide || !showDetails)) terrain.tick(view, s(snap, "dimension"));
     }
 

@@ -369,6 +369,7 @@ public final class ShowcaseHarness {
         String msg = sc.showcaseMessage();
         if (!msg.endsWith(": No such operator.")) { failure = "reply anchoring: a reply about the route, arriving while another item was selected, did not name the route: '" + msg + "'"; return; }
         LOG.info("reply anchoring: '{}'", msg);
+        sc.showcaseClearMessage();   // that error was staged on purpose; the screenshots after it should show an honest footer
     }
 
     /**
