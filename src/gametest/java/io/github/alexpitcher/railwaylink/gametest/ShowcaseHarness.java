@@ -308,6 +308,34 @@ public final class ShowcaseHarness {
         return false;
     }
 
+    private static void pressLinkToAnotherStation() {
+        if (failure != null) return;
+        var sc = screen();
+        if (sc == null || !sc.showcaseClickInspectorButton("Link to another")) failure = "walking link: no 'Link to another station' button on the selected station: " + (sc == null ? "(no dashboard)" : sc.showcaseInspectorButtons());
+    }
+
+    private static int linkWaits;
+    private static boolean walkingLinkExists() {
+        if (failure != null) return true;
+        if (io.github.alexpitcher.railwaylink.ServerState.operators().interchanges().size() == 1) { LOG.info("walking link: made by selecting the other station after pressing 'Link to another station'"); return true; }
+        if (++linkWaits > 200) { failure = "walking link: selecting the other station did not create the link"; return true; }
+        return false;
+    }
+
+    private static void pressRemoveOnTheLink() {
+        if (failure != null) return;
+        var sc = screen();
+        if (sc == null || !sc.showcaseClickInspectorButton("Remove")) failure = "walking link: the station does not offer to remove its link: " + (sc == null ? "(no dashboard)" : sc.showcaseInspectorButtons());
+    }
+
+    private static int unlinkWaits;
+    private static boolean walkingLinkIsGone() {
+        if (failure != null) return true;
+        if (io.github.alexpitcher.railwaylink.ServerState.operators().interchanges().isEmpty()) { LOG.info("walking link: removed with the Remove button"); return true; }
+        if (++unlinkWaits > 200) { failure = "walking link: Remove did not remove it"; return true; }
+        return false;
+    }
+
     private static boolean accessRequestedByBlueLine() {
         if (failure != null) return true;
         var reg = io.github.alexpitcher.railwaylink.ServerState.operators();   // its methods are synchronized, so this is safe from the render thread
@@ -624,6 +652,14 @@ public final class ShowcaseHarness {
         shoot("06_station_inspector");
         job(2, ShowcaseHarness::pressUnassignAndOpenTheConfirmation);
         job(15, ShowcaseHarness::answerNoToTheConfirmation);
+        job(2, ShowcaseHarness::pressLinkToAnotherStation);
+        job(10, () -> {});
+        job(2, () -> screen().showcasePick("station", fixture.sim.stations.stream().filter(x -> x.getName().equals(fixture.stationA)).findFirst().orElseThrow().getHexId()));
+        until(10, ShowcaseHarness::walkingLinkExists);
+        job(60, () -> {});
+        shoot("06a_station_connections");
+        job(2, ShowcaseHarness::pressRemoveOnTheLink);
+        until(10, ShowcaseHarness::walkingLinkIsGone);
         job(2, () -> { screen().showcaseSelect("operator", "red-line"); screen().showcaseSelect("route", fixture.betaRoute.getHexId()); });
         job(20, () -> {});
         shoot("06b_unassigned_route_inspector");

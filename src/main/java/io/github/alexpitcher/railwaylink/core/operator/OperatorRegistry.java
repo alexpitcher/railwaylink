@@ -364,6 +364,9 @@ public final class OperatorRegistry {
 
     public synchronized List<Interchange> interchanges() { return List.copyOf(interchanges); }
 
+    /** Whether this player may remove this walking link: a server admin, or an administrator of a company that owns either station. */
+    public synchronized boolean canManageInterchange(java.util.UUID player, boolean serverAdmin, Interchange i) { return serverAdmin || canManageAsset(player, i.a()) || canManageAsset(player, i.b()); }
+
     public synchronized List<Interchange> interchangesOf(AssetRef station) { return interchanges.stream().filter(i -> i.touches(station)).toList(); }
 
     public synchronized void restoreInterchanges(List<Interchange> list, int counter) { interchanges.clear(); interchanges.addAll(list); interchangeCounter = counter; }
