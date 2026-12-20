@@ -27,23 +27,20 @@ final class CompanyForm extends Screen {
         name = addRenderableWidget(new EditBox(font, x, y + 12, w, 18, Component.literal("Name")));
         name.setValue(existing == null ? "" : existing.get("name").getAsString());
         name.setMaxLength(48);
-        id = addRenderableWidget(new EditBox(font, x, y + 48, w, 18, Component.literal("Id")));
-        id.setMaxLength(24);
+        id = new EditBox(font, x, y + 48, w, 18, Component.literal("Id"));   // not shown: the id is worked out from the name (and fixed once created)
         id.setValue(existing == null ? "" : existing.get("id").getAsString());
-        id.setEditable(existing == null);
-        if (existing == null) name.setResponder(t -> { if (id.getValue().isEmpty() || id.getValue().equals(slug(lastName))) { id.setValue(slug(t)); } lastName = t; });
         loadCountries();
-        int by = y + 116 + (countries.isEmpty() ? 0 : 26);
+        int by = y + 80 + (countries.isEmpty() ? 0 : 26);
         boolean countryWasOpen = countryBox != null && countryBox.isOpen();   // init() runs again on every resize
         if (!countries.isEmpty()) {
             var names = new java.util.ArrayList<String>();
             for (var c : countries) names.add(c[1]);
-            countryBox = addRenderableWidget(new Dropdown(x, y + 112, w, 20, "BorderLink country: ", names, countryIx, i -> { countryTouched = true; countryIx = i; }));
+            countryBox = addRenderableWidget(new Dropdown(x, y + 76, w, 20, "BorderLink country: ", names, countryIx, i -> { countryTouched = true; countryIx = i; }));
             if (countryWasOpen) countryBox.setOpen(true);
         }
         for (int i = 0; i < Operator.PALETTE.length; i++) {
             int c = Operator.PALETTE[i];
-            addRenderableWidget(new Swatch(x + i * 26, y + 84, c));
+            addRenderableWidget(new Swatch(x + i * 26, y + 48, c));
         }
         addRenderableWidget(Button.builder(Component.literal(existing == null ? "Create" : "Save"), b -> submit()).bounds(x, by, w / 2 - 2, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Cancel"), b -> onClose()).bounds(x + w / 2 + 2, by, w / 2 - 2, 20).build());
@@ -61,6 +58,8 @@ final class CompanyForm extends Screen {
     public int showcaseCountryBoxSize() { return countryBox == null ? 0 : countryBox.size(); }
     public int showcaseCountryBoxChoice() { return countryBox == null ? -1 : countryBox.selected(); }
     public boolean showcaseClickCountryOption(int n) { return countryBox != null && countryBox.clickOption(n, height); }
+    /** Showcase: found a company the way a player does, by typing a name and pressing Create (no id is typed). */
+    public void showcaseFound(String companyName) { name.setValue(companyName); submit(); }
     public boolean showcaseEscapeKey() { return keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE, 0, 0); }
     private java.util.List<Dropdown> dropdowns() { return countryBox == null ? java.util.List.of() : java.util.List.of(countryBox); }
     private boolean countryTouched;   // an edit only sends a country when the player deliberately changed it
@@ -89,10 +88,21 @@ final class CompanyForm extends Screen {
         }
     }
 
+    /** An id for a new company, worked out from its name: lowercase words joined by '-', made unique against the companies the viewer can see. The player never types it. */
+    private String freshId(String companyName) {
+        String base = slug(companyName);
+        if (base.length() > 20) base = base.substring(0, 20).replaceAll("-$", "");
+        if (base.length() < 2) base = "company" + (base.isEmpty() ? "" : "-" + base);
+        var taken = parent.companyIds();
+        String candidate = base;
+        for (int n = 2; taken.contains(candidate); n++) candidate = base + "-" + n;
+        return candidate;
+    }
+
     private void submit() {
         JsonObject q = new JsonObject();
         q.addProperty("type", existing == null ? "operator_create" : "operator_edit");
-        q.addProperty(existing == null ? "id" : "operator", id.getValue().trim());
+        q.addProperty(existing == null ? "id" : "operator", existing == null ? freshId(name.getValue()) : id.getValue().trim());
         q.addProperty("name", name.getValue().trim());
         q.addProperty("colour", colour);
         if (!countries.isEmpty() && (existing == null || countryTouched)) q.addProperty("country", countries.get(countryIx)[0]);
@@ -106,12 +116,11 @@ final class CompanyForm extends Screen {
         renderBackground(g);
         int w = Math.min(260, width - 20), x = (width - w) / 2, y = height / 2 - 78;
         int extra = countries.isEmpty() ? 0 : 26;
-        g.fill(x - 10, y - 24, x + w + 10, y + 148 + extra, Palette.PANEL);
-        g.renderOutline(x - 10, y - 24, w + 20, 172 + extra, Palette.PANEL_EDGE);
+        g.fill(x - 10, y - 24, x + w + 10, y + 112 + extra, Palette.PANEL);
+        g.renderOutline(x - 10, y - 24, w + 20, 136 + extra, Palette.PANEL_EDGE);
         g.drawCenteredString(font, title, width / 2, y - 16, Palette.TEXT);
         g.drawString(font, "Name", x, y + 1, Palette.TEXT_DIM, false);
-        g.drawString(font, existing == null ? "Short id (filled in for you; fixed once created)" : "Short id (fixed)", x, y + 37, Palette.TEXT_DIM, false);
-        g.drawString(font, "Colour on the map", x, y + 73, Palette.TEXT_DIM, false);
+        g.drawString(font, "Colour on the map", x, y + 37, Palette.TEXT_DIM, false);
         super.render(g, mx, my, pt);
         if (countryBox != null) countryBox.renderPopup(g, mx, my, height);
     }

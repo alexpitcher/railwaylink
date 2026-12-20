@@ -305,7 +305,10 @@ public final class DashboardScreen extends Screen {
         public int choice() { return f.showcaseCountryBoxChoice(); }
         public boolean click(int n) { return f.showcaseClickCountryOption(n); }
         public boolean escape() { return f.showcaseEscapeKey(); }
+        public void found(String name) { f.showcaseFound(name); }
     }
+    /** The ids of the companies this viewer can see, so a new company's generated id can be made unique. */
+    java.util.Set<String> companyIds() { var out = new java.util.HashSet<String>(); for (JsonElement e : arr(snap, "operators")) out.add(s(e.getAsJsonObject(), "id")); return out; }
     public void showcaseOpenCompanyForm() { minecraft.setScreen(new CompanyForm(this, null)); }
 
     private boolean frozen;   // showcase only: ignore the server's replies so a staged snapshot is not replaced under a test
