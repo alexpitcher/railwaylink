@@ -44,3 +44,37 @@ jobs:
           path: build/libs/railwaylink-*.jar
           if-no-files-found: error
           retention-days: 14
+
+  # RailwayLink against the real BorderLink: builds BorderLink from the commit pinned in ci/borderlink.sha (public repo, read-only checkout) and runs the
+  # same GameTests with it on the classpath. Fails if BorderLink is missing or any accessor RailwayLink reflects on has changed. Bump the pin deliberately.
+  interop:
+    name: Interop with real BorderLink (pinned commit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - id: pin
+        run: echo "sha=$(tr -d '[:space:]' < ci/borderlink.sha)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: alexpitcher/borderlink
+          ref: ${{ steps.pin.outputs.sha }}
+          path: borderlink-src
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build the pinned BorderLink jar
+        working-directory: borderlink-src
+        run: ./gradlew jar --stacktrace
+      - name: GameTests with the real BorderLink
+        run: |
+          JAR=$(ls borderlink-src/build/libs/borderlink-*.jar | head -1)
+          echo "Using $JAR"
+          ./gradlew runGameTestServer -PborderlinkJar="$GITHUB_WORKSPACE/$JAR" --stacktrace
+      - name: Upload reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: interop-reports
+          path: run-gametest/logs
+          if-no-files-found: ignore
