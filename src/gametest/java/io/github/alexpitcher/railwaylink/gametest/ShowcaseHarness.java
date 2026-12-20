@@ -96,6 +96,11 @@ public final class ShowcaseHarness {
     private static void shoot(String name) {
         for (int scale : new int[] {2, 3, 4}) {
             job(2, () -> { mc().options.guiScale().set(scale); mc().resizeDisplay(); });
+            job(2, () -> {
+                // Minecraft clamps the GUI scale to what the window can hold; if the run asked for 4 and got 3 the "scale 4" pictures would be scale 3 again
+                int got = (int) mc().getWindow().getGuiScale();
+                if (got != scale && failure == null) failure = "GUI scale " + scale + " was requested but the window gives " + got + " (window " + mc().getWindow().getWidth() + "x" + mc().getWindow().getHeight() + ")";
+            });
             job(40, () -> grab(name + "_gui" + scale));
         }
     }
