@@ -171,6 +171,10 @@ public final class DashboardScreen extends Screen {
         }
         return out;
     }
+    /** Showcase: whether the country selector is on screen. */
+    public boolean showcaseCountrySelectorShown() { return countryBox != null; }
+    /** Showcase: sets Admin view as its button does. */
+    public boolean showcaseAdminView(boolean on) { boolean was = adminView; if (was != on) { adminView = on; AdminViewPref.save(adminView); curOperator = null; selKind = ""; selId = ""; send(req("refresh")); } return was; }
     public void showcaseClear() { selKind = ""; selId = ""; insp.scroll = 0; rebuild(); }
     public void showcaseLayers(boolean open) { layersOpen = open; rebuild(); }
     /** Showcase: on narrow screens the map and the details are alternate views; show the map (the Layers menu lives there). */
@@ -468,9 +472,10 @@ public final class DashboardScreen extends Screen {
     private List<String[]> scopes() {
         List<String[]> out = new ArrayList<>();
         out.add(new String[]{"", "All"});
+        if (!bl()) { countryScope = ""; return out; }   // countries come from BorderLink: without it there is nothing to choose between, so no selector is drawn
         boolean member = false, standalone = false;
         for (JsonElement e : arr(snap, "operators")) { var o = e.getAsJsonObject(); if (!s(o, "role").equals("SERVER_ADMIN")) member = true; if (s(o, "country").isEmpty()) standalone = true; }
-        if (member && (admin() || bl())) out.add(new String[]{"@mine", "My companies"});
+        if (member) out.add(new String[]{"@mine", "My companies"});
         if (bl()) {
             for (JsonElement e : arr(snap.getAsJsonObject("borderlink"), "countries")) out.add(new String[]{s(e.getAsJsonObject(), "id"), s(e.getAsJsonObject(), "name")});
             if (standalone) out.add(new String[]{"@none", "No country"});
