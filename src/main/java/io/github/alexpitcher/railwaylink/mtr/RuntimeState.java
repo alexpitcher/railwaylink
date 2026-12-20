@@ -14,7 +14,6 @@ public final class RuntimeState {
         IntentPins.reset();
         Events.log().clear();
         AgreementNotices.reset();
-        TrackGate.reset();
         NativeEditHooks.reset();
         MapFeed.clear();
         StationAnnouncer.reset();

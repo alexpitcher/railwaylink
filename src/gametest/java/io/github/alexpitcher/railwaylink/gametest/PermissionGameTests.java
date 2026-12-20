@@ -63,7 +63,6 @@ public class PermissionGameTests {
             if (run(h, xaS, "railwaylink operator create pmz" + f.suffixDigits() + " Z").ok()) { h.fail("a company admin must not create operators"); return; }
             if (run(h, xaS, "railwaylink operator delete " + y).ok() || reg.get(y).isEmpty()) { h.fail("nobody but a server admin deletes operators"); return; }
             if (run(h, xaS, "railwaylink operator assign " + x + " depot \"" + f.alphaDepot + "\"").ok()) { h.fail("a company admin must not assign assets by itself"); return; }
-            if (run(h, xaS, "railwaylink operator claimtrack " + x + " 50").ok()) { h.fail("a company admin must not claim track"); return; }
 
             // visibility of the operator tree
             var mine = run(h, xaS, "railwaylink operator list");

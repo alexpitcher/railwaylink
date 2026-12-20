@@ -86,7 +86,6 @@ public final class DashboardService {
             JsonArray ds = new JsonArray();
             for (var d : depots) if (o.assets().contains(d.ref())) ds.add(depot(v, d, null));
             j.add("depots", ds);
-            j.addProperty("tracks", o.assets().stream().filter(x -> x.kind() == io.github.alexpitcher.railwaylink.core.operator.AssetRef.Kind.RAIL && x.dimension().equals(v.dimension())).count());
             JsonArray ss = new JsonArray();
             for (var s : stations) if (o.assets().contains(s.ref())) ss.add(station(v, s));
             j.add("stations", ss);
@@ -99,12 +98,12 @@ public final class DashboardService {
                 if (!q.target().dimension().equals(v.dimension())) continue;   // answered where it was asked: the same station name can exist in another dimension
                 JsonObject qj = new JsonObject();
                 qj.addProperty("id", q.id());
-                qj.addProperty("kind", q.kind() == Agreement.Kind.TRACK_ACCESS ? "track" : "platform");
+                qj.addProperty("kind", "platform");
                 qj.addProperty("hours", q.hours());
-                String what = q.kind() == Agreement.Kind.TRACK_ACCESS ? "all track" : stations.stream().filter(s -> s.ref().equals(q.target())).map(s -> s.name()).findFirst().orElse("a station");
+                String what = stations.stream().filter(s -> s.ref().equals(q.target())).map(s -> s.name()).findFirst().orElse("a station");
                 qj.addProperty("what", what);
                 qj.addProperty("dimension", q.target().dimension());
-                if (q.kind() != Agreement.Kind.TRACK_ACCESS) stations.stream().filter(s -> s.ref().equals(q.target())).findFirst().ifPresent(s -> qj.addProperty("station", s.hexId()));
+                stations.stream().filter(s -> s.ref().equals(q.target())).findFirst().ifPresent(s -> qj.addProperty("station", s.hexId()));
                 if (q.owner().equals(o.id())) { qj.addProperty("who", reg.get(q.requester()).map(x -> x.name()).orElse(q.requester())); rin.add(qj); }
                 else { qj.addProperty("who", reg.get(q.owner()).map(x -> x.name()).orElse(q.owner())); rout.add(qj); }
             }
@@ -133,7 +132,7 @@ public final class DashboardService {
             j.addProperty("kind", a.kind().name());
             j.addProperty("grantor", a.grantor());
             j.addProperty("grantee", a.grantee());
-            j.addProperty("station", a.kind() == Agreement.Kind.TRACK_ACCESS ? "all track" : stationName(stations, a.station()));
+            j.addProperty("station", stationName(stations, a.station()));
             j.addProperty("state", a.revoked() ? "revoked" : a.activeAt(System.currentTimeMillis()) ? "active" : "expired");
             j.addProperty("leftMillis", a.expiresMillis() == 0 ? -1 : Math.max(0, a.expiresMillis() - System.currentTimeMillis()));
             j.addProperty("canRevoke", v.scope() == null && reg.canManage(v.id(), v.powerful(), a.grantor()));

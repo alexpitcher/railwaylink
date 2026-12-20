@@ -13,6 +13,11 @@ public final class AgreementNotices {
     public static void reset() { WATCH.reset(); }
 
     public static void tick(long now) {
+        for (var e : ServerState.operators().drainEnded()) {
+            var a = e.agreement();
+            Events.publish(ServiceEvent.of(ServiceEvent.Type.AGREEMENT_EXPIRED, ServiceEvent.Status.CONFIRMED, a.station().dimension(), "agreement:" + a.id(), -1, -1, a.grantor(), null,
+                    a.kind() + " " + a.grantor() + " -> " + a.grantee() + " has ended: " + e.reason() + ". A new agreement is needed if it is claimed again"));
+        }
         for (var n : WATCH.check(ServerState.operators(), now)) {
             var a = n.agreement();
             Events.publish(ServiceEvent.of(n.kind() == AgreementWatch.Kind.EXPIRING ? ServiceEvent.Type.AGREEMENT_EXPIRING : ServiceEvent.Type.AGREEMENT_EXPIRED,

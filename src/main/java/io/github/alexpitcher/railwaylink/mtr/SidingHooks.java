@@ -18,15 +18,13 @@ public final class SidingHooks {
     }
 
     /**
-     * MTR says departure {@code due} (or -1) is due for this siding: returns -1 instead if it has been cancelled, held or lacks track
-     * access, or a released index to start it late. One decision, in this order: cancellation, hold, then whether whatever would start
-     * (the due departure or a released one) still has track access; a released departure that may not start now keeps its release.
+     * MTR says departure {@code due} (or -1) is due for this siding: returns -1 instead if it has been cancelled or held, or a released
+     * index to start it late. One decision, in this order: cancellation, then hold (a held departure waits only while it is not cancelled).
      */
     public static int filterDue(Siding siding, int due) {
         String dim = dimensionOf(siding);
         if (dim == null) return due;
         long id = siding.getId();
-        if (due >= 0 && TrackGate.blocks(dim, id, due)) return -1;
         CancellationBook book = Cancellations.book();
         var holds = Holds.book();
         if (book.activeCount() == 0 && holds.activeCount() == 0) return due;
@@ -35,7 +33,7 @@ public final class SidingHooks {
         var holdBefore = key == null ? null : holds.stateOf(key);
         boolean sup = book.onDue(dim, id, due);
         int afterCancel = sup ? -1 : due;
-        int result = holds.onDue(dim, id, afterCancel, i -> book.stateOf(new CancellationBook.Key(dim, id, i)) == null && !TrackGate.blocks(dim, id, i));
+        int result = holds.onDue(dim, id, afterCancel, i -> book.stateOf(new CancellationBook.Key(dim, id, i)) == null);
         // Confirmed transitions: MTR's own scheduler tick has now actually suppressed, parked or started the departure.
         if (sup && cancelBefore == CancellationBook.State.PENDING) confirm(siding, dim, ServiceEvent.Type.DEPARTURE_CANCELLED, due, "MTR skipped the departure");
         if (holdBefore == HoldBook.State.PENDING && key != null && holds.stateOf(key) == HoldBook.State.HELD) confirm(siding, dim, ServiceEvent.Type.DEPARTURE_HELD, due, "vehicle held parked past its scheduled time");
@@ -86,12 +84,11 @@ public final class SidingHooks {
         if (consumer == null) return consumer;
         String dim = dimensionOf(siding);
         if (dim == null) return consumer;
-        boolean blocked = TrackGate.wouldBlock(dim, siding.getId());
-        if (!blocked && !book.hasAnyFor(dim, siding.getId()) && !holds.hasAnyFor(dim, siding.getId())) return consumer;
+        if (!book.hasAnyFor(dim, siding.getId()) && !holds.hasAnyFor(dim, siding.getId())) return consumer;
         long id = siding.getId();
         return Proxy.newProxyInstance(consumer.getClass().getClassLoader(), consumer.getClass().getInterfaces(), (proxy, method, args) -> {
             if ("accept".equals(method.getName()) && args != null && args.length == 9
-                    && args[7] instanceof Integer index && (blocked || book.hidesFromPredictions(dim, id, index) || holds.hidesFromPredictions(dim, id, index))) {
+                    && args[7] instanceof Integer index && (book.hidesFromPredictions(dim, id, index) || holds.hidesFromPredictions(dim, id, index))) {
                 return null;
             }
             method.setAccessible(true);

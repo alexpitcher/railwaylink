@@ -35,12 +35,28 @@ class AccessRequestTest {
         assertEquals(RequestResult.UNKNOWN_REQUEST, reg.closeRequest("b", r.id(), true, 0));
     }
 
-    @Test void trackAccessIsRequestedPerDimension() {
-        reg.assign("c", "stn", new AssetRef(AssetRef.Kind.RAIL, DIM, 77), 0);
-        var r = reg.requestAccess("a", "toc", "stn", Agreement.Kind.TRACK_ACCESS, null, DIM, 0, 0);
-        assertEquals(RequestResult.OK, r.result());
-        assertEquals(GrantResult.OK, reg.approveRequest("b", r.id(), 0, 0).result());
-        assertTrue(reg.mayRunOverTrackOf("toc", "stn", DIM, 5));
+    /** A world saved by a version that let companies own track still loads: the rails and track agreements are dropped, everything else is kept. */
+    @Test void aWorldSavedWithTrackOwnershipStillLoadsWithoutIt(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        var path = dir.resolve("legacy.json");
+        reg.requestAccess("a", "toc", "stn", Agreement.Kind.PLATFORM_ACCESS, station, DIM, 0, 0);
+        OperatorStore.save(path, reg);
+        var root = com.google.gson.JsonParser.parseString(java.nio.file.Files.readString(path)).getAsJsonObject();
+        var rail = new com.google.gson.JsonObject(); rail.addProperty("kind", "RAIL"); rail.addProperty("dimension", DIM); rail.addProperty("mtrId", 77L);
+        for (var o : root.getAsJsonArray("operators")) if (o.getAsJsonObject().get("id").getAsString().equals("stn")) o.getAsJsonObject().getAsJsonArray("assets").add(rail);
+        var ag = new com.google.gson.JsonObject();
+        ag.addProperty("id", "ag9"); ag.addProperty("agreementKind", "TRACK_ACCESS"); ag.addProperty("grantor", "stn"); ag.addProperty("grantee", "toc");
+        ag.addProperty("kind", "RAIL"); ag.addProperty("dimension", DIM); ag.addProperty("mtrId", 0L); ag.addProperty("expires", 0L); ag.addProperty("revoked", false); ag.addProperty("created", 0L);
+        if (!root.has("agreements")) root.add("agreements", new com.google.gson.JsonArray());
+        root.getAsJsonArray("agreements").add(ag);
+        var rq = new com.google.gson.JsonObject();
+        rq.addProperty("id", "rq9"); rq.addProperty("agreementKind", "TRACK_ACCESS"); rq.addProperty("requester", "toc"); rq.addProperty("owner", "stn");
+        rq.addProperty("kind", "RAIL"); rq.addProperty("dimension", DIM); rq.addProperty("mtrId", 0L); rq.addProperty("hours", 0); rq.addProperty("created", 0L);
+        root.getAsJsonArray("requests").add(rq);
+        java.nio.file.Files.writeString(path, root.toString());
+        var back = OperatorStore.load(path);
+        assertEquals(1, back.get("stn").orElseThrow().assets().size(), "only the station is left; the rail is dropped");
+        assertTrue(back.agreements().stream().noneMatch(x -> x.id().equals("ag9")), "the track agreement is dropped");
+        assertEquals(1, back.requests().size(), "the platform request survives and the track request is dropped");
     }
 
     @Test void refusesNonsense() {
@@ -73,6 +89,8 @@ class AccessRequestTest {
         assertEquals(1, back.requests().size());
         assertEquals(r.id(), back.requests().get(0).id());
         assertEquals(48, back.requests().get(0).hours());
-        assertEquals("rq2", back.requestAccess("a", "toc", "stn", Agreement.Kind.TRACK_ACCESS, null, DIM, 0, 6).id(), "the counter continues");
+        var other = new AssetRef(AssetRef.Kind.STATION, DIM, 4);
+        back.assign("c", "stn", other, 0);
+        assertEquals("rq2", back.requestAccess("a", "toc", "stn", Agreement.Kind.PLATFORM_ACCESS, other, DIM, 0, 6).id(), "the counter continues");
     }
 }

@@ -39,9 +39,9 @@ unassigned depot stays editable, and exactly two refusals are audited. Disabling
 ## NOT enforced / not covered
 
 - **Depot driver key (`ItemDepotDriverKey`, `PacketDriveTrain`)**: lets a player take manual control of vehicles; not checked.
-- **Rail, signal, tunnel and other tool items** change rails and signals, which are not operator-owned in this model
+- **Rail, signal, tunnel and other tool items** change rails and signals, which nobody owns (see track-authority.md)
   (station and infrastructure authority is issue #8).
-- **Rails, lifts and signal modifications** are never refused by the guard (not operator-owned in this model).
+- **Rails, lifts and signal modifications** are never refused by the guard (track is nobody's).
 - **Creating** a depot, route or station in the dashboard assigns it to the creator's operator when they belong to exactly one; with none or several it stays unassigned for an administrator.
 - **Other mods** that call MTR's data classes directly, and anything with server access.
 - **MTR's HTTP server (default port 8888)** mounts only `/` (static map site), `/mtr/api/map/*` and `/oba/api/where/*`.

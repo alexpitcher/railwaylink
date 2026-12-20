@@ -44,7 +44,7 @@ Not verified: placing and using it in a real client, and the `workstation bind` 
 
 ## Agreements from the administration block
 
-A company's inspector lists its agreements (hold/release, platform use, track access) with state and time left (amber inside the last day), a **Revoke** button for the granting company's administrators, and **+ Agreement** to grant one (right, company, station, duration: until revoked / 1 / 3 / 7 / 30 days). Actions `agreement_grant` and `agreement_revoke` run on the server with the same checks as the `/railwaylink agreement` commands (granting company's administrators or a server administrator; station ownership rules; refused on a bound workstation). Evidence: GameTest `agreementsAreGrantedShownAndRevokedFromTheDashboard` (guest, grantee and wrong-station refusals, server-reported time left, revoke ends platform access). Not yet checked in a real client: the form layout (the Screenshots workflow does not cover it yet).
+A company's inspector lists its agreements (hold/release and platform use) with state and time left (amber inside the last day), a **Revoke** button for the granting company's administrators, and **+ Agreement** to grant one (right, company, station, duration: until revoked / 1 / 3 / 7 / 30 days). Actions `agreement_grant` and `agreement_revoke` run on the server with the same checks as the `/railwaylink agreement` commands (granting company's administrators or a server administrator; station ownership rules; refused on a bound workstation). Evidence: GameTest `agreementsAreGrantedShownAndRevokedFromTheDashboard` (guest, grantee and wrong-station refusals, server-reported time left, revoke ends platform access). Not yet checked in a real client: the form layout (the Screenshots workflow does not cover it yet).
 
 ## Control Room Console (#9)
 `railwaylink:railway_console` is BorderLink's seated, three-monitor Operations Console (same coordinate frame, surfaces, seat, camera focus and
@@ -75,8 +75,8 @@ companies by default; **Admin view** (remembered per client in `config/railwayli
 "as server admin".
 
 ## Access (replaces grants)
-Another company's station or track is **requested**, never granted at you. On a station owned by someone else, a company manager presses **Request access**
-(30 days); under a company's **Access** tab, **Request track access** asks a track owner. The owner sees it under *Asking you* and **Approves** (an agreement for the
+Another company's station is **requested**, never granted at you. On a station owned by someone else, a company manager presses **Request access**
+(30 days); the owner sees it under *Asking you* and **Approves** (an agreement for the
 requested time) or **Declines**; the asker can **Withdraw**. Own assets never need access and unowned stations are open. Pending requests are saved with the registry.
 
 ## Map and inspector controls
