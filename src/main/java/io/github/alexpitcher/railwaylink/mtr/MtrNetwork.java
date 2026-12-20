@@ -33,7 +33,9 @@ public final class MtrNetwork {
     public record RouteInfo(AssetRef ref, String hexId, String name) {}
     public record SidingInfo(long id, int ordinal, long[] departures) {}
     /** A scheduled departure with its next occurrence relative to the MTR clock. */
-    public record Upcoming(long sidingId, int sidingOrdinal, int index, long inMillis) {}
+    public record Upcoming(long sidingId, int sidingOrdinal, int index, long inMillis, String route, String destination) {
+        public Upcoming(long sidingId, int sidingOrdinal, int index, long inMillis) { this(sidingId, sidingOrdinal, index, inMillis, "", ""); }
+    }
 
     /** Called from the simulator's own thread. */
     public static void capture(Simulator sim) {
@@ -543,9 +545,18 @@ public final class MtrNetwork {
             long perDay = sim.getGameMillisPerDay();
             long now = sim.getCurrentMillis();
             List<Upcoming> out = new ArrayList<>();
+            // MTR does not say which route a departure that has not started will run. When the depot serves exactly one route, every one of its
+            // departures is that route, so it is named; with several routes nothing is guessed and the route stays blank.
+            String routeName = "", destination = "";
+            if (d.routes.size() == 1) {
+                var only = d.routes.get(0);
+                routeName = only.getName() == null ? "" : only.getName();
+                destination = only.getRoutePlatforms().isEmpty() ? "" : String.valueOf(only.getDestination(0));
+                if (destination.equals("null")) destination = "";
+            }
             for (SidingInfo s : depotInfo(sim, d).sidings()) {
                 for (int i = 0; i < s.departures().length; i++) {
-                    out.add(new Upcoming(s.id(), s.ordinal(), i, Math.floorMod(s.departures()[i] - now, perDay)));
+                    out.add(new Upcoming(s.id(), s.ordinal(), i, Math.floorMod(s.departures()[i] - now, perDay), routeName, destination));
                 }
             }
             out.sort(Comparator.comparingLong(Upcoming::inMillis));

@@ -249,6 +249,7 @@ public final class DashboardScreen extends Screen {
         var out = new ArrayList<String>();
         for (int i = 0; i + 1 < insp.rows.size(); i++) {
             Row r = insp.rows.get(i), nx = insp.rows.get(i + 1);
+            for (int k = i + 2; r.text.startsWith("Siding ") && !nx.text.isEmpty() && !nx.text.startsWith("Siding ") && k < insp.rows.size(); k++) nx = insp.rows.get(k);   // a route line may sit between the departure and its buttons
             if (!r.text.startsWith("Siding ") || !nx.text.isEmpty() || nx.buttons.isEmpty()) continue;
             var names = new ArrayList<String>(); for (Button b : nx.buttons) names.add(b.getMessage().getString());
             out.add((r.text.contains("  ") ? r.text.substring(r.text.lastIndexOf("  ") + 2).trim() : "scheduled") + ": " + String.join(", ", names));   // the default state is not spelled out
@@ -1233,6 +1234,7 @@ public final class DashboardScreen extends Screen {
                 default -> st;
             };
             add(insp, "Siding " + ji(sv, "siding") + " #" + ji(sv, "index") + (st.equals("scheduled") ? "" : "  " + shown), st.equals("cancelled") ? Palette.BAD : st.startsWith("hold") ? Palette.WARN : Palette.TEXT).right("in " + seconds(jl(sv, "inSeconds")));
+            if (sv.has("route")) for (String ln : wrapLines(s(sv, "route") + (sv.has("destination") ? " to " + s(sv, "destination") : ""), insp.w - 8, "  ")) add(insp, ln, Palette.TEXT_DIM);
             Row r = add(insp, "", 0);
             // only what can apply to this departure now: a scheduled one can be held or cancelled, a held one released or cancelled, a cancelled one reinstated
             if (st.equals("cancelled")) { if (!visiting) tip(btn(r, "Reinstate", 54, b -> service(d, "reinstate", sv)), "Put this departure back on the timetable"); }

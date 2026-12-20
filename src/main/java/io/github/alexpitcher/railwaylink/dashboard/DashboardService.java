@@ -218,6 +218,8 @@ public final class DashboardService {
             stamp(s, v, d, u.sidingId(), u.index());
             s.addProperty("index", u.index());
             s.addProperty("inSeconds", u.inMillis() / 1000);
+            if (!u.route().isEmpty()) s.addProperty("route", u.route());   // only when the depot serves a single route, so it is certain
+            if (!u.destination().isEmpty()) s.addProperty("destination", u.destination());
             s.addProperty("due", System.currentTimeMillis() + u.inMillis());   // absolute occurrence: the next game-day repeat of the same time of day is a different one
             var key = new CancellationBook.Key(v.dimension(), u.sidingId(), u.index());
             var c = Cancellations.book().stateOf(key);
