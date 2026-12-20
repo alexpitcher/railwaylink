@@ -216,6 +216,38 @@ public final class ShowcaseHarness {
         LOG.info("layers dismissal: ok");
     }
 
+    private static int replyWaits;
+
+    /** Workstream 3: an action reply must say what it was about when the player has selected something else by the time it arrives. */
+    private static void sendActionThenChangeSelection() {
+        var sc = screen();
+        if (sc == null) { failure = "reply anchoring: the dashboard is not open"; return; }
+        var q = new com.google.gson.JsonObject();
+        q.addProperty("type", "asset_assign");
+        q.addProperty("operator", "no-such-company");   // the server refuses this with a plain message, which is all this check needs
+        q.addProperty("kind", "route");
+        q.addProperty("hex", fixture.betaRoute.getHexId());
+        sc.showcaseSelect("route", fixture.betaRoute.getHexId());
+        sc.showcaseSendTagged(q);
+        sc.showcaseSelect("operator", "blue-line");   // the player moves on before the reply comes back
+    }
+
+    private static boolean replyArrived() {
+        var sc = screen();
+        if (failure != null || sc == null) return true;
+        if (!sc.showcaseMessage().isEmpty()) return true;
+        if (++replyWaits > 400) { failure = "reply anchoring: no reply to the action arrived"; return true; }
+        return false;
+    }
+
+    private static void checkReplyAnchoredToItsTarget() {
+        var sc = screen();
+        if (failure != null || sc == null) return;
+        String msg = sc.showcaseMessage();
+        if (!msg.endsWith(": No such operator.")) { failure = "reply anchoring: a reply about the route, arriving while another item was selected, did not name the route: '" + msg + "'"; return; }
+        LOG.info("reply anchoring: '{}'", msg);
+    }
+
     /**
      * #92: a network far bigger than the two-company fixture. SYNTHETIC: the snapshot is the live one with its first company cloned into 14 companies of 8
      * stations, 5 routes and 3 depots each, so this proves layout and state handling (rows, scrolling, search, state kept across a refresh), not a real MTR network.
@@ -340,6 +372,9 @@ public final class ShowcaseHarness {
         job(2, () -> screen().showcaseAssign("red-line"));
         job(40, () -> {});
         shoot("06c_route_assigned");
+        job(2, ShowcaseHarness::sendActionThenChangeSelection);
+        until(10, ShowcaseHarness::replyArrived);
+        job(2, ShowcaseHarness::checkReplyAnchoredToItsTarget);
         job(2, ShowcaseHarness::sweepAssetSelection);
         job(10, () -> {});
         job(2, () -> { screen().showcaseMapView(true); screen().showcaseLayers(true); });
