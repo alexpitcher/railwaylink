@@ -216,6 +216,33 @@ public final class ShowcaseHarness {
         LOG.info("layers dismissal: ok");
     }
 
+    private static int claimWaits;
+
+    /** #WS1: the claim buttons on an unassigned item each name the company they act for (nothing is claimed for a company picked earlier and forgotten), and a real click on one does that. */
+    private static void checkClaimNamesItsTarget() {
+        var sc = screen();
+        if (sc == null) { failure = "claim targets: the dashboard is not open"; return; }
+        var labels = sc.showcaseInspectorButtons();
+        if (labels.stream().anyMatch(l -> l.equals("Claim") || l.equals("Claim it for:"))) { failure = "claim targets: a claim button does not say who it claims for: " + labels; return; }
+        if (labels.stream().noneMatch(l -> l.startsWith("Claim for Blue"))) { failure = "claim targets: no button names Blue Line Rail: " + labels; return; }
+        if (labels.stream().noneMatch(l -> l.startsWith("Claim for Red"))) { failure = "claim targets: no button names Red Express: " + labels; return; }
+        if (!sc.showcaseClickInspectorButton("Claim for Red")) { failure = "claim targets: a real click on 'Claim for Red Express' did nothing: " + labels; return; }
+        if (labels.stream().anyMatch(l -> l.endsWith("..."))) { failure = "claim targets: a button label is cut off with an ellipsis: " + labels; return; }
+        LOG.info("claim targets: buttons {} ; clicked the Red Express one", labels);
+    }
+
+    private static boolean routeClaimedByRedExpress() {
+        var sc = screen();
+        if (failure != null || sc == null) return true;
+        var map = sc.showcaseLiveSnapshot().has("map") ? sc.showcaseLiveSnapshot().getAsJsonObject("map") : null;
+        if (map != null && map.has("routes")) for (var e : map.getAsJsonArray("routes")) {
+            var r = e.getAsJsonObject();
+            if (r.has("hex") && r.get("hex").getAsString().equals(fixture.betaRoute.getHexId()) && r.has("owner") && r.get("owner").getAsString().equals("red-line")) return true;
+        }
+        if (++claimWaits > 400) { failure = "claim targets: the server did not show Red Express as the route's owner after the click"; return true; }
+        return false;
+    }
+
     /** #126: the country selector is a real dropdown: it lists every scope, a click on an entry picks it and closes the menu, Escape closes it. */
     private static void checkCountryMenu() {
         var sc = screen();
@@ -357,6 +384,24 @@ public final class ShowcaseHarness {
 
     private static int lineCountAll;
 
+    /** Workstream 2: a departure offers only the actions that can apply to its state. */
+    private static void checkDepartureActionsMatchState() {
+        var sc = screen();
+        if (sc == null) { failure = "departure actions: the dashboard is not open"; return; }
+        var rows = sc.showcaseDepartureActions();
+        if (rows.isEmpty()) { failure = "departure actions: no departure rows were found to check"; return; }
+        for (String row : rows) {
+            String state = row.substring(0, row.indexOf(':')), buttons = row.substring(row.indexOf(':') + 2);
+            boolean ok = switch (state) {
+                case "scheduled" -> buttons.equals("Hold, Cancel");
+                case "cancelled" -> buttons.equals("Reinstate");
+                default -> state.startsWith("hold") && buttons.equals("Release, Cancel");
+            };
+            if (!ok) { failure = "departure actions: a '" + state + "' departure offers '" + buttons + "'; all rows: " + rows; return; }
+        }
+        LOG.info("departure actions: {} rows match their state", rows.size());
+    }
+
     private static void script() {
         job(60, () -> {
             server(() -> { ADMIN = mc().getSingleplayerServer().getPlayerList().getPlayers().get(0).blockPosition().relative(net.minecraft.core.Direction.EAST, 2); level().setBlockAndUpdate(ADMIN, Content.RAILWAY_ADMIN.get().defaultBlockState()); });
@@ -396,6 +441,7 @@ public final class ShowcaseHarness {
             screen().showcaseSelect("depot", alpha.getHexId());
         });
         job(20, () -> {});
+        job(2, ShowcaseHarness::checkDepartureActionsMatchState);
         shoot("05_depot_services");
         job(2, () -> {
             var beta = fixture.sim.stations.stream().filter(s -> s.getName().equals(fixture.stationB)).findFirst().orElseThrow();
@@ -406,7 +452,8 @@ public final class ShowcaseHarness {
         job(2, () -> { screen().showcaseSelect("operator", "red-line"); screen().showcaseSelect("route", fixture.betaRoute.getHexId()); });
         job(20, () -> {});
         shoot("06b_unassigned_route_inspector");
-        job(2, () -> screen().showcaseAssign("red-line"));
+        job(2, ShowcaseHarness::checkClaimNamesItsTarget);
+        until(10, ShowcaseHarness::routeClaimedByRedExpress);
         job(40, () -> {});
         shoot("06c_route_assigned");
         job(2, ShowcaseHarness::sendActionThenChangeSelection);

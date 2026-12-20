@@ -320,7 +320,10 @@ public final class DashboardService {
         int index = req.get("index").getAsInt();
         var siding = resolveSiding(depot, req, act == ServiceActions.Action.RELEASE || act == ServiceActions.Action.REINSTATE);
         if (siding == null) return result(false, STALE);
-        if (act == ServiceActions.Action.HOLD || act == ServiceActions.Action.CANCEL) {
+        // A departure that is held right now is named by its siding and index alone: the hold is the one occurrence that exists under that key, and once it has
+        // fallen due it is no longer in the upcoming list, so no `due` can be matched against it. Cancelling it needs no other proof of which one is meant.
+        boolean cancellingAHeldDeparture = act == ServiceActions.Action.CANCEL && Holds.book().stateOf(new CancellationBook.Key(v.dimension(), siding.id(), index)) != null;
+        if ((act == ServiceActions.Action.HOLD || act == ServiceActions.Action.CANCEL) && !cancellingAHeldDeparture) {
             // the click must mean the very occurrence the viewer saw, not the next repeat of the same time of day
             if (!req.has("due")) return result(false, STALE);
             long seen = req.get("due").getAsLong(), now = System.currentTimeMillis();
