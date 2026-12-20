@@ -97,7 +97,7 @@ public final class DashboardService {
             for (var s : stations) if (o.assets().contains(s.ref())) ss.add(station(v, s));
             j.add("stations", ss);
             JsonArray rs = new JsonArray();
-            for (var r : MtrNetwork.routes(v.dimension())) if (o.assets().contains(r.ref())) { JsonObject rj = new JsonObject(); rj.addProperty("hex", r.hexId()); rj.addProperty("name", r.name()); routeScope.describe(rj, r.ref().mtrId()); rs.add(rj); }
+            for (var r : MtrNetwork.routes(v.dimension())) if (o.assets().contains(r.ref())) { JsonObject rj = new JsonObject(); rj.addProperty("hex", r.hexId()); rj.addProperty("name", r.name()); routeScope.describe(rj, r.ref().mtrId()); routeScope.approvals(rj, r.ref().mtrId(), reg.canControl(v.id(), v.powerful(), r.ref())); rs.add(rj); }
             j.add("routes", rs);
             JsonArray rin = new JsonArray(), rout = new JsonArray();
             for (var q : reg.requests()) {
@@ -322,6 +322,7 @@ public final class DashboardService {
                 case "depot" -> depotOp(v, req);
                 case "schedule_cancel" -> scheduleCancel(v, req);
                 case "station_language" -> AdminActions.act(v, type, req);
+                case "route_request_approval" -> AdminActions.act(v, type, req);
                 case "dwell" -> dwell(v, req);
                 case "connections" -> connections(v, req);
                 case "withdraw" -> withdraw(v, req);
