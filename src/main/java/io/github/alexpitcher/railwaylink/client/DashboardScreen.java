@@ -1145,7 +1145,8 @@ public final class DashboardScreen extends Screen {
                 boolean parked = s(t, "state").equals("parked");
                 int sd = ji(t, "siding");
                 String name = parked ? TrainLabels.parked(sd, seenParked.merge(sd, 1, Integer::sum), parkedPerSiding.getOrDefault(sd, 1)) : TrainLabels.running(sd, jl(t, "index"));
-                add(insp, parked ? name + ": parked in the depot" : name + ": " + s(t, "state") + " on " + s(t, "route") + ", " + s(t, "at") + " to " + s(t, "next"), Palette.TEXT);
+                if (parked) add(insp, name + ": parked in the depot", Palette.TEXT);
+                else { add(insp, name + ": " + s(t, "state") + " on " + s(t, "route"), Palette.TEXT); add(insp, "  " + s(t, "at") + " to " + s(t, "next"), Palette.TEXT_DIM); }   // two lines: the stations do not fit beside the route on a narrow inspector
                 if (!parked) {
                     var q = req("withdraw"); q.addProperty("depot", hex); q.addProperty("vid", s(t, "vid")); q.addProperty("siding", ji(t, "siding")); q.addProperty("index", jl(t, "index")); q.addProperty("sid", s(t, "sid")); q.addProperty("dep", jl(t, "dep"));
                     tip(btn(add(insp, "", 0), "Withdraw", 54, b -> send(q)), "Take this train off the line");
