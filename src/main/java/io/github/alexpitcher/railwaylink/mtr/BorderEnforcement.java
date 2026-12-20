@@ -22,9 +22,11 @@ public final class BorderEnforcement {
     private static volatile Set<String> blockedRoutes = Set.of();     // "dimension:routeId": international, uncleared, and enforceable
     private static volatile Set<String> unenforceable = Set.of();     // "dimension:routeId": international, uncleared, but run from a depot with several routes
 
+    private static final Set<String> KNOWN = new HashSet<>();     // "dimension:routeId" of international routes asked about, to notice one that has been deleted
+
     private BorderEnforcement() {}
 
-    public static void reset() { blockedSidings = Set.of(); blockedRoutes = Set.of(); unenforceable = Set.of(); }
+    public static void reset() { blockedSidings = Set.of(); blockedRoutes = Set.of(); unenforceable = Set.of(); KNOWN.clear(); }
 
     /** Whether this siding's departures are being held back for want of a country's approval. Cheap and safe from the simulator thread. */
     public static boolean blocked(String dim, long sidingId) { var b = blockedSidings; return !b.isEmpty() && b.contains(dim + ":" + sidingId); }
@@ -45,6 +47,7 @@ public final class BorderEnforcement {
         if (!NoticeDelivery.ENFORCE_APPROVALS.get() || !src.available()) { reset(); return; }
         Set<String> sidings = new HashSet<>(), routes = new HashSet<>(), notEnforceable = new HashSet<>();
         for (String dim : MtrNetwork.dimensions()) {
+            forgetDeleted(server, src, dim);
             var scope = new RouteScope(dim);
             var cache = new java.util.HashMap<Long, Boolean>();   // route -> international and not cleared
             for (var d : MtrNetwork.depotRoutes(dim)) {
@@ -60,5 +63,20 @@ public final class BorderEnforcement {
             }
         }
         blockedSidings = Set.copyOf(sidings); blockedRoutes = Set.copyOf(routes); unenforceable = Set.copyOf(notEnforceable);
+    }
+
+    /** A route that was international and has since been deleted: its approvals are no longer anyone's, so BorderLink is told to drop them. Only when routes can be read at all. */
+    private static void forgetDeleted(net.minecraft.server.MinecraftServer server, BorderLinkApprovals.Source src, String dim) {
+        var routes = MtrNetwork.routes(dim);
+        if (routes.isEmpty()) return;
+        Set<String> now = new HashSet<>();
+        var scope = new RouteScope(dim);
+        for (var r : routes) { String key = dim + ":" + r.ref().mtrId(); now.add(key); if (!KNOWN.contains(key) && scope.requiredCountries(r.ref().mtrId()) != null) KNOWN.add(key); }
+        for (var it = KNOWN.iterator(); it.hasNext();) {
+            String key = it.next();
+            if (!key.startsWith(dim + ":") || now.contains(key)) continue;
+            src.forget(server, RouteScope.serviceId(dim, Long.parseLong(key.substring(dim.length() + 1))));
+            it.remove();
+        }
     }
 }
