@@ -109,3 +109,18 @@ if (project.hasProperty('borderlinkJar')) {
     dependencies { runtimeOnly fg.deobf('local:borderlink:ci') }
     tasks.matching { it.name == 'runGameTestServer' }.configureEach { systemProperty 'railwaylink.expectBorderLink', 'true' }
 }
+
+// Every packaged jar names the exact source it was built from (manifest + railwaylink-build.properties + a startup log line), so a crash report can be traced to a commit.
+def gitOut = { List<String> args ->
+    try { def p = new ProcessBuilder(args).directory(projectDir).redirectErrorStream(true).start(); def s = p.inputStream.text.trim(); p.waitFor(); return p.exitValue() == 0 ? s : '' } catch (Exception e) { return '' }
+}
+ext.buildCommit = {
+    def sha = System.getenv('GITHUB_SHA') ?: gitOut(['git', 'rev-parse', 'HEAD'])
+    if (!sha) return 'unknown'
+    return sha.take(12) + (System.getenv('GITHUB_SHA') == null && gitOut(['git', 'status', '--porcelain']) ? '-dirty' : '')
+}.call()
+tasks.named('processResources', ProcessResources) {
+    inputs.property 'build_commit', buildCommit
+    filesMatching(['railwaylink-build.properties']) { expand([mod_version: mod_version, build_commit: buildCommit]) }
+}
+tasks.named('jar', Jar) { manifest { attributes('RailwayLink-Commit': buildCommit) } }

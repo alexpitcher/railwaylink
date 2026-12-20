@@ -8,6 +8,7 @@ public final class RailwayLink {
     public static final String MOD_ID = "railwaylink";
 
     public RailwayLink() {
+        com.mojang.logging.LogUtils.getLogger().info("RailwayLink {}", BuildInfo.describe());
         var bus = FMLJavaModLoadingContext.get().getModEventBus();
         Content.register(bus);
         RailwayTabs.REGISTER.register(bus);
