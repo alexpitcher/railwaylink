@@ -229,7 +229,10 @@ public final class DashboardScreen extends Screen {
         int sideW = Math.max(110, Math.min(180, width * 28 / 100));
         int rightW = wide ? Math.max(150, Math.min(220, width * 26 / 100)) : 0;
         search = new EditBox(font, MARGIN, TOP, sideW, 18, Component.literal("Search"));
-        search.setHint(Component.literal(sideW < 150 ? "Search" : "Search companies, depots, stations").withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
+        String hint = "Search companies, depots, stations";
+        if (font.width(hint) > sideW - 12) hint = "Search companies, stations";
+        if (font.width(hint) > sideW - 12) hint = "Search";
+        search.setHint(Component.literal(hint).withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
         search.setResponder(t -> { list.scroll = 0; rebuild(); });
         list.x = MARGIN + 2; list.w = sideW - 6;
         placeList();
