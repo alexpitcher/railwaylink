@@ -47,6 +47,9 @@ public final class BorderLinkCountries {
         } catch (ReflectiveOperationException | RuntimeException e) { return List.of(); }
     }
 
+    /** The BorderLink API version (major*1000+minor) whose ApiCountry carries languages. */
+    static final int PUBLIC_COUNTRY_LANGUAGES_API = 1005;
+
     private static volatile Directory directory = new Reflective();
 
     private BorderLinkCountries() {}
@@ -68,6 +71,7 @@ public final class BorderLinkCountries {
         for (Object c : countries.values()) {
             c.getClass().getMethod("id").invoke(c); c.getClass().getMethod("displayName").invoke(c); c.getClass().getMethod("colour").invoke(c);
         }
+        Class.forName("io.github.alexpitcher.borderlink.api.ApiCountry").getMethod("languages");   // public since API 1.5 (BorderLink issue 247)
         Object territory = data.getClass().getMethod("territory").invoke(data);
         Object registry = territory.getClass().getMethod("map").invoke(territory);
         for (Object r : (List<?>) registry.getClass().getMethod("regions").invoke(registry)) {
@@ -98,8 +102,27 @@ public final class BorderLinkCountries {
             return get.invoke(null, server);
         }
 
+        /** BorderLink's versioned public API (1.5 and later carries each country's languages); null when it is older, so the internal read below is used. */
+        private static List<Country> viaPublicApi(MinecraftServer server) {
+            try {
+                Class<?> api = Class.forName("io.github.alexpitcher.borderlink.api.BorderLinkApi");
+                if (!(Boolean) api.getMethod("isCompatible", int.class).invoke(null, PUBLIC_COUNTRY_LANGUAGES_API)) return null;
+                Object a = api.getMethod("of", MinecraftServer.class).invoke(null, server);
+                List<Country> out = new ArrayList<>();
+                for (Object c : (List<?>) a.getClass().getMethod("countries").invoke(a)) {
+                    List<String> langs = new ArrayList<>();
+                    for (Object l : (List<?>) c.getClass().getMethod("languages").invoke(c)) langs.add(String.valueOf(l));
+                    out.add(new Country((String) c.getClass().getMethod("id").invoke(c), (String) c.getClass().getMethod("displayName").invoke(c), (Integer) c.getClass().getMethod("colour").invoke(c), List.copyOf(langs)));
+                }
+                out.sort((x, y) -> x.name().compareToIgnoreCase(y.name()));
+                return out;
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError e) { return null; }
+        }
+
         @Override public List<Country> all(MinecraftServer server) {
             if (!loaded()) return List.of();
+            var viaApi = viaPublicApi(server);
+            if (viaApi != null) return viaApi;
             try {
                 Object defs = data(server).getClass().getMethod("definitions").invoke(data(server));
                 Map<?, ?> countries = (Map<?, ?>) defs.getClass().getMethod("countries").invoke(defs);
