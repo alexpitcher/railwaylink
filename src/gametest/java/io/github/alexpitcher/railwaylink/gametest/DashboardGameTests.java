@@ -128,6 +128,10 @@ public class DashboardGameTests {
             if (DashboardService.act(vb, req(svcf.apply(index + 1, "cancel"))).get("ok").getAsBoolean()) { h.fail("cancel is not delegated to the station operator"); return; }
             if (!DashboardService.act(va, req(svcf.apply(index + 2, "cancel"))).get("ok").getAsBoolean()) { h.fail("Alice should cancel her own service"); return; }
             var after = operatorOf(DashboardService.snapshot(va), opa).getAsJsonArray("depots").get(0).getAsJsonObject().getAsJsonArray("services");
+            int named = 0;
+            for (var sv : after) { var so = sv.getAsJsonObject(); if (!so.has("route")) continue; named++;
+                if (f.sim.routes.stream().noneMatch(r -> r.getName().equals(so.get("route").getAsString()))) { h.fail("a departure's route must be a real MTR route's name: " + so); return; } }
+            if (named == 0 && f.sim.depots.stream().anyMatch(dd -> dd.routes.size() == 1 && dd.getName().equals(operatorOf(DashboardService.snapshot(va), opa).getAsJsonArray("depots").get(0).getAsJsonObject().get("name").getAsString()))) { h.fail("a depot with a single route names it on its departures"); return; }
             java.util.Map<Integer, String> states = new java.util.HashMap<>();
             for (var s : after) states.put(s.getAsJsonObject().get("index").getAsInt(), s.getAsJsonObject().get("state").getAsString());
             if (!"hold-pending".equals(states.get(index)) && !"hold-held".equals(states.get(index))) { h.fail("snapshot must show the hold: " + states); return; }

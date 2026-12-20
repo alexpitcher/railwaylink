@@ -1233,6 +1233,7 @@ public final class DashboardScreen extends Screen {
                 default -> st;
             };
             add(insp, "Siding " + ji(sv, "siding") + " #" + ji(sv, "index") + (st.equals("scheduled") ? "" : "  " + shown), st.equals("cancelled") ? Palette.BAD : st.startsWith("hold") ? Palette.WARN : Palette.TEXT).right("in " + seconds(jl(sv, "inSeconds")));
+            if (sv.has("route")) for (String ln : wrapLines(s(sv, "route") + (sv.has("destination") ? " to " + s(sv, "destination") : ""), insp.w - 8, "  ")) add(insp, ln, Palette.TEXT_DIM);
             Row r = add(insp, "", 0);
             // only what can apply to this departure now: a scheduled one can be held or cancelled, a held one released or cancelled, a cancelled one reinstated
             if (st.equals("cancelled")) { if (!visiting) tip(btn(r, "Reinstate", 54, b -> service(d, "reinstate", sv)), "Put this departure back on the timetable"); }
