@@ -170,6 +170,18 @@ public final class DashboardScreen extends Screen {
         return n;
     }
     /** Showcase: every row of the list and the inspector whose words are cut short with an ellipsis. */
+    /** Showcase: pairs of visible toolbar buttons whose rectangles overlap (a narrow window must wrap or shrink, never stack controls). */
+    public List<String> showcaseOverlappingControls() {
+        var out = new ArrayList<String>();
+        var bs = new ArrayList<Button>();
+        for (var w : children()) if (w instanceof Button b && b.visible && b.getWidth() > 0) bs.add(b);
+        for (int i = 0; i < bs.size(); i++) for (int j = i + 1; j < bs.size(); j++) {
+            var p = bs.get(i); var q = bs.get(j);
+            if (p.getX() < q.getX() + q.getWidth() && q.getX() < p.getX() + p.getWidth() && p.getY() < q.getY() + q.getHeight() && q.getY() < p.getY() + p.getHeight())
+                out.add("'" + p.getMessage().getString() + "' overlaps '" + q.getMessage().getString() + "'");
+        }
+        return out;
+    }
     public List<String> showcaseClippedRows() { var out = new ArrayList<String>(); out.addAll(list.clipped()); out.addAll(insp.clipped()); return out; }
 
     /** Showcase (input contract): drive the wheel and the pointer where the map would be, and read what changed. */
@@ -650,8 +662,14 @@ public final class DashboardScreen extends Screen {
             list.rows.add(r);
             {
                 int ns = groups[0].size(), nr = groups[1].size(), nd = groups[2].size();
-                String sub = "   " + ns + (ns == 1 ? " station, " : " stations, ") + nr + (nr == 1 ? " route, " : " routes, ") + nd + (nd == 1 ? " depot" : " depots") + (o.has("countryName") ? "  |  " + s(o, "countryName") : "");
-                list.rows.add(new Row(sub, Palette.TEXT_DIM, -1, r.click, r.selected, false));
+                String st = ns + (ns == 1 ? " station" : " stations"), rt = nr + (nr == 1 ? " route" : " routes"), dp = nd + (nd == 1 ? " depot" : " depots");
+                String ctry = o.has("countryName") ? "  |  " + s(o, "countryName") : "";
+                String one = "   " + st + ", " + rt + ", " + dp + ctry;
+                if (font.width(one) <= list.w - 12) list.rows.add(new Row(one, Palette.TEXT_DIM, -1, r.click, r.selected, false));
+                else {   // too narrow for one line: two lines, so the depot count is never the part that is cut off
+                    list.rows.add(new Row("   " + st + ", " + rt, Palette.TEXT_DIM, -1, r.click, r.selected, false));
+                    list.rows.add(new Row("   " + dp + ctry, Palette.TEXT_DIM, -1, r.click, r.selected, false));
+                }
             }
             if (!open) continue;
             String[] kinds = {"station", "route", "depot"}, titles = {"Stations", "Routes", "Depots"};

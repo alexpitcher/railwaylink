@@ -93,6 +93,16 @@ public final class ShowcaseHarness {
     }
 
     /** One screenshot at each common GUI scale. */
+    /** #126: at every GUI scale of every dashboard screenshot, no meaningful text is cut off and no toolbar buttons overlap. */
+    private static void checkLayoutAtThisScale(String name, int scale) {
+        var sc = screen();
+        if (sc == null || failure != null) return;
+        var overlaps = sc.showcaseOverlappingControls();
+        if (!overlaps.isEmpty()) { failure = "layout: at GUI scale " + scale + " in '" + name + "' controls overlap: " + overlaps; return; }
+        var clipped = sc.showcaseClippedRows();
+        if (!clipped.isEmpty()) failure = "layout: at GUI scale " + scale + " in '" + name + "' text is cut off: " + clipped;
+    }
+
     private static void shoot(String name) {
         for (int scale : new int[] {2, 3, 4}) {
             job(2, () -> { mc().options.guiScale().set(scale); mc().resizeDisplay(); });
@@ -101,6 +111,7 @@ public final class ShowcaseHarness {
                 int got = (int) mc().getWindow().getGuiScale();
                 if (got != scale && failure == null) failure = "GUI scale " + scale + " was requested but the window gives " + got + " (window " + mc().getWindow().getWidth() + "x" + mc().getWindow().getHeight() + ")";
             });
+            job(2, () -> checkLayoutAtThisScale(name, scale));
             job(40, () -> grab(name + "_gui" + scale));
         }
     }
