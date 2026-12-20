@@ -155,11 +155,29 @@ public final class DashboardScreen extends Screen {
     public boolean showcaseReleaseMapCentre() { return mouseReleased(view.viewX() + view.viewWidth() * 0.6, view.viewY() + view.viewHeight() * 0.8, 0); }
     public boolean showcaseWide() { return wide; }
 
+    /** Showcase: the labels of the buttons in the inspector, in order, and a real mouse click on the first whose label starts with the given text. */
+    public List<String> showcaseInspectorButtons() { var out = new ArrayList<String>(); for (Row r : insp.rows) for (Button b : r.buttons) out.add(b.getMessage().getString()); return out; }
+    public boolean showcaseClickInspectorButton(String labelStart) {
+        for (Row r : insp.rows) for (Button b : r.buttons) if (b.getMessage().getString().startsWith(labelStart) && b.visible) return mouseClicked(b.getX() + b.getWidth() / 2.0, b.getY() + b.getHeight() / 2.0, 0);
+        return false;
+    }
+
     /** Showcase (feedback): what the status line says now, and a way to feed it a reply as the network would. */
     public String showcaseMessage() { return message; }
     public boolean showcaseMessageOk() { return messageOk; }
     public String showcaseSelectionKey() { return selKind + ":" + selId; }
     public String showcaseSendTagged(JsonObject o) { send(o); return Jx.str(o, "rid"); }
+    /** Showcase: for each departure row in the inspector, "state: Button, Button", read from what is actually drawn. */
+    public List<String> showcaseDepartureActions() {
+        var out = new ArrayList<String>();
+        for (int i = 0; i + 1 < insp.rows.size(); i++) {
+            Row r = insp.rows.get(i), nx = insp.rows.get(i + 1);
+            if (!r.text.startsWith("Siding ") || !nx.text.isEmpty() || nx.buttons.isEmpty()) continue;
+            var names = new ArrayList<String>(); for (Button b : nx.buttons) names.add(b.getMessage().getString());
+            out.add(r.text.substring(r.text.lastIndexOf("  ") + 2).trim() + ": " + String.join(", ", names));
+        }
+        return out;
+    }
     public void showcaseClear() { selKind = ""; selId = ""; insp.scroll = 0; rebuild(); }
     public void showcaseLayers(boolean open) { layersOpen = open; rebuild(); }
     /** Showcase: on narrow screens the map and the details are alternate views; show the map (the Layers menu lives there). */
@@ -484,6 +502,16 @@ public final class DashboardScreen extends Screen {
     /** On narrow screens the map and the inspector take turns in the same space. Only a map that is on screen may take clicks, drags and the wheel. */
     private boolean mapShown() { return wide || !showDetails; }
 
+    /** The companies the viewer may act for, the one they are currently working in first. Every ownership action offers each of these by name instead of silently using one. */
+    private List<JsonObject> actingCompanies() {
+        var out = new ArrayList<JsonObject>();
+        for (JsonElement e : arr(snap, "operators")) { var o = e.getAsJsonObject(); if (Jx.bool(o, "canManage")) out.add(o); }
+        out.sort((x, y) -> Boolean.compare(!s(y, "id").equals(curOperator), !s(x, "id").equals(curOperator)));
+        return out;
+    }
+
+    private String forLabel(String verb, JsonObject co) { return ellipsis(verb + " for " + s(co, "name"), Math.min(insp.w - 6, 190) - 8); }
+
     private boolean mine(JsonObject o) { return !s(o, "role").equals("SERVER_ADMIN"); }
 
     private void buildList() {
@@ -706,7 +734,7 @@ public final class DashboardScreen extends Screen {
         }
         if (canClaim() && Jx.bool(o, "canManage")) {
             note("Select a grey item to claim it, or take everything.", Palette.TEXT_DIM);
-            tip(btn(add(insp, "", 0), "Claim everything unclaimed", Math.min(insp.w - 6, 170), b -> { var q = req("asset_adopt_all"); q.addProperty("operator", s(o, "id")); send(q); }), "Take every depot, station and route nobody owns yet in this dimension");
+            tip(btn(add(insp, "", 0), forLabel("Claim everything", o), Math.min(insp.w - 6, 190), b -> { var q = req("asset_adopt_all"); q.addProperty("operator", s(o, "id")); send(q); }), "Take every depot, station and route nobody owns yet in this dimension");
         }
     }
 
@@ -770,11 +798,12 @@ public final class DashboardScreen extends Screen {
         if (owned) { var ow = operator(s(a, "owner")); add(insp, "Owner: " + (ow == null ? s(a, "owner") : s(ow, "name")), Palette.TEXT_DIM); }
         else if (taken) add(insp, "Owned by another company.", Palette.TEXT_DIM);
         else note("Unassigned: no company owns it yet.", Palette.WARN);
-        if (taken && selKind.equals("station") && curOperator != null) {
-            var rco = operator(curOperator);
-            if (rco != null && mine(rco) && Jx.bool(rco, "canManage"))
-                tip(btn(add(insp, "", 0), "Request access", 100, b -> { var q = req("access_request"); q.addProperty("kind", "platform"); q.addProperty("requester", s(rco, "id")); q.addProperty("station", selId); q.addProperty("hours", 720); send(q); }),
+        if (taken && selKind.equals("station")) {
+            for (var rco : actingCompanies()) {
+                if (!mine(rco) || s(rco, "id").equals(s(a, "owner"))) continue;
+                tip(btn(add(insp, "", 0), forLabel("Request access", rco), Math.min(insp.w - 6, 190), b -> { var q = req("access_request"); q.addProperty("kind", "platform"); q.addProperty("requester", s(rco, "id")); q.addProperty("station", selId); q.addProperty("hours", 720); send(q); }),
                         "Ask the owner to let " + s(rco, "name") + "'s trains stop here for 30 days. Nothing changes until they approve.");
+            }
         }
         if (selKind.equals("route") && a.has("stops")) {
             head(insp, "Calls at " + arr(a, "stops").size());
@@ -788,10 +817,13 @@ public final class DashboardScreen extends Screen {
         }
         if (canClaim()) {
             if (!owned && !taken) {
-                var co0 = curOperator == null ? null : operator(curOperator); var co = co0 != null && Jx.bool(co0, "canManage") ? co0 : null;
-                if (co != null) tip(btn(add(insp, "", 0), "Claim", 60, b -> assign("asset_assign", co)), "Make this part of " + s(co, "name")).active = true;
-                if (co != null && selKind.equals("route")) tip(btn(add(insp, "", 0), "Claim with depots and stations", Math.min(insp.w - 6, 170), b -> { var q = req("asset_adopt"); q.addProperty("operator", s(co, "id")); q.addProperty("hex", selId); send(q); }), "Also takes the unassigned depots that run this route and the stations it stops at");
-                else { add(insp, "Claim it for:", Palette.TEXT_DIM); for (JsonElement oe : arr(snap, "operators")) { var oo = oe.getAsJsonObject(); if (!Jx.bool(oo, "canManage")) continue; btn(add(insp, "", 0), s(oo, "name"), Math.min(insp.w - 6, 130), b -> assign("asset_assign", oo)); } }
+                var cos = actingCompanies();
+                if (cos.isEmpty()) note("You do not manage a company that could claim this.", Palette.TEXT_DIM);
+                for (var co : cos) {
+                    int w = Math.min(insp.w - 6, 190);
+                    tip(btn(add(insp, "", 0), forLabel("Claim", co), w, b -> assign("asset_assign", co)), "Make this part of " + s(co, "name"));
+                    if (selKind.equals("route")) tip(btn(add(insp, "", 0), ellipsis("  With depots and stations", w - 8), w, b -> { var q = req("asset_adopt"); q.addProperty("operator", s(co, "id")); q.addProperty("hex", selId); send(q); }), "Claim this route for " + s(co, "name") + " and also take the unassigned depots that run it and the stations it stops at");
+                }
             } else if (owned) {
                 var co = operator(s(a, "owner"));
                 if (co != null && Jx.bool(co, "canManage")) tip(btn(add(insp, "", 0), "Unassign", 60, b -> assign("asset_unassign", co)), "Take this away from " + s(co, "name") + " (it becomes unassigned)");
@@ -890,7 +922,10 @@ public final class DashboardScreen extends Screen {
             add(insp, "Siding " + ji(c, "siding") + " #" + ji(c, "index") + "  " + (cancel ? "cancelled" : "held"), cancel ? Palette.BAD : Palette.WARN).right(in < 0 ? "" : "in " + seconds(in));
             Row r = add(insp, "", 0);
             if (cancel) { if (!visiting) tip(btn(r, "Reinstate", 54, b -> service(d, "reinstate", c)), "Put this departure back on the timetable"); }
-            else tip(btn(r, "Release", 48, b -> service(d, "release", c)), "Let this held departure go");
+            else {
+                tip(btn(r, "Release", 48, b -> service(d, "release", c)), "Let this held departure go");
+                if (!visiting) tip(btn(r, "Cancel", 42, b -> service(d, "cancel", c)), "Cancel this held departure: its vehicle stays parked and nothing is queued for tomorrow");
+            }
         }
         head(insp, "Departures");
         if (arr(d, "services").size() == 0) add(insp, "None scheduled.", Palette.TEXT_DIM);
@@ -899,9 +934,13 @@ public final class DashboardScreen extends Screen {
             String st = s(sv, "state");
             add(insp, "Siding " + ji(sv, "siding") + " #" + ji(sv, "index") + "  " + st, st.equals("cancelled") ? Palette.BAD : st.startsWith("hold") ? Palette.WARN : Palette.TEXT).right("in " + seconds(jl(sv, "inSeconds")));
             Row r = add(insp, "", 0);
-            tip(btn(r, "Hold", 30, b -> service(d, "hold", sv)), "Keep this departure at the station until you release it");
-            tip(btn(r, "Release", 48, b -> service(d, "release", sv)), "Let a held departure go");
-            if (!visiting) tip(btn(r, "Cancel", 42, b -> service(d, "cancel", sv)), "Cancel this departure (it can be reinstated)");
+            // only what can apply to this departure now: a scheduled one can be held or cancelled, a held one released or cancelled, a cancelled one reinstated
+            if (st.equals("cancelled")) { if (!visiting) tip(btn(r, "Reinstate", 54, b -> service(d, "reinstate", sv)), "Put this departure back on the timetable"); }
+            else {
+                if (st.startsWith("hold")) tip(btn(r, "Release", 48, b -> service(d, "release", sv)), "Let a held departure go");
+                else tip(btn(r, "Hold", 30, b -> service(d, "hold", sv)), "Keep this departure at the station until you release it");
+                if (!visiting) tip(btn(r, "Cancel", 42, b -> service(d, "cancel", sv)), "Cancel this departure (it can be reinstated)");
+            }
         }
         if (!visiting) {
             head(insp, "Trains");
