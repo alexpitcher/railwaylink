@@ -139,6 +139,8 @@ public final class DashboardScreen extends Screen {
     public void showcaseAssign(String operatorId) { var co = operator(operatorId); if (co != null) assign("asset_assign", co); }
     public void showcaseClear() { selKind = ""; selId = ""; insp.scroll = 0; rebuild(); }
     public void showcaseLayers(boolean open) { layersOpen = open; rebuild(); }
+    /** Showcase: on narrow screens the map and the details are alternate views; show the map (the Layers menu lives there). */
+    public void showcaseMapView(boolean map) { showDetails = !map; rebuild(); }
     public void showcaseTab(String t) { tab = t; insp.scroll = 0; rebuild(); }
     public void showcaseCountry(String c) { countryScope = c; list.scroll = 0; rebuild(); }
     public void showcaseOpenCompanyForm() { minecraft.setScreen(new CompanyForm(this, null)); }

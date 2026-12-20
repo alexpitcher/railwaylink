@@ -156,10 +156,10 @@ public final class ShowcaseHarness {
         job(2, () -> screen().showcaseAssign("red-line"));
         job(40, () -> {});
         shoot("06c_route_assigned");
-        job(2, () -> screen().showcaseLayers(true));
+        job(2, () -> { screen().showcaseMapView(true); screen().showcaseLayers(true); });
         job(20, () -> {});
         shoot("06d_layers_menu");
-        job(2, () -> screen().showcaseClear());
+        job(2, () -> { screen().showcaseMapView(false); screen().showcaseClear(); });
         job(20, () -> {});
         shoot("06e_network_overview");
         job(2, () -> screen().showcaseLayers(false));
