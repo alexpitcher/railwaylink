@@ -81,7 +81,7 @@ public final class DashboardService {
             j.addProperty("canManage", v.scope() == null && reg.canManage(v.id(), v.powerful(), o.id()));
             j.addProperty("members", o.members().size());
             JsonArray staff = new JsonArray();
-            o.members().forEach((uuid, memberRole) -> { JsonObject m = new JsonObject(); m.addProperty("name", AdminActions.nameOf(uuid)); m.addProperty("role", memberRole.name()); staff.add(m); });
+            o.members().forEach((uuid, memberRole) -> { JsonObject m = new JsonObject(); m.addProperty("name", AdminActions.nameOf(uuid)); m.addProperty("uid", uuid.toString()); m.addProperty("role", memberRole.name()); staff.add(m); });
             j.add("staff", staff);
             JsonArray ds = new JsonArray();
             for (var d : depots) if (o.assets().contains(d.ref())) ds.add(depot(v, d, null));
@@ -276,7 +276,7 @@ public final class DashboardService {
                 case "depot" -> depotOp(v, req);
                 case "dwell" -> dwell(v, req);
                 case "withdraw" -> withdraw(v, req);
-                case "operator_create", "operator_edit", "operator_delete", "member_set", "member_remove", "agreement_grant", "agreement_revoke", "access_request", "access_approve", "access_decline", "access_withdraw", "asset_assign", "asset_unassign", "asset_adopt", "asset_adopt_all" -> AdminActions.act(v, type, req);
+                case "operator_create", "operator_edit", "operator_delete", "member_set", "member_remove", "member_leave", "agreement_grant", "agreement_revoke", "access_request", "access_approve", "access_decline", "access_withdraw", "asset_assign", "asset_unassign", "asset_adopt", "asset_adopt_all" -> AdminActions.act(v, type, req);
                 default -> result(false, "Unknown action " + type);
             };
         } catch (RuntimeException e) {

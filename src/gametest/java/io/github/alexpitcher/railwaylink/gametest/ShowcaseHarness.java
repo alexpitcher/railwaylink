@@ -463,6 +463,18 @@ public final class ShowcaseHarness {
 
     private static boolean adminViewWas;
 
+    /** #174: another member's row offers a role change and Remove, the viewer's own row only Leave. */
+    private static void checkStaffRowsOfferTheRightActions() {
+        var sc = screen();
+        if (sc == null) { failure = "staff rows: the dashboard is not open"; return; }
+        for (String row : sc.showcaseStaffRows()) {
+            String buttons = row.substring(row.indexOf('|') + 2);
+            if (row.contains("(you)")) { if (!buttons.equals("Leave")) failure = "staff rows: the viewer's own row offers '" + buttons + "', expected Leave only: " + row; }
+            else if (!buttons.isEmpty() && !(buttons.startsWith("Make ") && buttons.endsWith(", Remove"))) failure = "staff rows: another member's row offers '" + buttons + "': " + row;
+        }
+        LOG.info("staff rows: {}", sc.showcaseStaffRows());
+    }
+
     private static void script() {
         job(60, () -> {
             server(() -> { ADMIN = mc().getSingleplayerServer().getPlayerList().getPlayers().get(0).blockPosition().relative(net.minecraft.core.Direction.EAST, 2); level().setBlockAndUpdate(ADMIN, Content.RAILWAY_ADMIN.get().defaultBlockState()); });
@@ -601,6 +613,7 @@ public final class ShowcaseHarness {
         shoot("08c_company_deals");
         job(2, () -> screen().showcaseTab("staff"));
         job(20, () -> {});
+        job(2, ShowcaseHarness::checkStaffRowsOfferTheRightActions);
         shoot("08d_company_staff");
         job(2, () -> { var all = screen().showcaseVisibleLines(); lineCountAll = all; screen().showcaseCountry("fr"); });
         job(20, () -> {});

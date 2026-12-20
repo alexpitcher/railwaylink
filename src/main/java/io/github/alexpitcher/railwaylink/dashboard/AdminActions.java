@@ -159,14 +159,35 @@ public final class AdminActions {
                 if (reg.get(id).isEmpty()) return result(false, "No such operator.");
                 String bad = refusal(v, false, id);
                 if (bad != null) return result(false, bad);
-                String name = str(req, "player");
-                var uuid = players.uuidOf(name);
-                if (uuid.isEmpty()) return result(false, "No player called " + name + " is known to this server.");
+                // A row action names the member by the id the dashboard was sent, never by a display name that could resolve to someone else.
+                // Only adding a new person goes by name; changing or removing needs someone already on the staff.
+                java.util.Optional<java.util.UUID> uuid;
+                String name;
+                if (req.has("uid")) {
+                    try { uuid = java.util.Optional.of(java.util.UUID.fromString(str(req, "uid"))); } catch (IllegalArgumentException e) { return result(false, "That person could not be identified."); }
+                    if (!reg.get(id).get().members().containsKey(uuid.get())) return result(false, "That person is not on the staff of " + id + ".");
+                    name = nameOf(uuid.get());
+                } else {
+                    name = str(req, "player");
+                    uuid = players.uuidOf(name);
+                    if (uuid.isEmpty()) return result(false, "No player called " + name + " is known to this server.");
+                }
                 if (type.equals("member_remove")) { Result rr = reg.removeMember(actor, id, uuid.get(), now); return result(rr == Result.OK, message(rr, "Removed " + name + " from " + id + ".")); }
                 Role role;
                 try { role = Role.valueOf(str(req, "role").toUpperCase(Locale.ROOT)); } catch (IllegalArgumentException e) { return result(false, "Role must be admin or dispatcher."); }
                 Result r = reg.setMember(actor, id, uuid.get(), role, now);
                 return result(r == Result.OK, message(r, name + " is now " + role.name().toLowerCase(Locale.ROOT) + " of " + id + "."));
+            }
+            case "member_leave" -> {
+                // A member may always leave, without being an administrator; the only thing that stops them is being the last one.
+                String id = str(req, "operator");
+                var op = reg.get(id);
+                if (op.isEmpty()) return result(false, "No such operator.");
+                if (v.scope() != null) return result(false, "This workstation is for dispatching. Use a Railway Administration block to manage companies.");
+                if (v.id() == null || !op.get().members().containsKey(v.id())) return result(false, "You are not on the staff of " + op.get().name() + ".");
+                Result r = reg.removeMember(actor, id, v.id(), now);
+                return result(r == Result.OK, r == Result.LAST_ADMIN ? "You are the last administrator of " + op.get().name() + ". Give another member administrator rights first, or delete the company."
+                        : message(r, "You left " + op.get().name() + "."));
             }
             case "asset_assign", "asset_unassign" -> {
                 String id = str(req, "operator");
