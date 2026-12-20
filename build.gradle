@@ -76,6 +76,28 @@ tasks.named('test', Test) {
     useJUnitPlatform()
     testLogging { events 'passed', 'skipped', 'failed'; exceptionFormat 'full' }
 }
+// Build identity (#136): the exact source of a jar must be findable from a crash report, without touching the semantic mod version.
+def gitOut = { String... args ->
+    try {
+        def p = new ProcessBuilder(['git'] + args.toList()).directory(project.projectDir).redirectErrorStream(true).start()
+        def text = p.inputStream.text.trim()
+        return p.waitFor() == 0 ? text : null
+    } catch (Exception ignored) { return null }
+}
+def buildCommit = gitOut('rev-parse', 'HEAD') ?: System.getenv('GITHUB_SHA') ?: 'unknown'
+// the interop CI job checks BorderLink out inside the workspace; that is not a change to this source
+def buildDirty = (gitOut('status', '--porcelain', '--', '.', ':(exclude)borderlink-src') ?: '') != ''
+def buildRun = System.getenv('GITHUB_RUN_NUMBER') ?: 'local'
+def generateBuildInfo = tasks.register('generateBuildInfo') {
+    def out = layout.buildDirectory.file('generated/buildinfo/railwaylink-build.properties')
+    outputs.file(out)
+    outputs.upToDateWhen { false } // the commit can change without any input file changing
+    doLast {
+        def f = out.get().asFile
+        f.parentFile.mkdirs()
+        f.text = "commit=${buildCommit}\ndirty=${buildDirty}\nrun=${buildRun}\nversion=${mod_version}\n"
+    }
+}
 tasks.named('processResources', ProcessResources) {
     var props = [minecraft_version: minecraft_version, minecraft_version_range: minecraft_version_range,
                  forge_version: forge_version, forge_version_range: forge_version_range,
@@ -84,9 +106,11 @@ tasks.named('processResources', ProcessResources) {
                  mod_description: mod_description]
     inputs.properties props
     filesMatching(['META-INF/mods.toml']) { expand props + [project: project] }
+    from(generateBuildInfo)
 }
 tasks.named('jar', Jar) {
-    manifest { attributes('Implementation-Title': project.name, 'Implementation-Version': project.jar.archiveVersion, 'MixinConfigs': 'railwaylink.mixins.json') }
+    manifest { attributes('Implementation-Title': project.name, 'Implementation-Version': project.jar.archiveVersion, 'MixinConfigs': 'railwaylink.mixins.json',
+            'RailwayLink-Commit': buildCommit, 'RailwayLink-Dirty': buildDirty.toString(), 'RailwayLink-Run': buildRun) }
     from('LICENSE') { into 'META-INF' }
     from('NOTICE') { into 'META-INF' }
     finalizedBy 'reobfJar'
