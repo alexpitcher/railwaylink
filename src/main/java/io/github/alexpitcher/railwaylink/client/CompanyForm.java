@@ -34,7 +34,13 @@ final class CompanyForm extends Screen {
         if (existing == null) name.setResponder(t -> { if (id.getValue().isEmpty() || id.getValue().equals(slug(lastName))) { id.setValue(slug(t)); } lastName = t; });
         loadCountries();
         int by = y + 116 + (countries.isEmpty() ? 0 : 26);
-        if (!countries.isEmpty()) addRenderableWidget(Button.builder(Component.literal(""), b -> { countryTouched = true; countryIx = (countryIx + 1) % countries.size(); b.setMessage(Component.literal("BorderLink country: " + countries.get(countryIx)[1])); }).bounds(x, y + 112, w, 20).build()).setMessage(Component.literal("BorderLink country: " + countries.get(countryIx)[1]));
+        boolean countryWasOpen = countryBox != null && countryBox.isOpen();   // init() runs again on every resize
+        if (!countries.isEmpty()) {
+            var names = new java.util.ArrayList<String>();
+            for (var c : countries) names.add(c[1]);
+            countryBox = addRenderableWidget(new Dropdown(x, y + 112, w, 20, "BorderLink country: ", names, countryIx, i -> { countryTouched = true; countryIx = i; }));
+            if (countryWasOpen) countryBox.setOpen(true);
+        }
         for (int i = 0; i < Operator.PALETTE.length; i++) {
             int c = Operator.PALETTE[i];
             addRenderableWidget(new Swatch(x + i * 26, y + 84, c));
@@ -47,6 +53,16 @@ final class CompanyForm extends Screen {
     /** BorderLink countries this viewer may choose, as {id, name}; empty when BorderLink is absent. The first entry "" means no country. */
     private final java.util.List<String[]> countries = new java.util.ArrayList<>();
     private int countryIx;
+    private Dropdown countryBox;
+    /** Showcase: drive the country dropdown the way a player does. */
+    public boolean showcaseHasCountryBox() { return countryBox != null; }
+    public void showcaseToggleCountryBox() { if (countryBox != null) countryBox.onPress(); }
+    public boolean showcaseCountryBoxOpen() { return countryBox != null && countryBox.isOpen(); }
+    public int showcaseCountryBoxSize() { return countryBox == null ? 0 : countryBox.size(); }
+    public int showcaseCountryBoxChoice() { return countryBox == null ? -1 : countryBox.selected(); }
+    public boolean showcaseClickCountryOption(int n) { return countryBox != null && countryBox.clickOption(n, height); }
+    public boolean showcaseEscapeKey() { return keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE, 0, 0); }
+    private java.util.List<Dropdown> dropdowns() { return countryBox == null ? java.util.List.of() : java.util.List.of(countryBox); }
     private boolean countryTouched;   // an edit only sends a country when the player deliberately changed it
 
     private void loadCountries() {
@@ -97,5 +113,21 @@ final class CompanyForm extends Screen {
         g.drawString(font, existing == null ? "Short id (filled in for you; fixed once created)" : "Short id (fixed)", x, y + 37, Palette.TEXT_DIM, false);
         g.drawString(font, "Colour on the map", x, y + 73, Palette.TEXT_DIM, false);
         super.render(g, mx, my, pt);
+        if (countryBox != null) countryBox.renderPopup(g, mx, my, height);
+    }
+
+    @Override public boolean mouseClicked(double mx, double my, int button) {
+        for (var d : dropdowns()) if (d.popupClick(mx, my, height)) return true;
+        return super.mouseClicked(mx, my, button);
+    }
+
+    @Override public boolean mouseScrolled(double mx, double my, double delta) {
+        for (var d : dropdowns()) if (d.popupScroll(mx, my, delta, height)) return true;
+        return super.mouseScrolled(mx, my, delta);
+    }
+
+    @Override public boolean keyPressed(int key, int scan, int mods) {
+        if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) { boolean any = false; for (var d : dropdowns()) if (d.isOpen()) { d.close(); any = true; } if (any) return true; }
+        return super.keyPressed(key, scan, mods);
     }
 }

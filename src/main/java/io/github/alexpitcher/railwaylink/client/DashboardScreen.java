@@ -109,6 +109,11 @@ public final class DashboardScreen extends Screen {
     private JsonObject snap = new JsonObject();
     private String message = "";
     private boolean messageOk = true;
+    private long messageTick;                       // when the message arrived, for the success auto-clear
+    private int ridSeq;
+    /** What each in-flight action request was about, by request id, so its reply is shown against that target. */
+    private final java.util.Map<String, String> pendingTargets = new java.util.HashMap<>();
+    private static final int SUCCESS_MESSAGE_TICKS = 160;   // 8 s
     private String selKind = "", selId = "", curOperator;   // selKind: operator | depot | station
     private boolean unassignedOnly;
     private int tick;
@@ -120,7 +125,8 @@ public final class DashboardScreen extends Screen {
     private boolean panning; private double pressX, pressY; private boolean moved;
     private boolean autoExpanded;
     private final TerrainLayer terrain = new TerrainLayer();
-    private boolean layersOpen;
+    private boolean layersOpen, countryOpen;   // countryOpen only carries an open list across the rebuilds that replace its widget
+    private Dropdown countryBox;
     private boolean showTerrain = true, showTracks = true, showGrid = true, showNames = true, showBorders = true;
     private boolean wide, showDetails;   // below 520 px the inspector takes the map's place instead of vanishing
 
@@ -165,6 +171,11 @@ public final class DashboardScreen extends Screen {
     }
     /** Showcase: every row of the list and the inspector whose words are cut short with an ellipsis. */
     public List<String> showcaseClippedRows() { var out = new ArrayList<String>(); out.addAll(list.clipped()); out.addAll(insp.clipped()); return out; }
+    /** Showcase (feedback): what the status line says now, and a way to feed it a reply as the network would. */
+    public String showcaseMessage() { return message; }
+    public boolean showcaseMessageOk() { return messageOk; }
+    public String showcaseSelectionKey() { return selKind + ":" + selId; }
+    public String showcaseSendTagged(JsonObject o) { send(o); return Jx.str(o, "rid"); }
     public void showcaseClear() { selKind = ""; selId = ""; insp.scroll = 0; rebuild(); }
     public void showcaseLayers(boolean open) { layersOpen = open; rebuild(); }
     /** Showcase: on narrow screens the map and the details are alternate views; show the map (the Layers menu lives there). */
@@ -205,10 +216,30 @@ public final class DashboardScreen extends Screen {
     public String showcaseSelection() { return selKind + ":" + selId; }
     public void showcaseMapView(boolean map) { showDetails = !map; rebuild(); }
     public void showcaseTab(String t) { tab = t; insp.scroll = 0; rebuild(); }
+    public void showcaseCountryMenu(boolean open) { layersOpen = false; if (countryBox != null) countryBox.setOpen(open); countryOpen = open; rebuild(); }
+    public boolean showcaseCountryMenuOpen() { return countryBox != null && countryBox.isOpen(); }
+    public int showcaseCountryMenuItems() { return countryBox != null && countryBox.isOpen() ? countryBox.size() : 0; }
+    /** Showcase: a real mouse click on the nth entry of the open country menu; false when there is no such entry. */
+    public boolean showcaseClickCountryItem(int n) { return countryBox != null && countryBox.clickOption(n, height); }
+    public String showcaseCountryScope() { return countryScope; }
+    public boolean showcaseEscape() { return keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE, 0, 0); }
     /** Showcase (#148): the bottom edge of the country selector, or -1 when it is not shown, and the top edge of the company list. */
     public int showcaseSelectorBottom() { for (var w : children()) if (w instanceof Button b && b.getMessage().getString().startsWith("Country:")) return b.getY() + b.getHeight(); return -1; }
     public int showcaseListTop() { return list.y; }
     public void showcaseCountry(String c) { countryScope = c; list.scroll = 0; rebuild(); }
+    /** Showcase (#126): the company form's country dropdown, driven from outside the package. The form is whatever screen is open. */
+    public static final class FormProbe {
+        private final CompanyForm f;
+        private FormProbe(CompanyForm f) { this.f = f; }
+        public static FormProbe of(net.minecraft.client.gui.screens.Screen s) { return s instanceof CompanyForm f ? new FormProbe(f) : null; }
+        public boolean hasBox() { return f.showcaseHasCountryBox(); }
+        public void toggle() { f.showcaseToggleCountryBox(); }
+        public boolean open() { return f.showcaseCountryBoxOpen(); }
+        public int size() { return f.showcaseCountryBoxSize(); }
+        public int choice() { return f.showcaseCountryBoxChoice(); }
+        public boolean click(int n) { return f.showcaseClickCountryOption(n); }
+        public boolean escape() { return f.showcaseEscapeKey(); }
+    }
     public void showcaseOpenCompanyForm() { minecraft.setScreen(new CompanyForm(this, null)); }
 
     private boolean frozen;   // showcase only: ignore the server's replies so a staged snapshot is not replaced under a test
@@ -217,16 +248,35 @@ public final class DashboardScreen extends Screen {
     public void update(JsonObject reply) { if (!frozen) applyReply(reply); }
     private void applyReply(JsonObject reply) {
         boolean firstSnapshot = !snap.has("operators");
-        if (reply.has("error")) { message = Jx.str(reply, "error"); messageOk = false; }
+        if (reply.has("error")) { message = Jx.str(reply, "error"); messageOk = false; messageTick = tick; if (reply.has("rid")) pendingTargets.remove(Jx.str(reply, "rid")); }
         if (reply.has("snapshot")) snap = reply.getAsJsonObject("snapshot");
         if (firstSnapshot && snap.has("operators") && arr(snap, "operators").size() == 0 && !wide) showDetails = true;   // the map is empty; the checklist is the thing to read
         if (selKind.isEmpty() && snap.has("scope")) { selKind = "operator"; selId = Jx.str(snap, "scope"); curOperator = selId; }
-        if (reply.has("result")) { message = Jx.str(reply.getAsJsonObject("result"), "message"); messageOk = Jx.bool(reply.getAsJsonObject("result"), "ok"); }
+        if (reply.has("result")) {
+            String text = Jx.str(reply.getAsJsonObject("result"), "message");
+            String target = reply.has("rid") ? pendingTargets.remove(Jx.str(reply, "rid")) : null;
+            // a reply about something that is no longer selected says what it was about, instead of reading as if it concerned the current selection
+            if (target != null && !target.isEmpty() && !target.startsWith(selKind + ":" + selId + "|")) text = target.substring(target.indexOf('|') + 1) + ": " + text;
+            message = text; messageOk = Jx.bool(reply.getAsJsonObject("result"), "ok"); messageTick = tick;
+        }
         if (!autoExpanded && snap.has("operators")) { autoExpanded = true; var os = arr(snap, "operators"); if (os.size() <= 3) for (JsonElement e : os) expanded.add("op:" + s(e.getAsJsonObject(), "id")); }
         if (initialised) rebuild();
     }
 
-    void send(JsonObject o) { o.addProperty("adminView", adminView); DashboardNet.CHANNEL.sendToServer(new DashboardNet.Msg(pos, o.toString())); }
+    void send(JsonObject o) {
+        o.addProperty("adminView", adminView);
+        if (!"refresh".equals(Jx.str(o, "type"))) {
+            // remember what this action is about; the reply may arrive after the player has selected something else
+            String rid = String.valueOf(++ridSeq);
+            var t = o.has("hex") ? asset(Jx.str(o, "kind").isEmpty() ? selKind : Jx.str(o, "kind"), Jx.str(o, "hex")) : asset(selKind, selId);
+            String name = t != null && t.has("name") ? Jx.str(t, "name") : "";
+            pendingTargets.put(rid, selKind + ":" + selId + "|" + name);
+            o.addProperty("rid", rid);
+            if (pendingTargets.size() > 64) pendingTargets.keySet().remove(pendingTargets.keySet().iterator().next());
+            if (!messageOk) { message = ""; }   // an error stays until the next action is tried
+        }
+        DashboardNet.CHANNEL.sendToServer(new DashboardNet.Msg(pos, o.toString()));
+    }
     private JsonObject req(String type) { JsonObject o = new JsonObject(); o.addProperty("type", type); return o; }
 
     // ---- snapshot access ------------------------------------------------------------------------------------------------------------------
@@ -285,6 +335,7 @@ public final class DashboardScreen extends Screen {
 
     @Override public void tick() {
         if (++tick % REFRESH_TICKS == 0) send(req("refresh"));
+        if (messageOk && !message.isEmpty() && tick - messageTick > SUCCESS_MESSAGE_TICKS) message = "";
         if (showTerrain && snap.has("dimension") && (wide || !showDetails)) terrain.tick(view, s(snap, "dimension"));
     }
 
@@ -320,7 +371,16 @@ public final class DashboardScreen extends Screen {
         clearWidgets();
         list.rows.clear(); insp.rows.clear();
         addRenderableWidget(search);
-        if (scopes().size() > 1) addRenderableWidget(Button.builder(Component.literal(ellipsis("Country: " + scopeLabel(), list.w + 2)), b -> { var sc = scopes(); int i = 0; for (int k = 0; k < sc.size(); k++) if (sc.get(k)[0].equals(countryScope)) i = k; countryScope = sc.get((i + 1) % sc.size())[0]; list.scroll = 0; rebuild(); }).bounds(MARGIN, TOP + 22, list.w + 4, 18).tooltip(Tooltip.create(Component.literal("Only countries you may administer are offered. Click to change. Your own companies are always under My companies."))).build());
+        if (scopes().size() > 1) {
+            var sc = scopes();
+            var names = new ArrayList<String>(); int cur = 0;
+            for (int i = 0; i < sc.size(); i++) { names.add(sc.get(i)[1]); if (sc.get(i)[0].equals(countryScope)) cur = i; }
+            if (countryBox != null && countryBox.isOpen()) countryOpen = true;
+            countryBox = new Dropdown(MARGIN, TOP + 22, list.w + 4, 18, "Country: ", names, cur, i -> { countryScope = sc.get(i)[0]; countryOpen = false; list.scroll = 0; rebuild(); });
+            countryBox.setTooltip(Tooltip.create(Component.literal("Only countries you may administer are offered. Your own companies are always under My companies.")));
+            addRenderableWidget(countryBox);
+            if (countryOpen) countryBox.setOpen(true);
+        } else { countryOpen = false; countryBox = null; }
         if (!snap.has("operators")) { layoutAll(); return; }
         buildList();
         if (wide || showDetails) buildInspector();
@@ -339,7 +399,7 @@ public final class DashboardScreen extends Screen {
         if (showMap) addRenderableWidget(Button.builder(Component.literal("Unassigned").withStyle(unassignedOnly ? net.minecraft.ChatFormatting.YELLOW : net.minecraft.ChatFormatting.WHITE), b -> { unassignedOnly = !unassignedOnly; rebuild(); }).bounds(ux, mapY + 4, uw, 16).tooltip(Tooltip.create(Component.literal("Show only depots and stations nobody owns yet"))).build());
         if (showMap) addRenderableWidget(Button.builder(Component.literal("Fit"), b -> fit()).bounds(ux + uw + 4, mapY + 4, 30, 16).tooltip(Tooltip.create(Component.literal("Zoom to show every depot and station"))).build());
         if (showMap) {
-            var layersBtn = new Button(mapX + 4, mapY + 4, lw, 16, Component.literal("Layers"), b -> { layersOpen = !layersOpen; rebuild(); }, java.util.function.Supplier::get) {
+            var layersBtn = new Button(mapX + 4, mapY + 4, lw, 16, Component.literal("Layers"), b -> { layersOpen = !layersOpen; countryOpen = false; if (countryBox != null) countryBox.close(); rebuild(); }, java.util.function.Supplier::get) {
                 // label left-aligned with padding, disclosure triangle right-aligned with its own gap: the two never touch
                 @Override protected void renderScrollingString(GuiGraphics g, net.minecraft.client.gui.Font f, int inset, int colour) { g.drawString(f, getMessage(), getX() + 8, getY() + (getHeight() - 8) / 2, colour); }
                 @Override public void renderWidget(GuiGraphics g, int mx, int my, float pt) { super.renderWidget(g, mx, my, pt); drawArrow(g, getX() + getWidth() - 15, getY() + (getHeight() - 8) / 2, layersOpen, 0xFFFFFFFF); }
@@ -529,6 +589,7 @@ public final class DashboardScreen extends Screen {
 
     private static void grow(double[] b, JsonObject a) { b[0] = Math.min(b[0], ji(a, "minX")); b[1] = Math.min(b[1], ji(a, "minZ")); b[2] = Math.max(b[2], ji(a, "maxX")); b[3] = Math.max(b[3], ji(a, "maxZ")); }
     private void selectAsset(String kind, String hex) {
+        if (messageOk && !(kind.equals(selKind) && hex.equals(selId))) message = "";   // a success belongs to what it was about
         selKind = kind; selId = hex; insp.scroll = 0; if (!wide) showDetails = true;
         var a = asset(kind, hex);
         if (a != null && a.has("owner")) curOperator = s(a, "owner");
@@ -1028,11 +1089,12 @@ public final class DashboardScreen extends Screen {
     // ---- input ----------------------------------------------------------------------------------------------------------------------------
 
     @Override public boolean keyPressed(int key, int scan, int mods) {
-        if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE && layersOpen) { layersOpen = false; rebuild(); return true; }
+        if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE && (layersOpen || (countryBox != null && countryBox.isOpen()))) { layersOpen = false; countryOpen = false; if (countryBox != null) countryBox.close(); rebuild(); return true; }
         return super.keyPressed(key, scan, mods);
     }
 
     @Override public boolean mouseClicked(double mx, double my, int button) {
+        if (countryBox != null && countryBox.popupClick(mx, my, height)) return true;   // an open country list takes the click first and nothing behind it sees it
         if (super.mouseClicked(mx, my, button)) return true;
         // an open Layers menu closes on any click that is not on it; a click on the map that only dismisses it does nothing else
         if (layersOpen) { layersOpen = false; rebuild(); if (view.inViewport(mx, my)) return true; }
@@ -1056,6 +1118,7 @@ public final class DashboardScreen extends Screen {
     }
 
     @Override public boolean mouseScrolled(double mx, double my, double delta) {
+        if (countryBox != null && countryBox.popupScroll(mx, my, delta, height)) return true;
         if (view.inViewport(mx, my)) { view.zoomAt(mx, my, delta > 0 ? 1.25 : 1 / 1.25); return true; }
         for (Pane p : List.of(list, insp)) if (p.contains(mx, my)) { p.scroll -= (int) Math.signum(delta) * ROW * 2; p.place(); return true; }
         return super.mouseScrolled(mx, my, delta);
@@ -1074,6 +1137,7 @@ public final class DashboardScreen extends Screen {
         else if (!Jx.bool(snap, "mtrAvailable")) g.drawCenteredString(font, "MTR has no data for this dimension yet.", mapX + mapW / 2, mapY + 30, Palette.WARN);
         if (!message.isEmpty()) g.drawString(font, font.plainSubstrByWidth(message, width - 120), MARGIN, height - BOTTOM + 6, messageOk ? Palette.OK : Palette.BAD);
         super.render(g, mx, my, pt);
+        if (countryBox != null) countryBox.renderPopup(g, mx, my, height);
     }
 
 }

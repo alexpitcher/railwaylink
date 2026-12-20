@@ -33,7 +33,7 @@ jobs:
         run: |
           mkdir -p run/screenshots
           printf "onboardAccessibility:false\nskipMultiplayerWarning:true\ntutorialStep:none\n" > run/options.txt
-          xvfb-run -a -s "-screen 0 1280x720x24" bash -c '
+          xvfb-run -a -s "-screen 0 1920x1080x24" bash -c '
             timeout 1500 ./gradlew runClient -Pshowcase --stacktrace &
             GP=$!
             # The watchdog only matters if the client hangs, so it runs beside the client and is stopped the moment the client exits. (It used to sleep

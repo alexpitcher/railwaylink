@@ -21,6 +21,29 @@ public final class ClaimGeometry {
      * @param mine     countries the claimer administers in BorderLink
      * @return null when the claim may proceed, else why not
      */
+    /**
+     * The whole of an asset's footprint, not a sample of it: {@code boxes} are the areas it covers (a station or depot is its full rectangle, so a region
+     * lying wholly inside it still counts), {@code segments} are the straight pieces of its path (a rail is its real curve cut into short pieces, a route
+     * the lines between its stops). Each entry is tested exactly against each territory rectangle.
+     * @param boxes    {minX, minZ, maxX, maxZ}, inclusive
+     * @param segments {x1, z1, x2, z2}
+     */
+    public record Geometry(List<int[]> boxes, List<double[]> segments) {
+        public boolean isEmpty() { return boxes.isEmpty() && segments.isEmpty(); }
+    }
+
+    /** Null when the claim may proceed, else why not. Same fail-closed rule as the point form below, over the asset's whole footprint. */
+    public static String refusal(Geometry g, boolean known, List<RouteCountries.Rect> territory, Set<String> mine) {
+        if (!known) return "BorderLink's territory could not be read, so nothing can be claimed under it until it can.";
+        if (g == null || g.isEmpty()) return "MTR does not know where that is, so it cannot be claimed under BorderLink yet.";
+        Set<String> found = new HashSet<>();
+        for (int[] b : g.boxes()) for (var r : territory) if (b[0] <= r.maxX() && b[2] >= r.minX() && b[1] <= r.maxZ() && b[3] >= r.minZ()) found.add(r.country());
+        for (double[] s : g.segments()) for (var r : territory) if (touches(s[0], s[1], s[2], s[3], r)) found.add(r.country());
+        for (String c : found) if (!mine.contains(c)) return "That lies in " + c + ", which you do not administer in BorderLink.";
+        return null;
+    }
+
+    /** Point form: every defining point of the asset (and, for a route, the lines between consecutive points). Kept for callers that only have points. */
     public static String refusal(List<int[]> points, boolean route, boolean known, List<RouteCountries.Rect> territory, Set<String> mine) {
         if (!known) return "BorderLink's territory could not be read, so nothing can be claimed under it until it can.";
         if (points == null || points.isEmpty()) return "MTR does not know where that is, so it cannot be claimed under BorderLink yet.";
@@ -35,9 +58,11 @@ public final class ClaimGeometry {
     }
 
     /** Whether the segment a-b meets the rectangle (Liang-Barsky clipping; a point is a zero-length segment). */
-    static boolean touches(int[] a, int[] b, RouteCountries.Rect r) {
-        double t0 = 0, t1 = 1, dx = b[0] - a[0], dz = b[1] - a[1];
-        double[] p = {-dx, dx, -dz, dz}, q = {a[0] - r.minX(), r.maxX() - a[0], a[1] - r.minZ(), r.maxZ() - a[1]};
+    static boolean touches(int[] a, int[] b, RouteCountries.Rect r) { return touches(a[0], a[1], b[0], b[1], r); }
+
+    static boolean touches(double ax, double az, double bx, double bz, RouteCountries.Rect r) {
+        double t0 = 0, t1 = 1, dx = bx - ax, dz = bz - az;
+        double[] p = {-dx, dx, -dz, dz}, q = {ax - r.minX(), r.maxX() - ax, az - r.minZ(), r.maxZ() - az};
         for (int i = 0; i < 4; i++) {
             if (p[i] == 0) { if (q[i] < 0) return false; }
             else {
