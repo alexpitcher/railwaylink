@@ -782,11 +782,12 @@ public final class ShowcaseHarness {
             lvl.setBlock(anchor, state, 3);
             Content.CONSOLE.get().setPlacedBy(lvl, anchor, state, null, net.minecraft.world.item.ItemStack.EMPTY);
             if (lvl.getBlockEntity(anchor) instanceof io.github.alexpitcher.railwaylink.block.ConsoleDesk desk) {
-                desk.configure("blue-line", "402");
+                consoleDesk = desk;
+                desk.configure("blue-line", "045");
                 desk.sit(player);
-                var view = io.github.alexpitcher.railwaylink.console.RailwayConsole.preview(new Viewer(player.getUUID(), "owner", true, fixture.sim.dimension, "blue-line"), "402");
+                var view = io.github.alexpitcher.railwaylink.console.RailwayConsole.preview(new Viewer(player.getUUID(), "owner", true, fixture.sim.dimension, "blue-line"), "045");
                 var deps = view.getList("deps", 10);
-                if (!deps.isEmpty()) { desk.handle(player, player.getVehicle().getId(), "select", deps.getCompound(2).getString("key")); desk.handle(player, player.getVehicle().getId(), "hold", ""); }
+                if (!deps.isEmpty()) { desk.handle(player, player.getVehicle().getId(), "select", "d:" + deps.getCompound(2).getString("key")); desk.handle(player, player.getVehicle().getId(), "hold", ""); }
             }
         }));
         job(140, () -> {});
@@ -799,12 +800,31 @@ public final class ShowcaseHarness {
             job(2, () -> io.github.alexpitcher.railwaylink.client.ConsoleClient.showcaseUnfocus());
             job(30, () -> {});
         }
+        // a live train picked on the map: the same train is ringed on the map and offered for withdrawal on the right
+        job(5, () -> server(() -> {
+            var player = mc().getSingleplayerServer().getPlayerList().getPlayers().get(0);
+            if (player.getVehicle() == null) return;
+            var view = io.github.alexpitcher.railwaylink.console.RailwayConsole.preview(new Viewer(player.getUUID(), "owner", true, fixture.sim.dimension, "blue-line"), "045");
+            var live = view.getCompound("map").getList("trains", 10);
+            LOG.info("console map: {} live train(s) drawn", live.size());
+            if (live.isEmpty()) failure = failure == null ? "console map: no live train position was drawn" : failure;
+            else consoleDesk.handle(player, player.getVehicle().getId(), "select", live.getCompound(0).getString("key"));
+        }));
+        job(60, () -> {});
+        shoot("10d_console_train_selected");
+        job(2, () -> io.github.alexpitcher.railwaylink.client.ConsoleClient.showcaseFocus(1));
+        job(60, () -> {});
+        shoot("10e_console_map_train");
+        job(2, () -> io.github.alexpitcher.railwaylink.client.ConsoleClient.showcaseUnfocus());
+        job(30, () -> {});
         job(20, () -> {
             if (failure == null && !layoutProblems.isEmpty()) failure = "layout: " + layoutProblems.size() + " problem(s): " + String.join(" | ", layoutProblems);
             try { java.nio.file.Files.writeString(mc().gameDirectory.toPath().resolve("screenshots/DONE.txt"), failure == null ? "ok" : failure); } catch (java.io.IOException ignored) { }
             mc().stop();
         });
     }
+
+    private static io.github.alexpitcher.railwaylink.block.ConsoleDesk consoleDesk;
 
     @SubscribeEvent
     public static void onTick(TickEvent.ClientTickEvent e) {

@@ -352,7 +352,7 @@ public final class MtrNetwork {
         });
     }
 
-    public record TrainInfo(int sidingOrdinal, long sidingId, long vehicleId, long departureIndex, boolean onRoute, boolean moving, String route, String at, String next) {}
+    public record TrainInfo(int sidingOrdinal, long sidingId, long vehicleId, long departureIndex, boolean onRoute, boolean moving, String route, String at, String next, boolean hasPosition, int x, int z) {}
 
     /** Live vehicles of a depot, straight from MTR's simulation (nothing is cached or invented). */
     public static List<TrainInfo> trains(String dimension, long depotId) { return query(dimension, sim -> {
@@ -363,7 +363,9 @@ public final class MtrNetwork {
             sidings.sort(Comparator.comparingLong(Siding::getId));
             for (int i = 0; i < sidings.size(); i++) for (var v : DataAccess.vehiclesOf(sidings.get(i))) {
                 var x = v.vehicleExtraData;
-                out.add(new TrainInfo(i + 1, sidings.get(i).getId(), v.getId(), v.getDepartureIndex(), v.getIsOnRoute(), v.isMoving(), x.getThisRouteName(), x.getThisStationName(), x.getNextStationName()));
+                var head = v.getIsOnRoute() ? v.getHeadPosition() : null;   // MTR's own position of the front of the train; absent while parked
+                out.add(new TrainInfo(i + 1, sidings.get(i).getId(), v.getId(), v.getDepartureIndex(), v.getIsOnRoute(), v.isMoving(), x.getThisRouteName(), x.getThisStationName(), x.getNextStationName(),
+                        head != null, head == null ? 0 : (int) Math.floor(head.x), head == null ? 0 : (int) Math.floor(head.z)));
             }
         }
         return out;

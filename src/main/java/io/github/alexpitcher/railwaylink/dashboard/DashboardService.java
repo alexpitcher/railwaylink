@@ -253,6 +253,7 @@ public final class DashboardService {
             x.addProperty("route", t.route());
             x.addProperty("at", t.at());
             x.addProperty("next", t.next());
+            if (t.hasPosition()) { x.addProperty("x", t.x()); x.addProperty("z", t.z()); }
             trains.add(x);
         }
         j.add("trains", trains);

@@ -42,7 +42,7 @@ public final class ConsoleSetupScreen extends Screen {
         int third = (w - 6) / 3;
         for (int i = 0; i < 3; i++) {
             int index = i;
-            button(tr("page" + layout[i]), x + i * (third + 3), y + 32, third, () -> { layout[index] = (char) ('0' + (layout[index] - '0' + 1) % 5); rebuildWidgets(); });
+            button(tr("page" + layout[i]), x + i * (third + 3), y + 32, third, () -> { layout[index] = (char) ('0' + (layout[index] - '0' + 1) % 6); rebuildWidgets(); });
         }
         for (int i = 0; i < PAGE && page * PAGE + i < options.size(); i++) {
             Choice choice = options.get(page * PAGE + i);

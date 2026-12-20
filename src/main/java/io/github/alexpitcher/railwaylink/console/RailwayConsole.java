@@ -27,7 +27,8 @@ public final class RailwayConsole implements ConsoleProvider {
     private final ConsoleDesk desk;
     private final String scope;
     private int depPage, trainPage;
-    private String selected = "";      // hex:sid:index of the selected departure (stable between snapshots)
+    private String selected = "";      // what is selected: "d:hex:sid:index" a departure, "t:hex:sid:vid" a train, "p:hex" a depot, "s:hex" a station
+    private long pinDep, pinDue;       // the occurrence of a selected departure exactly as it was when clicked: never silently retargeted to the next daily run
     private final java.util.Map<String, long[]> shown = new java.util.HashMap<>();   // key -> {dep, due} exactly as last shown to the operator
     private String confirmTrain = "";  // a withdraw needs a second press on the same train
     private String notice = "";
@@ -37,7 +38,16 @@ public final class RailwayConsole implements ConsoleProvider {
 
     private final String presetOverride;
 
+    private boolean standalone;   // a desk-less session for tests: same handling and view, nothing sent to a client
+
     private RailwayConsole(String preset, String scope) { this.desk = null; this.scope = scope; this.presetOverride = preset; }
+
+    /** A session with no physical desk, for tests: every operation is handled exactly as at a desk (including authority), and {@link #view} returns what the screens would be sent. */
+    public static RailwayConsole standalone(String preset, String scope) { var c = new RailwayConsole(preset, scope); c.standalone = true; return c; }
+
+    public CompoundTag view(ServerPlayer p) { return build(p); }
+
+    private String uid() { return desk == null ? "" : desk.scopeUid(); }
 
     public RailwayConsole(ConsoleDesk desk) {
         this.presetOverride = null;
@@ -85,14 +95,14 @@ public final class RailwayConsole implements ConsoleProvider {
 
     @Override
     public void handle(ServerPlayer operator, String op, String arg) {
-        if (!mayUse(operator, scope, desk.scopeUid())) return;
+        if (!mayUse(operator, scope, uid())) return;
         switch (op) {
             case "dep-" -> depPage = Math.max(0, depPage - 1);
             case "dep+" -> depPage++;
             case "trn-" -> trainPage = Math.max(0, trainPage - 1);
             case "trn+" -> trainPage++;
             case "mute" -> muted = !muted;
-            case "select" -> selected = arg;
+            case "select" -> select(arg);
             case "hold", "release", "cancel", "reinstate" -> service(operator, op);
             case "generate", "clear", "deploy" -> depot(operator, op, arg);
             case "wdask" -> confirmTrain = arg;
@@ -100,7 +110,7 @@ public final class RailwayConsole implements ConsoleProvider {
             default -> { return; }
         }
         sent = null;
-        push(operator);
+        if (!standalone) push(operator);
     }
 
     private void say(ServerPlayer p, JsonObject result) {
@@ -108,9 +118,19 @@ public final class RailwayConsole implements ConsoleProvider {
         noticeUntil = p.level().getGameTime() + 100;
     }
 
+    /** A raw departure key (three fields, from older callers) is a departure; everything else carries its kind. */
+    private void select(String arg) {
+        String a = arg == null ? "" : arg;
+        if (a.length() > 2 && a.charAt(1) == ':' && "dtps".indexOf(a.charAt(0)) >= 0) selected = a;
+        else if (a.split(":").length == 3) selected = "d:" + a;
+        else selected = "";
+        pinDep = pinDue = 0;
+        if (selected.startsWith("d:")) { long[] seen = shown.get(selected.substring(2)); if (seen != null) { pinDep = seen[0]; pinDue = seen[1]; } }
+    }
+
     private void service(ServerPlayer p, String action) {
-        String[] f = selected.split(":");
-        long[] seen = shown.get(selected);
+        String[] f = selected.startsWith("d:") ? selected.substring(2).split(":") : new String[0];
+        long[] seen = f.length == 3 && pinDep != 0 ? new long[] {pinDep, pinDue} : null;
         if (f.length != 3 || seen == null) { notice = "Select a departure first."; noticeUntil = p.level().getGameTime() + 100; return; }
         var q = new JsonObject();
         q.addProperty("type", "service"); q.addProperty("action", action); q.addProperty("depot", f[0]);
@@ -136,13 +156,13 @@ public final class RailwayConsole implements ConsoleProvider {
     private static String s(JsonObject o, String k) { return o.has(k) && !o.get(k).isJsonNull() ? o.get(k).getAsString() : ""; }
     private static JsonArray arr(JsonObject o, String k) { return o.has(k) && o.get(k).isJsonArray() ? o.getAsJsonArray(k) : new JsonArray(); }
 
-    static final int MAP = 1000, MAX_LINES = 24, MAX_POINTS = 900, MAX_PINS = 40;
+    static final int MAP = 1000, MAX_LINES = 24, MAX_POINTS = 900, MAX_PINS = 40, MAX_TRAINS = 60;
 
     /**
      * The company's own patch of the map, flattened to a 0..1000 square for the Map screen: network lines clipped to the view, and its stations and depots as pins.
      * The view is the bounding box of the company's assets (padded, kept square); with no assets there is nothing to draw. Bounded in every direction.
      */
-    private static CompoundTag map(JsonObject snap, String scope) {
+    private static CompoundTag map(JsonObject snap, String scope, java.util.List<JsonObject> liveTrains) {
         var out = new CompoundTag();
         JsonObject m = snap.has("map") && snap.get("map").isJsonObject() ? snap.getAsJsonObject("map") : new JsonObject();
         java.util.List<JsonObject> mine = new java.util.ArrayList<>();
@@ -180,9 +200,21 @@ public final class RailwayConsole implements ConsoleProvider {
             p.putInt("x", (int) (((a.get("minX").getAsInt() + a.get("maxX").getAsInt()) / 2 - ox) * (long) MAP / size));
             p.putInt("y", (int) (((a.get("minZ").getAsInt() + a.get("maxZ").getAsInt()) / 2 - oz) * (long) MAP / size));
             p.putString("name", s(a, "name"));
+            p.putString("key", (s(a, "kind").equals("depot") ? "p:" : "s:") + s(a, "hex"));
             pins.add(p);
         }
         out.put("pins", pins);
+        ListTag live = new ListTag();
+        for (var tr : liveTrains) {   // live front-of-train positions straight from MTR; those outside this company's patch of the map are simply not drawn
+            int x = tr.get("x").getAsInt(), z = tr.get("z").getAsInt();
+            if (x < ox || x > ox + size || z < oz || z > oz + size || live.size() >= MAX_TRAINS) continue;
+            var c = new CompoundTag();
+            c.putInt("x", (int) ((x - ox) * (long) MAP / size)); c.putInt("y", (int) ((z - oz) * (long) MAP / size));
+            c.putString("key", "t:" + s(tr, "depotHex") + ":" + s(tr, "sid") + ":" + s(tr, "vid"));
+            c.putString("route", s(tr, "route")); c.putString("state", s(tr, "state"));
+            live.add(c);
+        }
+        out.put("trains", live);
         return out;
     }
 
@@ -212,8 +244,13 @@ public final class RailwayConsole implements ConsoleProvider {
         java.util.Map<String, long[]> shownNow = new java.util.HashMap<>();
         JsonObject mine = new JsonObject();
         for (JsonElement oe0 : arr(snap, "operators")) if (s(oe0.getAsJsonObject(), "id").equals(scope)) mine = oe0.getAsJsonObject();
-        for (JsonElement de : arr(mine, "depots")) {
-            var d = de.getAsJsonObject();
+        java.util.List<JsonObject> allDepots = new java.util.ArrayList<>();
+        java.util.Set<String> seenDepots = new java.util.HashSet<>();
+        for (JsonElement de : arr(mine, "depots")) { var d = de.getAsJsonObject(); if (seenDepots.add(s(d, "hex"))) allDepots.add(d); }
+        for (JsonElement de : arr(snap, "visiting")) { var d = de.getAsJsonObject(); if (seenDepots.add(s(d, "hex"))) allDepots.add(d); }   // services of another company this one may hold or release by agreement
+        java.util.List<JsonObject> liveTrains = new java.util.ArrayList<>();
+        java.util.Map<String, CompoundTag> selInfo = new java.util.HashMap<>();
+        for (JsonObject d : allDepots) {
             String hex = s(d, "hex"), name = s(d, "name");
             var dt = new CompoundTag();
             dt.putString("hex", hex); dt.putString("name", name); dt.putInt("vehicles", d.get("vehicles").getAsInt()); dt.putString("generation", s(d, "generation"));
@@ -227,6 +264,8 @@ public final class RailwayConsole implements ConsoleProvider {
                 x.putLong("due", sv.get("due").getAsLong()); x.putLong("in", sv.get("inSeconds").getAsLong()); x.putString("state", s(sv, "state"));
                 String key = hex + ":" + s(sv, "sid") + ":" + sv.get("index").getAsInt();
                 x.putString("key", key);
+                x.putBoolean("visiting", d.has("via"));
+                x.putString("route", s(sv, "route")); x.putString("to", s(sv, "destination"));
                 shownNow.put(key, new long[] {sv.get("dep").getAsLong(), sv.get("due").getAsLong()});
                 if (s(sv, "state").startsWith("hold")) hold++;
                 if (s(sv, "state").equals("cancelled")) cancelled++;
@@ -235,6 +274,7 @@ public final class RailwayConsole implements ConsoleProvider {
             for (JsonElement te : arr(d, "trains")) {
                 var tr = te.getAsJsonObject();
                 if (s(tr, "state").equals("parked") || d.has("via")) continue;
+                if (tr.has("x") && liveTrains.size() < 60) { var lt = tr.deepCopy(); lt.addProperty("depotHex", hex); liveTrains.add(lt); }
                 var x = new CompoundTag();
                 x.putString("depot", name); x.putString("route", s(tr, "route")); x.putString("at", s(tr, "at")); x.putString("next", s(tr, "next"));
                 x.putString("state", s(tr, "state"));
@@ -248,14 +288,15 @@ public final class RailwayConsole implements ConsoleProvider {
                 if (controls.size() < 32) controls.add(x);
             }
         }
-        if (desk != null) { shown.clear(); shown.putAll(shownNow); }
+        if (desk != null || standalone) { shown.clear(); shown.putAll(shownNow); }
         t.put("deps", deps); t.put("trains", trains); t.put("depots", depots); t.put("controls", controls);
         t.putInt("holds", hold); t.putInt("cancelled", cancelled);
         t.putInt("depPage", Math.max(0, Math.min(depPage, Math.max(0, (deps.size() - 1) / ROWS))));
         t.putInt("trainPage", Math.max(0, Math.min(trainPage, Math.max(0, (trains.size() - 1) / ROWS))));
         depPage = t.getInt("depPage"); trainPage = t.getInt("trainPage");
         t.putString("selected", selected);
-        t.put("map", map(snap, scope));
+        t.put("sel", describe(t, shownNow));
+        t.put("map", map(snap, scope, liveTrains));
         t.putString("confirmTrain", confirmTrain);
         ListTag events = new ListTag();
         for (JsonElement ee : arr(snap, "events")) {
@@ -275,5 +316,58 @@ public final class RailwayConsole implements ConsoleProvider {
         }
         t.put("stations", stations);
         return t;
+    }
+
+    /** What the right-hand screen shows for the current selection, taken only from what is already in this view. Empty when nothing is selected or it no longer exists. */
+    private CompoundTag describe(CompoundTag v, java.util.Map<String, long[]> shownNow) {
+        var out = new CompoundTag();
+        if (selected.length() < 3) return out;
+        String kind = selected.substring(0, 1), key = selected.substring(2);
+        out.putString("kind", kind);
+        switch (kind) {
+            case "d" -> {
+                for (var e : v.getList("deps", 10)) {
+                    var d = (CompoundTag) e;
+                    if (!d.getString("key").equals(key)) continue;
+                    out.putString("title", d.getString("depot")); out.putString("route", d.getString("route")); out.putString("to", d.getString("to"));
+                    out.putLong("in", d.getLong("in")); out.putString("state", d.getString("state")); out.putString("hex", d.getString("hex")); out.putBoolean("visiting", d.getBoolean("visiting"));
+                    long[] now = shownNow.get(key);
+                    out.putBoolean("stale", pinDep != 0 && now != null && now[0] != pinDep);   // the run that was clicked has gone; a later one has the same key
+                    return out;
+                }
+                out.putBoolean("gone", true);
+            }
+            case "t" -> {
+                for (var e : v.getList("trains", 10)) {
+                    var d = (CompoundTag) e;
+                    if (!d.getString("key").equals(key)) continue;
+                    out.putString("title", d.getString("route").isEmpty() ? "Train leaving depot" : d.getString("route")); out.putString("depot", d.getString("depot"));
+                    out.putString("at", d.getString("at")); out.putString("next", d.getString("next")); out.putString("state", d.getString("state"));
+                    return out;
+                }
+                out.putBoolean("gone", true);
+            }
+            case "p" -> {
+                for (var e : v.getList("depots", 10)) {
+                    var d = (CompoundTag) e;
+                    if (!d.getString("hex").equals(key)) continue;
+                    out.putString("title", d.getString("name")); out.putInt("vehicles", d.getInt("vehicles")); out.putString("generation", d.getString("generation")); out.putString("hex", key);
+                    out.putBoolean("visiting", d.getBoolean("visiting"));
+                    return out;
+                }
+                out.putBoolean("gone", true);
+            }
+            case "s" -> {
+                for (var e : v.getCompound("map").getList("pins", 10)) {
+                    var d = (CompoundTag) e;
+                    if (!d.getString("key").equals(selected)) continue;
+                    out.putString("title", d.getString("name"));
+                    return out;
+                }
+                out.putBoolean("gone", true);
+            }
+            default -> out.putBoolean("gone", true);
+        }
+        return out;
     }
 }

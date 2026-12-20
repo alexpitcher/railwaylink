@@ -37,6 +37,7 @@ public final class RenderConsole implements BlockEntityRenderer<ConsoleDesk> {
         SCREENS.register('2', RenderConsole::dispatch);
         SCREENS.register('3', RenderConsole::network);
         SCREENS.register('4', RenderConsole::map);
+        SCREENS.register('5', RenderConsole::detail);
     }
 
     public record Action(int x, int y, int w, int h, String op, String arg) {
@@ -98,7 +99,7 @@ public final class RenderConsole implements BlockEntityRenderer<ConsoleDesk> {
         var p = new Page("Departures", held + " held   /   " + cancelled + " cancelled", cancelled > 0 ? RED : held > 0 ? AMBER : FAINT, "dep-", "dep+");
         pager(p, "dep-", "dep+", v.getInt("depPage"), rows.size());
         if (rows.isEmpty()) p.label(22, 150, 580, v.getBoolean("mtr") ? "No upcoming departures" : "MTR has no data for this dimension yet", 2.4F, FAINT);
-        String sel = v.getString("selected");
+        String sel = selected(v, 'd');
         for (int i = 0; i < ROWS && v.getInt("depPage") * ROWS + i < rows.size(); i++) {
             var row = rows.getCompound(v.getInt("depPage") * ROWS + i);
             int y = 106 + i * 40;
@@ -108,7 +109,8 @@ public final class RenderConsole implements BlockEntityRenderer<ConsoleDesk> {
             p.label(140, y + 19, 250, row.getString("depot"), 2, FAINT);
             p.rect(405, y + 15, 9, 9, stateColour(row.getString("state")));
             p.label(425, y + 19, 200, stateWord(row.getString("state")), 2.1F, stateColour(row.getString("state")));
-            p.actions.add(new Action(0, y, 640, 40, "select", row.getString("key")));
+            if (row.getBoolean("visiting")) p.label(300, y + 19, 100, "visiting", 1.6F, CYAN);
+            p.actions.add(new Action(0, y, 640, 40, "select", "d:" + row.getString("key")));
         }
         return p;
     }
@@ -138,7 +140,7 @@ public final class RenderConsole implements BlockEntityRenderer<ConsoleDesk> {
     private static Page dispatch(CompoundTag v) {
         var rows = v.getList("deps", Tag.TAG_COMPOUND);
         CompoundTag chosen = null;
-        for (int i = 0; i < rows.size(); i++) if (rows.getCompound(i).getString("key").equals(v.getString("selected"))) chosen = rows.getCompound(i);
+        for (int i = 0; i < rows.size(); i++) if (rows.getCompound(i).getString("key").equals(selected(v, 'd'))) chosen = rows.getCompound(i);
         var p = new Page("Dispatch", chosen == null ? "Select a departure" : chosen.getString("depot"), chosen == null ? FAINT : CYAN, "", "");
         if (chosen == null) p.label(22, 100, 596, "Select a departure on the Departures screen.", 2.2F, FAINT);
         else {
@@ -187,10 +189,29 @@ public final class RenderConsole implements BlockEntityRenderer<ConsoleDesk> {
         return p;
     }
 
+    /** The key of the selection when it is of this kind, else empty. */
+    private static String selected(CompoundTag v, char kind) {
+        String s = v.getString("selected");
+        return s.length() > 2 && s.charAt(0) == kind && s.charAt(1) == ':' ? s.substring(2) : "";
+    }
+
+    private static boolean ringed(String selected, String key) {
+        if (selected.isEmpty()) return false;
+        if (selected.equals(key)) return true;
+        return selected.startsWith("d:") && key.startsWith("p:") && selected.substring(2).startsWith(key.substring(2) + ":");   // a departure is shown on its depot
+    }
+
+    private static void ring(Page p, int cx, int cy, int r, int color) {
+        p.rect(cx - r, cy - r, 2 * r + 1, 2, color); p.rect(cx - r, cy + r - 1, 2 * r + 1, 2, color);
+        p.rect(cx - r, cy - r, 2, 2 * r + 1, color); p.rect(cx + r - 1, cy - r, 2, 2 * r + 1, color);
+    }
+
     private static Page map(CompoundTag v) {
         var m = v.getCompound("map");
         var pins = m.getList("pins", Tag.TAG_COMPOUND);
-        var p = new Page("Map", pins.isEmpty() ? "Nothing assigned yet" : pins.size() + " stations and depots", pins.isEmpty() ? FAINT : CYAN, "", "");
+        var live = m.getList("trains", Tag.TAG_COMPOUND);
+        String sel = v.getString("selected");
+        var p = new Page("Live map", pins.isEmpty() ? "Nothing assigned yet" : live.size() + " running", live.isEmpty() ? FAINT : GREEN, "", "");
         int x0 = 160, y0 = 66, side = 328;   // a square, left of centre, with a legend beside it
         p.rect(x0 - 2, y0 - 2, side + 4, side + 4, LINE);
         p.rect(x0, y0, side, side, 0xff091219);
@@ -209,15 +230,86 @@ public final class RenderConsole implements BlockEntityRenderer<ConsoleDesk> {
         for (var t : pins) {
             var pin = (CompoundTag) t;
             int px = x0 + pin.getInt("x") * side / 1000, py = y0 + pin.getInt("y") * side / 1000;
-            boolean depot = pin.getBoolean("depot");
+            boolean depot = pin.getBoolean("depot"), chosen = ringed(sel, pin.getString("key"));
             p.rect(px - 5, py - 5, 11, 11, INK);
             p.rect(px - 4, py - 4, 9, 9, depot ? AMBER : WHITE);
-            if (n < 12) { p.label(500, 86 + n * 26, 130, (depot ? "D  " : "S  ") + pin.getString("name"), 1.6F, depot ? AMBER : WHITE); n++; }
+            if (chosen) ring(p, px, py, 10, CYAN);
+            p.actions.add(new Action(px - 9, py - 9, 19, 19, "select", pin.getString("key")));
+            if (n < 12) {
+                int ly = 86 + n * 26;
+                if (chosen) p.rect(492, ly - 12, 146, 24, 0xff1f4a5c);
+                p.label(500, ly, 130, (depot ? "D  " : "S  ") + pin.getString("name"), 1.6F, depot ? AMBER : WHITE);
+                p.actions.add(new Action(492, ly - 12, 146, 24, "select", pin.getString("key")));
+                n++;
+            }
         }
-        p.rect(22, 86, 120, 1, LINE);
+        for (var t : live) {   // MTR's own position of each running train, redrawn every update; nothing is interpolated or invented
+            var tr = (CompoundTag) t;
+            int tx = x0 + tr.getInt("x") * side / 1000, ty = y0 + tr.getInt("y") * side / 1000;
+            boolean chosen = tr.getString("key").equals(sel);
+            p.rect(tx - 4, ty - 4, 9, 9, INK);
+            p.rect(tx - 3, ty - 3, 7, 7, tr.getString("state").equals("running") ? GREEN : AMBER);
+            if (chosen) ring(p, tx, ty, 9, CYAN);
+            p.actions.add(new Action(tx - 9, ty - 9, 19, 19, "select", tr.getString("key")));
+        }
         p.label(22, 112, 130, "S  station", 1.8F, WHITE);
         p.label(22, 138, 130, "D  depot", 1.8F, AMBER);
-        p.label(22, 164, 130, "Lines: network", 1.8F, FAINT);
+        p.rect(22, 168, 9, 9, GREEN); p.label(40, 173, 110, "running", 1.8F, GREEN);
+        p.rect(22, 194, 9, 9, AMBER); p.label(40, 199, 110, "at a stop", 1.8F, AMBER);
+        p.label(22, 230, 130, live.isEmpty() ? "No trains running" : "Click a train,", 1.6F, FAINT);
+        p.label(22, 252, 130, live.isEmpty() ? "" : "station or depot", 1.6F, FAINT);
+        return p;
+    }
+
+    private static Page detail(CompoundTag v) {
+        var sel = v.getCompound("sel");
+        String kind = sel.getString("kind");
+        var p = new Page("Selection", sel.isEmpty() ? "" : sel.getString("title"), CYAN, "", "");
+        String notice = v.getString("notice");
+        if (kind.isEmpty() || sel.getBoolean("gone")) {
+            p.label(22, 100, 596, kind.isEmpty() ? "Nothing selected." : "That is no longer there.", 2.6F, WHITE);
+            p.label(22, 140, 596, "Click a departure on the left, or a train, station or", 2, FAINT);
+            p.label(22, 166, 596, "depot on the map, to see it here and act on it.", 2, FAINT);
+        } else if (kind.equals("d")) {
+            String st = sel.getString("state");
+            boolean stale = sel.getBoolean("stale");
+            p.label(22, 96, 400, "Departs in " + in(sel.getLong("in")), 3, WHITE);
+            p.label(430, 96, 190, stale ? "Has run" : stateWord(st), 2.6F, stale ? FAINT : stateColour(st));
+            String line = sel.getString("route").isEmpty() ? "" : sel.getString("route") + (sel.getString("to").isEmpty() ? "" : "  to  " + sel.getString("to"));
+            p.label(22, 122, 596, line.isEmpty() ? (sel.getBoolean("visiting") ? "Visiting service (held by agreement)" : "Route not certain for this depot") : line, 1.9F, FAINT);
+            boolean held = st.equals("hold-held") || st.equals("hold-pending"), cancelled = st.equals("cancelled"), live = !stale;
+            p.button(22, 148, 287, "Hold", live && !held && !cancelled ? "hold" : "", "", BAND);
+            p.button(323, 148, 295, "Release", live && held ? "release" : "", "", BAND);
+            p.button(22, 196, 287, "Cancel", live && !cancelled ? "cancel" : "", "", BAND);
+            p.button(323, 196, 295, "Reinstate", live && cancelled ? "reinstate" : "", "", BAND);
+            if (stale) p.label(22, 252, 596, "This run has gone. Select the next departure.", 2, AMBER);
+        } else if (kind.equals("t")) {
+            boolean leaving = sel.getString("title").startsWith("Train leaving");
+            p.label(22, 96, 596, sel.getString("depot"), 2.4F, WHITE);
+            p.label(22, 128, 596, leaving ? "Leaving the depot" : sel.getString("at") + "  >  " + sel.getString("next"), 2.1F, FAINT);
+            p.label(22, 158, 596, sel.getString("state").equals("running") ? "Running" : "Stopped", 2.1F, sel.getString("state").equals("running") ? GREEN : AMBER);
+            boolean asking = selected(v, 't').equals(v.getString("confirmTrain"));
+            p.button(22, 196, 596, asking ? "Press again to take this train out of service" : "Withdraw this train", asking ? "withdraw" : "wdask", selected(v, 't'), asking ? RED : BAND);
+        } else if (kind.equals("p")) {
+            boolean ok = sel.getString("generation").equals("SUCCESSFUL");
+            p.label(22, 96, 596, sel.getInt("vehicles") + " vehicles   /   " + (ok ? "paths ready" : pretty(sel.getString("generation"))), 2.4F, ok ? GREEN : AMBER);
+            if (sel.getBoolean("visiting")) p.label(22, 128, 596, "Another company's depot (visiting)", 1.9F, FAINT);
+            else {
+                p.button(22, 148, 287, "Regenerate depot", "generate", sel.getString("hex"), BAND);
+                p.button(323, 148, 295, "Deploy depot", "deploy", sel.getString("hex"), BAND);
+            }
+        } else if (kind.equals("s")) {
+            p.label(22, 96, 596, "Station", 2.4F, WHITE);
+            p.label(22, 128, 596, "Its dwell time and platforms are managed in the Railway Administration screen.", 1.8F, FAINT);
+        }
+        p.rect(22, 292, 596, 1, LINE);
+        if (!notice.isEmpty()) p.label(22, 314, 596, notice, 2, AMBER);
+        var ev = v.getList("events", Tag.TAG_COMPOUND);
+        for (int i = 0; i < Math.min(2, ev.size()); i++) {
+            var e = ev.getCompound(i);
+            p.label(22, 344 + i * 26, 596, pretty(e.getString("type")) + (e.getString("detail").isEmpty() ? "" : "  /  " + e.getString("detail")), 1.9F, i == 0 ? WHITE : FAINT);
+        }
+        if (ev.isEmpty() && notice.isEmpty()) p.label(22, 314, 596, "No recent events", 1.9F, FAINT);
         return p;
     }
 
