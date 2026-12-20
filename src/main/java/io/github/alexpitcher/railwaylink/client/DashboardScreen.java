@@ -158,6 +158,7 @@ public final class DashboardScreen extends Screen {
         for (JsonElement d : arr(snap, "visiting")) if (d.getAsJsonObject().get("hex").getAsString().equals(hex)) return d.getAsJsonObject();
         return null;
     }
+    private static String nm(String raw) { return MtrNames.first(raw); }
     private static String s(JsonObject o, String k) { return o.has(k) ? o.get(k).getAsString() : ""; }
     private boolean matches(String name) { String q = search == null ? "" : search.getValue().trim().toLowerCase(Locale.ROOT); return q.isEmpty() || name.toLowerCase(Locale.ROOT).contains(q); }
 
@@ -372,7 +373,11 @@ public final class DashboardScreen extends Screen {
 
     private void assetRow(String kind, JsonObject a, int colour, int depth) {
         String hex = s(a, "hex"), name = s(a, "name");
-        list.rows.add(new Row("  ".repeat(depth) + name, colour == -2 ? Palette.TEXT_DIM : Palette.TEXT, colour == -2 ? Palette.UNOWNED & 0xFFFFFF : colour, () -> selectAsset(kind, hex), selKind.equals(kind) && selId.equals(hex), false));
+        list.rows.add(new Row("  ".repeat(depth) + nm(name), colour == -2 ? Palette.TEXT_DIM : Palette.TEXT, colour == -2 ? Palette.UNOWNED & 0xFFFFFF : colour, () -> selectAsset(kind, hex), selKind.equals(kind) && selId.equals(hex), false));
+        if (kind.equals("station") && selKind.equals("station") && selId.equals(hex)) {   // the selected station opens into its real platforms
+            var sj = stationJson(hex);
+            if (sj != null) for (JsonElement pe : arr(sj, "platforms")) add(list, "  ".repeat(depth + 1) + "Platform " + s(pe.getAsJsonObject(), "name"), Palette.TEXT_DIM);
+        }
     }
 
     private void selectOperator(String id) { selectOperator(id, true); }
@@ -567,7 +572,7 @@ public final class DashboardScreen extends Screen {
         if (a == null) { add(insp, "That item no longer exists.", Palette.WARN); return; }
         boolean owned = a.has("owner"), taken = a.has("taken");
         head(insp, selKind);
-        insp.rows.add(new Row(s(a, "name"), Palette.TEXT, owned ? a.get("colour").getAsInt() : Palette.UNOWNED & 0xFFFFFF, null, false, false));
+        insp.rows.add(new Row(nm(s(a, "name")), Palette.TEXT, owned ? a.get("colour").getAsInt() : Palette.UNOWNED & 0xFFFFFF, null, false, false));
         if (owned) { var ow = operator(s(a, "owner")); add(insp, "Owner: " + (ow == null ? s(a, "owner") : s(ow, "name")), Palette.TEXT_DIM); }
         else if (taken) add(insp, "Owned by another company.", Palette.TEXT_DIM);
         else note("Unassigned: no company owns it yet.", Palette.WARN);
@@ -580,7 +585,7 @@ public final class DashboardScreen extends Screen {
         if (selKind.equals("route") && a.has("stops")) {
             head(insp, "Calls at " + arr(a, "stops").size());
             int shown = 0;
-            for (JsonElement st : arr(a, "stops")) { if (shown++ >= 12) { add(insp, "...", Palette.TEXT_DIM); break; } add(insp, (shown == 1 ? "From " : "  ") + st.getAsString(), Palette.TEXT); }
+            for (JsonElement st : arr(a, "stops")) { if (shown++ >= 12) { add(insp, "...", Palette.TEXT_DIM); break; } add(insp, (shown == 1 ? "From " : "  ") + nm(st.getAsString()), Palette.TEXT); }
         }
         if (selKind.equals("route") && a.has("scope")) {
             String sc = s(a, "scope"); StringBuilder cs = new StringBuilder();
@@ -606,7 +611,7 @@ public final class DashboardScreen extends Screen {
                 for (JsonElement pe : arr(sj, "platforms")) {
                     var pj = pe.getAsJsonObject();
                     var rs = new StringBuilder();
-                    for (JsonElement r : arr(pj, "routes")) rs.append(rs.length() == 0 ? "" : ", ").append(r.getAsString());
+                    for (JsonElement r : arr(pj, "routes")) rs.append(rs.length() == 0 ? "" : ", ").append(nm(r.getAsString()));
                     note("Platform " + s(pj, "name") + (rs.length() == 0 ? ": no routes" : ": " + rs), Palette.TEXT);
                 }
                 // who actually runs trains here: the owners of the routes that call at this station (others shown as 'another company')
@@ -772,7 +777,7 @@ public final class DashboardScreen extends Screen {
                 var a = e.getAsJsonObject();
                 if (!s(a, "kind").equals(selKind) || !s(a, "hex").equals(selId) || !assetInScope(a)) continue;
                 int ax0 = (int) view.toScreenX(a.get("minX").getAsInt()), ay0 = (int) view.toScreenY(a.get("minZ").getAsInt());
-                int lw = font.width(ellipsis(s(a, "name"), 120)) + 4, lx = Math.max(mapX + 2, Math.min(ax0, mapX + mapW - lw - 2));
+                int lw = font.width(ellipsis(nm(s(a, "name")), 120)) + 4, lx = Math.max(mapX + 2, Math.min(ax0, mapX + mapW - lw - 2));
                 placed.add(new int[] {lx, ay0 - 11, lw});
             }
             for (JsonElement e : arr(map, "assets")) {
@@ -790,7 +795,7 @@ public final class DashboardScreen extends Screen {
                 if (station) g.renderOutline(ax0, ay0, ax1 - ax0, ay1 - ay0, 0xFFFFFFFF);
                 { int cx = (ax0 + ax1) / 2, cy = (ay0 + ay1) / 2; if (station) { g.fill(cx - 1, cy - 4, cx + 2, cy + 5, 0xFFFFFFFF); g.fill(cx - 4, cy - 1, cx + 5, cy + 2, 0xFFFFFFFF); g.fill(cx - 2, cy - 2, cx + 3, cy + 3, col); } else { g.fill(cx - 3, cy - 3, cx + 4, cy + 4, 0xFFFFFFFF); g.fill(cx - 2, cy - 2, cx + 3, cy + 3, 0xFF0B0F14); } }
                 if (!showNames && !sel) continue;
-                String label = ellipsis(s(a, "name"), 120);
+                String label = ellipsis(nm(s(a, "name")), 120);
                 int lw = font.width(label) + 4, lx = Math.max(mapX + 2, Math.min(ax0, mapX + mapW - lw - 2)), ly = ay0 - 11;
                 boolean clash = false;
                 if (!sel) for (int[] q : placed) if (lx < q[0] + q[2] && lx + lw > q[0] && ly < q[1] + 11 && ly + 11 > q[1]) { clash = true; break; }
@@ -825,7 +830,7 @@ public final class DashboardScreen extends Screen {
                 g.renderOutline(hx0 - 2, hy0 - 2, hx1 - hx0 + 4, hy1 - hy0 + 4, Palette.ACCENT);
                 var oo = hov.has("owner") ? operator(s(hov, "owner")) : null;
                 String who = oo != null ? s(oo, "name") : hov.has("taken") ? "Another company" : "Unclaimed";
-                String t1 = s(hov, "name"), t2 = (s(hov, "kind").equals("station") ? "Station" : "Depot") + "  |  " + who;
+                String t1 = nm(s(hov, "name")), t2 = (s(hov, "kind").equals("station") ? "Station" : "Depot") + "  |  " + who;
                 int tw = Math.max(font.width(t1), font.width(t2)) + 8, tx = Math.min(mx + 10, mapX + mapW - tw - 2), ty = Math.min(my + 10, mapY + mapH - 26);
                 g.fill(tx, ty, tx + tw, ty + 24, 0xEE0B0F14); g.renderOutline(tx, ty, tw, 24, Palette.PANEL_EDGE);
                 g.drawString(font, t1, tx + 4, ty + 3, Palette.TEXT, false); g.drawString(font, t2, tx + 4, ty + 13, Palette.TEXT_DIM, false);
