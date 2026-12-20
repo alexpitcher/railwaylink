@@ -244,6 +244,7 @@ public final class DashboardScreen extends Screen {
     }
 
     private void rebuild() {
+        placeList();
         clearWidgets();
         list.rows.clear(); insp.rows.clear();
         addRenderableWidget(search);
