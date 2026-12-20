@@ -104,6 +104,67 @@ public final class ShowcaseHarness {
         Screenshot.grab(mc().gameDirectory, name + ".png", mc().getMainRenderTarget(), c -> {});
     }
 
+    /**
+     * #132: drive the real asset selection and refresh path of the open dashboard over every asset in the live snapshot (each kind,
+     * assigned and unassigned), then over damaged copies of it: no rectangle, wrong-typed or null fields, a stale selection after a
+     * refresh that no longer lists the asset, and a hex the snapshot never had. Any exception is a failure of the whole run.
+     */
+    private static void sweepAssetSelection() {
+        var sc = screen();
+        if (sc == null) { failure = "asset selection sweep: the dashboard is not open"; return; }
+        int clicks = 0;
+        try {
+            com.google.gson.JsonObject good = sc.showcaseSnapshot().deepCopy();
+            var assets = good.has("map") && good.getAsJsonObject("map").has("assets") ? good.getAsJsonObject("map").getAsJsonArray("assets") : new com.google.gson.JsonArray();
+            if (assets.size() == 0) { failure = "asset selection sweep: the snapshot has no map assets to select"; return; }
+            clicks += selectAll(sc, good);
+            for (String damage : new String[] {"nobox", "strings", "nulls", "noowner"}) {
+                com.google.gson.JsonObject bad = good.deepCopy();
+                var damaged = new java.util.ArrayList<com.google.gson.JsonElement>();
+                bad.getAsJsonObject("map").getAsJsonArray("assets").forEach(damaged::add);
+                if (bad.getAsJsonObject("map").has("routes")) bad.getAsJsonObject("map").getAsJsonArray("routes").forEach(damaged::add);
+                for (var e : damaged) {
+                    var a = e.getAsJsonObject();
+                    switch (damage) {
+                        case "nobox" -> { for (String k : new String[] {"minX", "minZ", "maxX", "maxZ"}) a.remove(k); }
+                        case "strings" -> { for (String k : new String[] {"minX", "minZ", "maxX", "maxZ"}) a.addProperty(k, "x"); }
+                        case "nulls" -> { for (String k : new String[] {"minX", "minZ", "maxX", "maxZ", "owner"}) a.add(k, com.google.gson.JsonNull.INSTANCE); }
+                        default -> { a.remove("owner"); }
+                    }
+                }
+                com.google.gson.JsonObject reply = new com.google.gson.JsonObject(); reply.add("snapshot", bad);
+                sc.update(reply);
+                clicks += selectAll(sc, bad);
+            }
+            // a selection whose asset disappears in the next refresh, then a hex that never existed
+            var first = assets.get(0).getAsJsonObject();
+            sc.update(wrap(good));
+            sc.showcaseClickAsset(first.get("kind").getAsString(), first.get("hex").getAsString()); clicks++;
+            com.google.gson.JsonObject gone = good.deepCopy(); gone.getAsJsonObject("map").add("assets", new com.google.gson.JsonArray()); gone.getAsJsonObject("map").add("routes", new com.google.gson.JsonArray());
+            sc.update(wrap(gone));
+            sc.showcaseClickAsset(first.get("kind").getAsString(), "ffffffffffff"); clicks++;
+            sc.showcaseClickAsset("route", "ffffffffffff"); clicks++;
+            sc.update(wrap(good));
+            LOG.info("asset selection sweep: {} selections, no exception", clicks);
+        } catch (Throwable t) {
+            failure = "asset selection sweep failed after " + clicks + " selections: " + t;
+            LOG.error(failure, t);
+        }
+    }
+
+    /** Selects every asset and every route listed in the snapshot's map, as a click on the map or the list would. */
+    private static int selectAll(DashboardScreen sc, com.google.gson.JsonObject snapshot) {
+        int n = 0;
+        var map = snapshot.getAsJsonObject("map");
+        for (String list : new String[] {"assets", "routes"}) {
+            if (!map.has(list)) continue;
+            for (var e : map.getAsJsonArray(list)) { var a = e.getAsJsonObject(); sc.showcaseClickAsset(a.get("kind").getAsString(), a.get("hex").getAsString()); n++; }
+        }
+        return n;
+    }
+
+    private static com.google.gson.JsonObject wrap(com.google.gson.JsonObject snapshot) { var r = new com.google.gson.JsonObject(); r.add("snapshot", snapshot); return r; }
+
     /** #126: a click on a company's triangle only expands or collapses it; a click on the rest of its row only selects it. Real mouse clicks. */
     private static void checkTreeClickSplit() {
         var sc = screen();
@@ -261,6 +322,8 @@ public final class ShowcaseHarness {
         job(2, () -> screen().showcaseAssign("red-line"));
         job(40, () -> {});
         shoot("06c_route_assigned");
+        job(2, ShowcaseHarness::sweepAssetSelection);
+        job(10, () -> {});
         job(2, () -> { screen().showcaseMapView(true); screen().showcaseLayers(true); });
         job(20, () -> {});
         shoot("06d_layers_menu");

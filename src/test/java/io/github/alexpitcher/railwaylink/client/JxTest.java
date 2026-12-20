@@ -27,4 +27,14 @@ class JxTest {
         assertFalse(Jx.hasBox(null));
         assertTrue(Jx.hasBox(j("{\"minX\":0,\"minZ\":0,\"maxX\":0,\"maxZ\":0}")));   // a real box at the origin is still a box
     }
+
+    @Test void stringsReadAsEmptyWhenMissingNullOrNotAPrimitive() {
+        assertEquals("", Jx.str(j("{}"), "x"));
+        assertEquals("", Jx.str(j("{\"x\":null}"), "x"));   // the server's addProperty(k, (String) null) writes a JSON null
+        assertEquals("", Jx.str(j("{\"x\":{\"a\":1}}"), "x"));
+        assertEquals("", Jx.str(j("{\"x\":[1]}"), "x"));
+        assertEquals("", Jx.str(null, "x"));
+        assertEquals("route", Jx.str(j("{\"x\":\"route\"}"), "x"));
+        assertEquals("7", Jx.str(j("{\"x\":7}"), "x"));
+    }
 }
