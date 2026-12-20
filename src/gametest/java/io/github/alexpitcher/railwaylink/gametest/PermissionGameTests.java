@@ -61,7 +61,7 @@ public class PermissionGameTests {
 
             // global operations stay with server admins
             if (run(h, xaS, "railwaylink operator create pmz" + f.suffixDigits() + " Z").ok()) { h.fail("a company admin must not create operators"); return; }
-            if (run(h, xaS, "railwaylink operator delete " + y).ok() || reg.get(y).isEmpty()) { h.fail("nobody but a server admin deletes operators"); return; }
+            if (run(h, xaS, "railwaylink operator delete " + y).ok() || reg.get(y).isEmpty()) { h.fail("an administrator of another company must not delete this one"); return; }
             if (run(h, xaS, "railwaylink operator assign " + x + " depot \"" + f.alphaDepot + "\"").ok()) { h.fail("a company admin must not assign assets by itself"); return; }
 
             // visibility of the operator tree
@@ -69,6 +69,11 @@ public class PermissionGameTests {
             if (!mine.ok() || mine.lines().stream().noneMatch(l -> l.startsWith(x + ":")) || mine.lines().stream().anyMatch(l -> l.startsWith(y + ":"))) { h.fail("list shows only your own operators: " + mine); return; }
             if (run(h, xaS, "railwaylink operator info " + y).ok()) { h.fail("info of someone else's operator must be refused"); return; }
             if (!run(h, xaS, "railwaylink operator info " + x).ok()) { h.fail("info of your own operator works"); return; }
+
+            // deleting your own company: its dispatcher cannot, its administrator can; someone else's stays refused (checked above)
+            if (run(h, xa2S, "railwaylink operator delete " + x).ok() || reg.get(x).isEmpty()) { h.fail("a dispatcher must not delete the company"); return; }
+            var del = run(h, xaS, "railwaylink operator delete " + x);
+            if (!del.ok() || reg.get(x).isPresent()) { h.fail("a company's own administrator deletes it by command: " + del); return; }
             h.succeed();
         });
     }

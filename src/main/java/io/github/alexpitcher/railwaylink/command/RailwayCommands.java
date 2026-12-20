@@ -51,12 +51,12 @@ public final class RailwayCommands {
     public static void register(RegisterCommandsEvent e) { register(e.getDispatcher()); }
 
     public static void register(CommandDispatcher<CommandSourceStack> d) {
-        // See docs/permissions.md. Creating, deleting and assigning are server-wide and need vanilla permission 2; an operator's own
+        // See docs/permissions.md. Creating and assigning are server-wide and need vanilla permission 2; an operator's own
         // administrators may list/inspect it and manage its staff without it (checked per operator in the handlers).
         LiteralArgumentBuilder<CommandSourceStack> admin = Commands.literal("operator").requires(s -> Authority.isAdmin(s) || s.getEntity() instanceof net.minecraft.server.level.ServerPlayer);
         admin.then(Commands.literal("create").requires(s -> Authority.isAdmin(s)).then(Commands.argument("id", StringArgumentType.word())
                 .then(Commands.argument("name", StringArgumentType.greedyString()).executes(c -> create(c)))));
-        admin.then(Commands.literal("delete").requires(s -> Authority.isAdmin(s)).then(Commands.argument("id", StringArgumentType.word()).executes(c -> delete(c))));
+        admin.then(Commands.literal("delete").then(Commands.argument("id", StringArgumentType.word()).executes(c -> delete(c))));
         admin.then(Commands.literal("list").executes(c -> list(c)));
         admin.then(Commands.literal("info").then(Commands.argument("id", StringArgumentType.word()).executes(c -> info(c))));
         admin.then(Commands.literal("member").then(Commands.argument("id", StringArgumentType.word())
@@ -187,6 +187,12 @@ public final class RailwayCommands {
     }
 
     private static int delete(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+        var src = c.getSource();
+        String target = StringArgumentType.getString(c, "id");
+        if (!reg().canManage(actorId(src), Authority.isAdmin(src), target)) {   // a company's own administrators may delete it; a server admin may delete any
+            reg().log(actorLabel(src), "denied", "delete " + target, now());
+            fail(c, "Only an administrator of that operator (or a server admin) can delete it.");
+        }
         var r = reg().delete(actorLabel(c.getSource()), StringArgumentType.getString(c, "id"), now());
         if (r != OperatorRegistry.Result.OK) fail(c, "Could not delete: " + r);
         return say(c, "Deleted operator. Its depots and routes are now unassigned.");

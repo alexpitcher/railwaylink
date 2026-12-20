@@ -5,7 +5,8 @@ Roles are exactly two, per operator: **ADMIN** and **DISPATCHER**. (An earlier R
 
 | Action | Server admin | Operator ADMIN | Operator DISPATCHER | No operator |
 |---|---|---|---|---|
-| Create / delete operators | yes | no | no | no |
+| Create operators | yes | no | no | no |
+| Delete an operator | any | **own operator only** | no | no |
 | Assign / unassign assets by name, claim / release track by area | yes | no | no | no |
 | Add / remove / re-role staff of an operator | any operator | **own operator only** | no | no |
 | `operator list` / `info` | all | own operators | own operators | none |
