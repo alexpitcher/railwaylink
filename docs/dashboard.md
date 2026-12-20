@@ -78,3 +78,9 @@ companies by default; **Admin view** (remembered per client in `config/railwayli
 Another company's station or track is **requested**, never granted at you. On a station owned by someone else, a company manager presses **Request access**
 (30 days); under a company's **Access** tab, **Request track access** asks a track owner. The owner sees it under *Asking you* and **Approves** (an agreement for the
 requested time) or **Declines**; the asker can **Withdraw**. Own assets never need access and unowned stations are open. Pending requests are saved with the registry.
+
+## Map and inspector controls
+Top bar of the map, left to right: **Layers** (Terrain, Tracks, Grid, Names, Borders when BorderLink is present; active layers are yellow), **Unassigned**, **Fit**, and at the right **Me** and zoom +/-.
+The grid carries axis labels, the bottom right shows a scale bar, the top centre the world position under the cursor, and hovering an asset outlines it and names its owner.
+Stations are drawn with a cross marker, depots with a square one; routes are real MTR geometry with a dark casing. In the right pane, a single action fills the column; counts sit right-aligned.
+The route inspector lists the stations the route calls at, in running order, from live MTR data.
