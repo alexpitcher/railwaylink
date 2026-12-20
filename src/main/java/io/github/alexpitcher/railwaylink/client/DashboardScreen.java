@@ -995,8 +995,8 @@ public final class DashboardScreen extends Screen {
     @Override public boolean mouseClicked(double mx, double my, int button) {
         if (super.mouseClicked(mx, my, button)) return true;
         // an open Layers menu closes on any click that is not on it; a click on the map that only dismisses it does nothing else
-        if (layersOpen) { layersOpen = false; rebuild(); if (view.inViewport(mx, my)) return true; }
-        if (view.inViewport(mx, my)) { panning = true; pressX = mx; pressY = my; moved = false; return true; }
+        if (layersOpen) { layersOpen = false; rebuild(); if (mapShown() && view.inViewport(mx, my)) return true; }
+        if (mapShown() && view.inViewport(mx, my)) { panning = true; pressX = mx; pressY = my; moved = false; return true; }
         for (Pane p : List.of(list, insp)) if (p.contains(mx, my)) { Row r = p.at(mx, my); if (r != null && r.click != null) { if (r.toggle != null && r.arrow > 0 && mx >= p.arrowX(r) - 2 && mx < p.arrowX(r) + 12) r.toggle.run(); else r.click.run(); return true; } }
         return false;
     }
@@ -1016,7 +1016,7 @@ public final class DashboardScreen extends Screen {
     }
 
     @Override public boolean mouseScrolled(double mx, double my, double delta) {
-        if (view.inViewport(mx, my)) { view.zoomAt(mx, my, delta > 0 ? 1.25 : 1 / 1.25); return true; }
+        if (mapShown() && view.inViewport(mx, my)) { view.zoomAt(mx, my, delta > 0 ? 1.25 : 1 / 1.25); return true; }
         for (Pane p : List.of(list, insp)) if (p.contains(mx, my)) { p.scroll -= (int) Math.signum(delta) * ROW * 2; p.place(); return true; }
         return super.mouseScrolled(mx, my, delta);
     }
