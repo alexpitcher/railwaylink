@@ -86,8 +86,7 @@ test that proves the books reset completely.
 
 ## Boards say when service is disrupted
 MTR's predictions have held and cancelled departures removed (no time is invented for them). A bound station board therefore
-shows a first line while anything at that station is affected: `! Services suspended` (a depot running there is blocked for lack of track
-access), `! Trains held`, or `! Cancellations`; it clears by itself when service is restored. It says that service is affected, not by how much.
+shows a first line while anything at that station is affected: `! Trains held` or `! Cancellations`; it clears by itself when service is restored. It says that service is affected, not by how much.
 
 ## Dashboard layout
 The screen is two scrollable panes (mouse wheel over a pane): depots and stations on the left, the selected depot's controls in force,
