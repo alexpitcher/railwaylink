@@ -683,7 +683,7 @@ public final class DashboardScreen extends Screen {
         if (manage) {
             Row r = add(insp, "", 0);
             btn(r, "Edit", 40, b -> minecraft.setScreen(new CompanyForm(this, o)));
-            if (admin()) btn(r, "Delete", 46, b -> minecraft.setScreen(new ConfirmScreen(yes -> { minecraft.setScreen(this); if (yes) { var q = req("operator_delete"); q.addProperty("operator", id); send(q); selKind = ""; } }, Component.literal("Delete " + s(o, "name") + "?"), Component.literal("Its depots and stations become unassigned again. Agreements and scheduled operations of this company are removed."))));
+            btn(r, "Delete", 46, b -> minecraft.setScreen(new ConfirmScreen(yes -> { minecraft.setScreen(this); if (yes) { var q = req("operator_delete"); q.addProperty("operator", id); send(q); selKind = ""; } }, Component.literal("Delete " + s(o, "name") + "?"), Component.literal("Its depots, stations and routes become unassigned again and its agreements and scheduled operations are removed. Trains already running are not stopped."))));
         }
     }
 
