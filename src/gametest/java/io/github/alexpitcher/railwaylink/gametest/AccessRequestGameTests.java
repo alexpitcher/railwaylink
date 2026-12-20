@@ -65,6 +65,20 @@ public class AccessRequestGameTests {
             // an unowned station is open to everyone: nothing to ask
             var other = f.sim.stations.stream().filter(s -> s.getName().equals(f.stationB)).findFirst().orElseThrow();
             if (ok(act(vToc, "{\"type\":\"access_request\",\"kind\":\"platform\",\"requester\":\"" + toc + "\",\"station\":\"" + other.getHexId() + "\"}"))) { h.fail("an unowned station needs no request"); return; }
+            // #127: a request made in another dimension is neither shown nor answerable from this one, even for a station of the same name
+            String nether = "minecraft:the_nether";
+            var netherRef = new AssetRef(AssetRef.Kind.STATION, nether, station.getId());   // same id and name as the overworld station
+            reg.assign("t", stn, netherRef, 0);
+            var there = reg.requestAccess("t", toc, stn, io.github.alexpitcher.railwaylink.core.operator.Agreement.Kind.PLATFORM_ACCESS, netherRef, nether, 24, 0);
+            if (there.result() != io.github.alexpitcher.railwaylink.core.operator.OperatorRegistry.RequestResult.OK) { h.fail("set up a request in the nether: " + there.result()); return; }
+            String thereId = reg.requests().get(0).id();
+            if (operatorOf(DashboardService.snapshot(vStn), stn).getAsJsonArray("requestsIn").size() != 0) { h.fail("a nether request is not listed in the overworld"); return; }
+            if (operatorOf(DashboardService.snapshot(vToc), toc).getAsJsonArray("requestsOut").size() != 0) { h.fail("nor for the asker"); return; }
+            if (ok(act(vStn, "{\"type\":\"access_approve\",\"id\":\"" + thereId + "\"}")) || ok(act(vStn, "{\"type\":\"access_decline\",\"id\":\"" + thereId + "\"}")) || ok(act(vToc, "{\"type\":\"access_withdraw\",\"id\":\"" + thereId + "\"}"))) { h.fail("a request cannot be answered from another dimension"); return; }
+            if (reg.requests().size() != 1) { h.fail("the nether request is untouched"); return; }
+            var inNether = new Viewer(stnAdmin, "s", false, nether);
+            if (operatorOf(DashboardService.snapshot(inNether), stn).getAsJsonArray("requestsIn").size() != 1) { h.fail("it is listed where it was asked"); return; }
+            if (!ok(act(inNether, "{\"type\":\"access_decline\",\"id\":\"" + thereId + "\"}"))) { h.fail("and can be answered there"); return; }
             for (String o : java.util.List.of(toc, stn)) reg.delete("test", o, 0);
             h.succeed();
         });
