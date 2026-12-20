@@ -1060,6 +1060,17 @@ public final class DashboardScreen extends Screen {
             String sc = s(a, "scope"); StringBuilder cs = new StringBuilder();
             for (JsonElement c : arr(a, "countries")) cs.append(cs.length() == 0 ? "" : " > ").append(Jx.text(c));
             if (sc.equals("international")) note("International: " + cs, Palette.TEXT); else if (sc.equals("domestic")) note("Domestic: " + cs, Palette.TEXT_DIM);
+            if (a.has("approvals")) {
+                head(insp, "Country approvals");
+                for (JsonElement e : arr(a, "approvals")) {
+                    var ap = e.getAsJsonObject();
+                    String st = s(ap, "state");
+                    String word = switch (st) { case "APPROVED" -> "approved"; case "REQUESTED" -> "asked, waiting"; case "DENIED" -> "denied"; case "WITHDRAWN" -> "withdrawn"; default -> "not asked"; };
+                    for (String ln : wrapLines(s(ap, "country") + ": " + word + (ap.has("reason") ? " (" + s(ap, "reason") + ")" : ""), insp.w - 8, "  ")) add(insp, ln, st.equals("APPROVED") ? Palette.OK : st.equals("DENIED") || st.equals("WITHDRAWN") ? Palette.BAD : Palette.TEXT);
+                }
+                note(Jx.bool(a, "cleared") ? "Every country has approved this service." : "Not cleared: a service needs every country's approval.", Jx.bool(a, "cleared") ? Palette.TEXT_DIM : Palette.WARN);
+                if (Jx.bool(a, "canRequestApproval")) tip(btn(add(insp, "", 0), "Ask for approval", Math.min(insp.w - 6, 130), b -> { var q = req("route_request_approval"); q.addProperty("a", selId); send(q); }), "Ask every country this route passes through to approve it. Their administrators answer in BorderLink.");
+            }
         }
         if (canClaim()) {
             if (!owned && !taken) {

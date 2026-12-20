@@ -245,6 +245,19 @@ public final class AdminActions {
                 boolean preview = req.has("dryRun") && req.get("dryRun").getAsBoolean();
                 return result(taken > 0, taken == 0 ? "Nothing unclaimed to take." + tail : (preview ? "This claims " : "Claimed ") + taken + " item" + (taken == 1 ? "" : "s") + " for " + op.get().name() + "." + tail);
             }
+            case "route_request_approval" -> {
+                AssetRef route = assetOf(v, "route", str(req, "a"));
+                if (route == null) return result(false, "Choose a route in this dimension.");
+                if (!reg.canControl(v.id(), v.powerful(), route)) return result(false, "Only the company that runs this route (or a server admin) can ask for its approvals.");
+                var src = io.github.alexpitcher.railwaylink.compat.BorderLinkApprovals.source();
+                if (!src.available()) return result(false, "BorderLink is not installed, or is too old to hold approvals.");
+                var required = new RouteScope(v.dimension()).requiredCountries(route.mtrId());
+                if (required == null) return result(false, "Only a fully known international route has countries to ask. This route is domestic, or part of it lies outside every country.");
+                var asked = src.request(SERVER.get().get(), RouteScope.serviceId(v.dimension(), route.mtrId()), required, actor);
+                reg.log(actor, "approval", "requested approvals for " + route + " from " + required.size() + " countries", now);
+                if (!asked.complete()) return result(false, "Not every country could be asked (" + (asked.unknown().size() + asked.notStored().size()) + " were not). The route is not approved.");
+                return result(true, asked.changed() == 0 ? "Every country has already been asked or has answered." : "Asked " + required.size() + " countries. Their administrators answer in BorderLink.");
+            }
             case "station_language" -> {
                 AssetRef st = assetOf(v, "station", str(req, "a"));
                 if (st == null) return result(false, "Choose a station in this dimension.");

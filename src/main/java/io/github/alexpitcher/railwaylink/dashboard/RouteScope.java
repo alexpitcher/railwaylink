@@ -39,4 +39,37 @@ final class RouteScope {
         r.countries().forEach(c -> cs.add(names.getOrDefault(c, c)));
         j.add("countries", cs);
     }
+
+    /** The id BorderLink knows this route's approvals by: opaque to it, stable for the route, never reused for another. */
+    static String serviceId(String dimension, long routeId) { return "railwaylink:" + dimension + ":route:" + routeId; }
+
+    /** The complete set of countries an international route passes through, in running order; null when it is not international or not fully known (then nothing may be asked). */
+    List<String> requiredCountries(long routeId) {
+        if (rects.isEmpty()) return null;
+        var r = RouteCountries.classify(MtrNetwork.routeStops(dimension, routeId, 64), rects);
+        return r.kind() == RouteCountries.Kind.INTERNATIONAL && !r.partlyUnknown() ? List.copyOf(r.countries()) : null;
+    }
+
+    /** For an international route: each country's answer from BorderLink, whether every country has approved, and whether this viewer may ask. */
+    void approvals(JsonObject j, long routeId, boolean canRequest) {
+        var required = requiredCountries(routeId);
+        var src = io.github.alexpitcher.railwaylink.compat.BorderLinkApprovals.source();
+        if (required == null || !src.available()) return;
+        var server = AdminActions.SERVER.get().get();
+        String id = serviceId(dimension, routeId);
+        var have = new HashMap<String, io.github.alexpitcher.railwaylink.compat.BorderLinkApprovals.Approval>();
+        for (var a : src.approvals(server, id)) have.put(a.countryId(), a);
+        JsonArray arr = new JsonArray();
+        for (String c : required) {
+            JsonObject o = new JsonObject();
+            o.addProperty("country", names.getOrDefault(c, c));
+            var a = have.get(c);
+            o.addProperty("state", a == null ? "NOT_ASKED" : a.state());
+            if (a != null && !a.reason().isBlank() && !a.reason().equals("null")) o.addProperty("reason", a.reason());
+            arr.add(o);
+        }
+        j.add("approvals", arr);
+        j.addProperty("cleared", src.cleared(server, id, required));
+        j.addProperty("canRequestApproval", canRequest);
+    }
 }
