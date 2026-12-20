@@ -774,10 +774,15 @@ public final class DashboardScreen extends Screen {
         if (!visiting) {
             head(insp, "Trains");
             if (arr(d, "trains").size() == 0) add(insp, "No trains.", Palette.TEXT_DIM);
+            var parkedPerSiding = new java.util.HashMap<Integer, Integer>();
+            for (JsonElement e : arr(d, "trains")) { var pt = e.getAsJsonObject(); if (s(pt, "state").equals("parked")) parkedPerSiding.merge(ji(pt, "siding"), 1, Integer::sum); }
+            var seenParked = new java.util.HashMap<Integer, Integer>();
             for (JsonElement e : arr(d, "trains")) {
                 var t = e.getAsJsonObject();
                 boolean parked = s(t, "state").equals("parked");
-                add(insp, parked ? "Train " + jl(t, "index") + ": parked in the depot" : "Train " + jl(t, "index") + ": " + s(t, "state") + " on " + s(t, "route") + ", " + s(t, "at") + " to " + s(t, "next"), Palette.TEXT);
+                int sd = ji(t, "siding");
+                String name = parked ? TrainLabels.parked(sd, seenParked.merge(sd, 1, Integer::sum), parkedPerSiding.getOrDefault(sd, 1)) : TrainLabels.running(sd, jl(t, "index"));
+                add(insp, parked ? name + ": parked in the depot" : name + ": " + s(t, "state") + " on " + s(t, "route") + ", " + s(t, "at") + " to " + s(t, "next"), Palette.TEXT);
                 if (!parked) {
                     var q = req("withdraw"); q.addProperty("depot", hex); q.addProperty("vid", s(t, "vid")); q.addProperty("siding", ji(t, "siding")); q.addProperty("index", jl(t, "index")); q.addProperty("sid", s(t, "sid")); q.addProperty("dep", jl(t, "dep"));
                     tip(btn(add(insp, "", 0), "Withdraw", 54, b -> send(q)), "Take this train off the line");
