@@ -37,16 +37,18 @@ public final class SidingHooks {
         // Confirmed transitions: MTR's own scheduler tick has now actually suppressed, parked or started the departure.
         if (sup && cancelBefore == CancellationBook.State.PENDING) confirm(siding, dim, ServiceEvent.Type.DEPARTURE_CANCELLED, due, "MTR skipped the departure");
         if (holdBefore == HoldBook.State.PENDING && key != null && holds.stateOf(key) == HoldBook.State.HELD) confirm(siding, dim, ServiceEvent.Type.DEPARTURE_HELD, due, "vehicle held parked past its scheduled time");
-        if (result >= 0 && (holdBefore == HoldBook.State.RELEASED && result == due || result != due)) confirm(siding, dim, ServiceEvent.Type.DEPARTURE_RELEASED, result, "vehicle started late");
+        if (result >= 0 && (holdBefore == HoldBook.State.RELEASED && result == due || result != due)) confirm(siding, dim, ServiceEvent.Type.DEPARTURE_RELEASED, result, "vehicle started late", MtrNetwork.lateBy(dim, id, result));
         return result;
     }
 
 
-    private static void confirm(Siding siding, String dim, ServiceEvent.Type type, int index, String detail) {
+    private static void confirm(Siding siding, String dim, ServiceEvent.Type type, int index, String detail) { confirm(siding, dim, type, index, detail, -1); }
+
+    private static void confirm(Siding siding, String dim, ServiceEvent.Type type, int index, String detail, long delayMillis) {
         Long depot = MtrNetwork.depotOfSiding(dim, siding.getId());
         var asset = depot == null ? null : new AssetRef(AssetRef.Kind.DEPOT, dim, depot);
-        Events.publish(ServiceEvent.of(type, ServiceEvent.Status.CONFIRMED, dim, depot == null ? "siding:" + Long.toHexString(siding.getId()) : "depot:" + Long.toHexString(depot),
-                siding.getId(), index, asset == null ? null : Events.ownerOf(asset), null, detail));
+        Events.publish(ServiceEvent.late(type, ServiceEvent.Status.CONFIRMED, dim, depot == null ? "siding:" + Long.toHexString(siding.getId()) : "depot:" + Long.toHexString(depot),
+                siding.getId(), index, asset == null ? null : Events.ownerOf(asset), null, detail, delayMillis));
     }
 
     private static java.lang.reflect.Method iterate;

@@ -22,6 +22,28 @@ class AnnouncementsTest {
             assertNull(Announcements.text(ev(t, Status.CONFIRMED), "Central"), t + " is operational, not for passengers");
     }
 
+    @Test void aReleaseSaysHowLateOnlyWhenTheDelayWasMeasured() {
+        var unknown = ServiceEvent.of(Type.DEPARTURE_RELEASED, Status.CONFIRMED, "d", "depot:1", 1, 1, "a", null, "x");
+        assertEquals("A delayed service calling at Central is now departing.", Announcements.text(unknown, "Central"));
+        long min = 60_000;
+        for (var c : new long[][] {{30_000, 0}, {min, 1}, {3 * min + 20_000, 3}, {7 * min, 7}}) {
+            var e = ServiceEvent.late(Type.DEPARTURE_RELEASED, Status.CONFIRMED, "d", "depot:1", 1, 1, "a", null, "x", c[0]);
+            String text = Announcements.text(e, "Central");
+            if (c[1] == 0) assertTrue(text.endsWith("less than a minute late."), text);
+            else assertTrue(text.endsWith("about " + c[1] + (c[1] == 1 ? " minute" : " minutes") + " late."), text);
+        }
+        var requested = ServiceEvent.late(Type.DEPARTURE_RELEASED, Status.REQUESTED, "d", "depot:1", 1, 1, "a", null, "x", 5 * min);
+        assertNull(Announcements.text(requested, "Central"), "a delay on an unconfirmed event is still not announced");
+    }
+
+    @Test void anOwnedStationSignsItsAnnouncementAndAnUnownedOneDoesNot() {
+        var e = ev(Type.DEPARTURE_CANCELLED, Status.CONFIRMED);
+        String plain = Announcements.text(e, "Central");
+        assertEquals(plain, Announcements.text(e, "Central", null));
+        assertEquals(plain + " Blue Line Rail.", Announcements.text(e, "Central", "Blue Line Rail"));
+        assertNull(Announcements.text(ev(Type.DEPARTURE_CANCELLED, Status.REQUESTED), "Central", "Blue Line Rail"), "an unconfirmed event is still not announced");
+    }
+
     @Test void throttleSuppressesRepeatsWithinTheWindowOnly() {
         var t = new Announcements.Throttle(1000);
         assertTrue(t.allow("a", 0));

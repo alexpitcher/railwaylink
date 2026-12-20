@@ -36,6 +36,12 @@ public final class StationAnnouncer {
         }
     }
 
+    /** The name of the company that owns this station, or null if nobody does. */
+    private static String stationOperator(String dim, long stationId) {
+        return io.github.alexpitcher.railwaylink.ServerState.operators().ownerOf(new io.github.alexpitcher.railwaylink.core.operator.AssetRef(io.github.alexpitcher.railwaylink.core.operator.AssetRef.Kind.STATION, dim, stationId))
+                .map(io.github.alexpitcher.railwaylink.core.operator.Operator::name).orElse(null);
+    }
+
     /** Who hears what for this event (without sending): one announcement per station, to everyone near any of its boards. */
     public static List<Heard> plan(ServiceEvent e, long now, java.util.function.Function<net.minecraft.server.level.ServerLevel, ? extends Iterable<ServerPlayer>> players) {
         List<Heard> out = new ArrayList<>();
@@ -47,7 +53,7 @@ public final class StationAnnouncer {
             if (level == null || level.isClientSide() || !b.bound()) continue;
             String dim = MtrNetwork.dimensionId(level.dimension().location().toString());
             if (!dim.equals(e.dimension()) || !MtrNetwork.sidingsCallingAt(dim, b.stationId()).contains(e.sidingId())) continue;
-            String text = Announcements.text(e, b.stationName());
+            String text = Announcements.text(e, b.stationName(), stationOperator(dim, b.stationId()));
             if (text == null) continue;
             String key = dim + ":" + b.stationId() + ":" + e.type();
             if (suppressed.contains(key)) continue;

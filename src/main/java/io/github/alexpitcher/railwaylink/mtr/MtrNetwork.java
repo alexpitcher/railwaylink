@@ -93,6 +93,16 @@ public final class MtrNetwork {
         }).orElse(-1L);
     }
 
+    /** How long ago this departure was scheduled to leave, on MTR's clock, or -1 if it cannot be told (unknown siding or index, or a gap of half a day or more, which would mean it is not a late start). */
+    public static long lateBy(String dimension, long sidingId, int index) {
+        return query(dimension, sim -> {
+            long t = departureTimeOn(sim, sidingId, index);
+            if (t < 0) return -1L;
+            long perDay = sim.getGameMillisPerDay(), late = Math.floorMod(sim.getCurrentMillis() - t, perDay);
+            return late >= perDay / 2 ? -1L : late;
+        }).orElse(-1L);
+    }
+
     /** Which occurrence a control requested now is for, or null if MTR cannot be asked (the control then stays unpinned). */
     public static io.github.alexpitcher.railwaylink.core.cancel.Pins.Pin pinFor(String dimension, long sidingId, int index) {
         return query(dimension, sim -> {

@@ -53,6 +53,14 @@ class EventLogTest {
         assertFalse(json.has("actor"), "absent values are omitted");
     }
 
+    @Test void aMeasuredDelayIsCarriedInJsonAndAbsentWhenUnknown() {
+        var late = ServiceEvent.late(ServiceEvent.Type.DEPARTURE_RELEASED, ServiceEvent.Status.CONFIRMED, "d", "depot:1", 7, 2, null, null, "vehicle started late", 125_000);
+        var json = JsonParser.parseString(new EventLog().publish(late, 1).toJson()).getAsJsonObject();
+        assertEquals(125_000, json.get("delayMillis").getAsLong());
+        assertEquals(1, json.get("schema").getAsInt(), "an additive field does not change the schema");
+        assertFalse(JsonParser.parseString(new EventLog().publish(ev(1), 1).toJson()).getAsJsonObject().has("delayMillis"), "no delay is invented for events that have none");
+    }
+
     @Test void negativeSidingIdsAreKeptInJson() {
         var e = ServiceEvent.of(ServiceEvent.Type.DEPARTURE_HELD, ServiceEvent.Status.CONFIRMED, "d", "depot:1", -1234567890123L, 3, null, null, null);
         assertTrue(e.toJson().contains("\"sidingId\":-1234567890123"), e.toJson());

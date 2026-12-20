@@ -81,6 +81,9 @@ public class HoldReleaseGameTests {
                     if (holds.stateOf(key) != null || holds.started().stream().filter(s -> s.key().equals(key)).count() != 1) { h.fail("hold must be consumed exactly once: " + holds.started()); return; }
                     var rel = io.github.alexpitcher.railwaylink.mtr.Events.log().recent(100).stream().filter(e -> e.type() == io.github.alexpitcher.railwaylink.core.event.ServiceEvent.Type.DEPARTURE_RELEASED && e.sidingId() == f.betaSiding.getId()).toList();
                     if (rel.size() != 1 || rel.get(0).departureIndex() != holdIdx || rel.get(0).status() != io.github.alexpitcher.railwaylink.core.event.ServiceEvent.Status.CONFIRMED) { h.fail("expected one CONFIRMED started-late event for #" + holdIdx + ": " + rel); return; }
+                    long delay = rel.get(0).delayMillis();
+                    if (delay < 0) { h.fail("a released departure must carry the delay measured from MTR's clock, got " + delay + ": " + rel.get(0).toJson()); return; }
+                    LOG.info("phase 2: released event carries delayMillis={}", delay);
                     h.succeed();
                 });
             });
