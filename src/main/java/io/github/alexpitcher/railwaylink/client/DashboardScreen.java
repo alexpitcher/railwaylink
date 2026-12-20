@@ -396,12 +396,31 @@ public final class DashboardScreen extends Screen {
     private void buildInspector() {
         if (selKind.equals("operator")) { var o = operator(selId); if (o != null) { operatorInspector(o); return; } }
         if (!selKind.isEmpty() && !selKind.equals("operator")) { assetInspector(); return; }
-        head(insp, canFound() || canClaim() ? "Get started" : "Inspector");
-        if (canFound() || canClaim()) checklist(); else note("Select a company, depot or station.", Palette.TEXT_DIM);
-
+        var un = snap.has("unassigned") ? snap.getAsJsonObject("unassigned") : new JsonObject();
+        int unclaimed = arr(un, "depots").size() + arr(un, "stations").size() + arr(un, "routes").size();
+        boolean setup = (canFound() || canClaim()) && (arr(snap, "operators").size() == 0 || unclaimed > 0 && !hasAnyClaimed());
+        if (setup) { head(insp, "Get started"); checklist(); return; }
+        head(insp, "Network");
+        int st = 0, rt = 0, dp = 0, running = 0, waiting = 0;
+        for (JsonElement e : arr(snap, "operators")) {
+            var o = e.getAsJsonObject();
+            st += arr(o, "stations").size(); rt += arr(o, "routes").size(); dp += arr(o, "depots").size();
+            running += activeServices(o);
+            if (o.get("canManage").getAsBoolean()) waiting += arr(o, "requestsIn").size();
+        }
+        add(insp, "Companies", Palette.TEXT).right(String.valueOf(arr(snap, "operators").size()));
+        add(insp, "Stations", Palette.TEXT).right(String.valueOf(st));
+        add(insp, "Routes", Palette.TEXT).right(String.valueOf(rt));
+        add(insp, "Depots", Palette.TEXT).right(String.valueOf(dp));
+        add(insp, "Running now", running > 0 ? Palette.OK : Palette.TEXT_DIM).right(String.valueOf(running));
+        if (unclaimed > 0 && canClaim()) add(insp, "Unclaimed", Palette.WARN).right(String.valueOf(unclaimed));
+        if (waiting > 0) add(insp, "Access requests waiting", Palette.WARN).right(String.valueOf(waiting));
+        note("Select a company, station, route or depot in the list or on the map.", Palette.TEXT_DIM);
     }
 
     /** The first-run path, step by step, with what is still to do counted from the live snapshot. */
+    private boolean hasAnyClaimed() { for (JsonElement e : arr(snap, "operators")) { var o = e.getAsJsonObject(); if (arr(o, "stations").size() + arr(o, "routes").size() + arr(o, "depots").size() > 0) return true; } return false; }
+
     private void checklist() {
         var un = snap.has("unassigned") ? snap.getAsJsonObject("unassigned") : new JsonObject();
         int companies = arr(snap, "operators").size(), d = arr(un, "depots").size(), st = arr(un, "stations").size(), rt = arr(un, "routes").size();
@@ -411,7 +430,6 @@ public final class DashboardScreen extends Screen {
         step(rt > 0 ? "Claim routes (" + rt + " left)" : "Claim routes", rt == 0 && companies > 0);
         add(insp, "", 0);
         note(companies == 0 ? "Press Found a company at the bottom left of the list." : "Pick a company, then click a grey item on the map or in the list and press Claim.", Palette.TEXT_DIM);
-        note("Then place a Control Room Console and sneak + right-click it to run the company's services.", Palette.TEXT_DIM);
     }
 
     private void step(String text, boolean done) { add(insp, (done ? "[x] " : "[ ] ") + text, done ? Palette.OK : Palette.TEXT); }
