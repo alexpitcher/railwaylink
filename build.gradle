@@ -85,7 +85,8 @@ def gitOut = { String... args ->
     } catch (Exception ignored) { return null }
 }
 def buildCommit = gitOut('rev-parse', 'HEAD') ?: System.getenv('GITHUB_SHA') ?: 'unknown'
-def buildDirty = (gitOut('status', '--porcelain') ?: '') != ''
+// the interop CI job checks BorderLink out inside the workspace; that is not a change to this source
+def buildDirty = (gitOut('status', '--porcelain', '--', '.', ':(exclude)borderlink-src') ?: '') != ''
 def buildRun = System.getenv('GITHUB_RUN_NUMBER') ?: 'local'
 def generateBuildInfo = tasks.register('generateBuildInfo') {
     def out = layout.buildDirectory.file('generated/buildinfo/railwaylink-build.properties')
