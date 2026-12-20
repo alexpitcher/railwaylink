@@ -226,9 +226,9 @@ public final class ShowcaseHarness {
         if (labels.stream().anyMatch(l -> l.equals("Claim") || l.equals("Claim it for:"))) { failure = "claim targets: a claim button does not say who it claims for: " + labels; return; }
         if (labels.stream().noneMatch(l -> l.startsWith("Claim for Blue"))) { failure = "claim targets: no button names Blue Line Rail: " + labels; return; }
         if (labels.stream().noneMatch(l -> l.startsWith("Claim for Red"))) { failure = "claim targets: no button names Red Express: " + labels; return; }
-        if (!sc.showcaseClickInspectorButton("Claim for Red")) { failure = "claim targets: a real click on 'Claim for Red Express' did nothing: " + labels; return; }
+        if (!sc.showcaseClickLastInspectorButton("  With depots")) { failure = "claim targets: a real click on Red Express's 'With depots and stations' did nothing: " + labels; return; }
         if (labels.stream().anyMatch(l -> l.endsWith("..."))) { failure = "claim targets: a button label is cut off with an ellipsis: " + labels; return; }
-        LOG.info("claim targets: buttons {} ; clicked the Red Express one", labels);
+        LOG.info("claim targets: buttons {} ; clicked the Red Express bulk one", labels);
     }
 
     /** #176: a station owned by another of the viewer's own companies can be asked for, by name; the request reaches the server, and nothing is granted by it. */

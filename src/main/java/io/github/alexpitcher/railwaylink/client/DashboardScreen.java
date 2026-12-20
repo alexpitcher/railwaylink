@@ -197,6 +197,13 @@ public final class DashboardScreen extends Screen {
         return n;
     }
     public List<String> showcaseInspectorButtons() { var out = new ArrayList<String>(); for (Row r : insp.rows) for (Button b : r.buttons) out.add(b.getMessage().getString()); return out; }
+    /** Showcase: a real click on the LAST visible inspector button whose label starts so (the buttons for several companies repeat a label; the last is the second company's). */
+    public boolean showcaseClickLastInspectorButton(String labelStart) {
+        Button hit = null;
+        for (Row r : insp.rows) for (Button b : r.buttons) if (b.getMessage().getString().startsWith(labelStart) && b.visible) hit = b;
+        return hit != null && mouseClicked(hit.getX() + hit.getWidth() / 2.0, hit.getY() + hit.getHeight() / 2.0, 0);
+    }
+
     public boolean showcaseClickInspectorButton(String labelStart) {
         for (Row r : insp.rows) for (Button b : r.buttons) if (b.getMessage().getString().startsWith(labelStart) && b.visible) return mouseClicked(b.getX() + b.getWidth() / 2.0, b.getY() + b.getHeight() / 2.0, 0);
         return false;
