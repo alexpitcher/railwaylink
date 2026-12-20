@@ -37,6 +37,13 @@ public class BorderLinkInteropGameTests {
         catch (ReflectiveOperationException | RuntimeException e) { h.fail("BorderLink's public API no longer matches what RailwayLink reads for approvals: " + e); return; }
         try { io.github.alexpitcher.railwaylink.compat.BorderLinkAdvisories.verifyContract(server); }
         catch (ReflectiveOperationException | RuntimeException e) { h.fail("BorderLink's public API no longer matches what RailwayLink reads for advisories: " + e); return; }
+        // the approvals adapter, against the real BorderLink: every call decodes what the real API returns (an unknown country is reported, never read as approved)
+        var src = io.github.alexpitcher.railwaylink.compat.BorderLinkApprovals.source();
+        String service = "railwaylink:interop:" + java.util.UUID.randomUUID();
+        var asked = src.request(server, service, java.util.List.of("railwaylink_interop:nowhere"), "interop");
+        if (asked.complete() || !asked.unknown().equals(java.util.List.of("railwaylink_interop:nowhere"))) { h.fail("the real BorderLink should report the unknown country as not asked, got " + asked); return; }
+        if (!src.approvals(server, service).isEmpty() || src.cleared(server, service, java.util.List.of("railwaylink_interop:nowhere"))) { h.fail("a service nobody approved is empty and not cleared"); return; }
+        src.forget(server, service);
         dir.all(server);
         dir.borders(server, "minecraft:overworld", 64);
         h.succeed();
