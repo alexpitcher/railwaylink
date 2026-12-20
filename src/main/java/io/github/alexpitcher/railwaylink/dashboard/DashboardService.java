@@ -85,6 +85,7 @@ public final class DashboardService {
             JsonArray ds = new JsonArray();
             for (var d : depots) if (o.assets().contains(d.ref())) ds.add(depot(v, d, null));
             j.add("depots", ds);
+            j.addProperty("tracks", o.assets().stream().filter(x -> x.kind() == io.github.alexpitcher.railwaylink.core.operator.AssetRef.Kind.RAIL && x.dimension().equals(v.dimension())).count());
             JsonArray ss = new JsonArray();
             for (var s : stations) if (o.assets().contains(s.ref())) ss.add(station(v, s));
             j.add("stations", ss);

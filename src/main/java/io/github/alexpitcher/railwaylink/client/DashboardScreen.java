@@ -489,6 +489,7 @@ public final class DashboardScreen extends Screen {
         add(insp, "Stations", Palette.TEXT).right(String.valueOf(arr(o, "stations").size()));
         add(insp, "Routes", Palette.TEXT).right(String.valueOf(arr(o, "routes").size()));
         add(insp, "Depots", Palette.TEXT).right(String.valueOf(arr(o, "depots").size()));
+        if (o.has("tracks") && o.get("tracks").getAsInt() > 0) add(insp, "Track sections", Palette.TEXT).right(String.valueOf(o.get("tracks").getAsInt()));
         add(insp, "Staff", Palette.TEXT).right(String.valueOf(arr(o, "staff").size()));
         int running = activeServices(o);
         add(insp, "Running now", running > 0 ? Palette.OK : Palette.TEXT_DIM).right(String.valueOf(running));
