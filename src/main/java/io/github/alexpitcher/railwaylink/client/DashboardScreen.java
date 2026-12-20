@@ -341,6 +341,7 @@ public final class DashboardScreen extends Screen {
                 branch(gk, titles[k], colour, null, false, 1).right((searching() && !nameHit ? hits.size() + "/" : "") + all.size());
                 if (gopen) for (var a : hits) assetRow(kinds[k], a, colour, 2);
             }
+            if (!searching() && o.has("tracks") && o.get("tracks").getAsInt() > 0) add(list, "    Track sections", Palette.TEXT_DIM).right(String.valueOf(o.get("tracks").getAsInt()));
         }
         if (snap.has("unassigned") && (countryScope.isEmpty() || countryScope.equals("@none"))) {
             var un = snap.getAsJsonObject("unassigned");
