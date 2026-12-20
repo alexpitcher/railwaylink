@@ -152,8 +152,10 @@ public final class DashboardScreen extends Screen {
         for (int i = 0; i < list.rows.size(); i++) {
             Row r = list.rows.get(i);
             if (r.arrow == 0 || r.indentPx != 0 || !r.text.equals(s(o, "name"))) continue;
+            // bring the row into view first: a real user would scroll to it, and at small GUI scales an expanded company above pushes it below the fold
+            list.scroll = Math.max(0, i * ROW - Math.max(0, list.h - ROW * 2)); list.clamp();
             double my = list.y + i * ROW + ROW / 2.0 - list.scroll;
-            if (my >= list.y + list.h) return false;
+            if (my < list.y || my >= list.y + list.h) return false;
             double mx = onTriangle ? list.arrowX(r) + 4 : list.x + list.w - 12;
             return mouseClicked(mx, my, 0);
         }
