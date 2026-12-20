@@ -94,13 +94,16 @@ public final class ShowcaseHarness {
 
     /** One screenshot at each common GUI scale. */
     /** #126: at every GUI scale of every dashboard screenshot, no meaningful text is cut off and no toolbar buttons overlap. */
+    /** Every layout problem of the whole run, reported together at the end (one CI round shows them all instead of the first). */
+    private static final java.util.List<String> layoutProblems = new java.util.ArrayList<>();
+
     private static void checkLayoutAtThisScale(String name, int scale) {
         var sc = screen();
-        if (sc == null || failure != null) return;
+        if (sc == null) return;
         var overlaps = sc.showcaseOverlappingControls();
-        if (!overlaps.isEmpty()) { failure = "layout: at GUI scale " + scale + " in '" + name + "' controls overlap: " + overlaps; return; }
+        if (!overlaps.isEmpty()) layoutProblems.add("at GUI scale " + scale + " in '" + name + "' controls overlap: " + overlaps);
         var clipped = sc.showcaseClippedRows();
-        if (!clipped.isEmpty()) failure = "layout: at GUI scale " + scale + " in '" + name + "' text is cut off: " + clipped;
+        if (!clipped.isEmpty()) layoutProblems.add("at GUI scale " + scale + " in '" + name + "' text is cut off: " + (clipped.size() > 3 ? clipped.subList(0, 3) + " (+" + (clipped.size() - 3) + " more)" : clipped));
     }
 
     private static void shoot(String name) {
@@ -712,6 +715,7 @@ public final class ShowcaseHarness {
             job(30, () -> {});
         }
         job(20, () -> {
+            if (failure == null && !layoutProblems.isEmpty()) failure = "layout: " + layoutProblems.size() + " problem(s): " + String.join(" | ", layoutProblems);
             try { java.nio.file.Files.writeString(mc().gameDirectory.toPath().resolve("screenshots/DONE.txt"), failure == null ? "ok" : failure); } catch (java.io.IOException ignored) { }
             mc().stop();
         });
