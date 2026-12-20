@@ -273,6 +273,12 @@ public final class DashboardScreen extends Screen {
     public boolean showcaseClickMapCentre() { return mouseClicked(view.viewX() + view.viewWidth() * 0.6, view.viewY() + view.viewHeight() * 0.8, 0); }
     public boolean showcasePanning() { return panning; }
     public boolean showcaseCompanyExpanded(String operatorId) { return expanded.contains("op:" + operatorId); }
+    /** Showcase: true when nothing is selected or the selection is visible under the current country scope. */
+    public boolean showcaseSelectionInScope() {
+        if (selKind.isEmpty() || selKind.equals("audit")) return true;
+        if (selKind.equals("operator")) { var o = operator(selId); return o != null && inScope(o); }
+        var a = asset(selKind, selId); return a != null && assetInScope(a);
+    }
     public String showcaseSelection() { return selKind + ":" + selId; }
     public void showcaseMapView(boolean map) { showDetails = !map; rebuild(); }
     public void showcaseTab(String t) { tab = t; insp.scroll = 0; rebuild(); }
@@ -286,7 +292,7 @@ public final class DashboardScreen extends Screen {
     /** Showcase (#148): the bottom edge of the country selector, or -1 when it is not shown, and the top edge of the company list. */
     public int showcaseSelectorBottom() { for (var w : children()) if (w instanceof Button b && b.getMessage().getString().startsWith("Country:")) return b.getY() + b.getHeight(); return -1; }
     public int showcaseListTop() { return list.y; }
-    public void showcaseCountry(String c) { countryScope = c; list.scroll = 0; rebuild(); }
+    public void showcaseCountry(String c) { countryScope = c; reconcileSelection(); list.scroll = 0; rebuild(); }
     /** Showcase (#126): the company form's country dropdown, driven from outside the package. The form is whatever screen is open. */
     public static final class FormProbe {
         private final CompanyForm f;
@@ -449,7 +455,7 @@ public final class DashboardScreen extends Screen {
             var names = new ArrayList<String>(); int cur = 0;
             for (int i = 0; i < sc.size(); i++) { names.add(sc.get(i)[1]); if (sc.get(i)[0].equals(countryScope)) cur = i; }
             if (countryBox != null && countryBox.isOpen()) countryOpen = true;
-            countryBox = new Dropdown(MARGIN, TOP + 22, list.w + 4, 18, "Country: ", names, cur, i -> { countryScope = sc.get(i)[0]; countryOpen = false; list.scroll = 0; rebuild(); });
+            countryBox = new Dropdown(MARGIN, TOP + 22, list.w + 4, 18, "Country: ", names, cur, i -> { countryScope = sc.get(i)[0]; countryOpen = false; reconcileSelection(); list.scroll = 0; rebuild(); });
             countryBox.setTooltip(Tooltip.create(Component.literal("Only countries you may administer are offered. Your own companies are always under My companies.")));
             addRenderableWidget(countryBox);
             if (countryOpen) countryBox.setOpen(true);
@@ -512,6 +518,15 @@ public final class DashboardScreen extends Screen {
     private String countryScope = "";   // "" all you may see, "@mine" operators you belong to, "@none" no country, "@intl" companies with an international route (only those routes), else a BorderLink country id
 
     private boolean searching() { return search != null && !search.getValue().trim().isEmpty(); }
+
+    /** After the country scope changes, drop a selection the new scope hides, so the inspector, the list and the map never disagree about what is selected. */
+    public void reconcileSelection() {
+        if (selKind.isEmpty() || selKind.equals("audit")) return;
+        boolean visible;
+        if (selKind.equals("operator")) { var o = operator(selId); visible = o != null && inScope(o); }
+        else { var a = asset(selKind, selId); visible = a != null && assetInScope(a); }
+        if (!visible) { selKind = ""; selId = ""; insp.scroll = 0; }
+    }
 
     private boolean inScope(JsonObject o) {
         return switch (countryScope) {

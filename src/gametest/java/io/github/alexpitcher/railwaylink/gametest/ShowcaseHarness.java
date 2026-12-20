@@ -647,6 +647,8 @@ public final class ShowcaseHarness {
             int fr = screen().showcaseVisibleLines();
             if (lineCountAll > 0 && fr >= lineCountAll) failure = "route lines: under the France scope the map still draws " + fr + " of " + lineCountAll + " track lines, including routes that are not French";
             else LOG.info("route lines: {} track lines drawn for all, {} under France", lineCountAll, fr);
+            if (!screen().showcaseSelectionInScope()) failure = "country scope: the selection '" + screen().showcaseSelection() + "' is still selected although France hides it";
+            else LOG.info("country scope: selection after France is '{}'", screen().showcaseSelection());
         });
         shoot("09_country_filtered");
         job(2, () -> mc().setScreen(null));
