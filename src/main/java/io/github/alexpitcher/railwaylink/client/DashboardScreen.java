@@ -141,6 +141,13 @@ public final class DashboardScreen extends Screen {
     public void showcaseExpandAll() { for (JsonElement e : arr(snap, "operators")) { String id = s(e.getAsJsonObject(), "id"); expanded.add("op:" + id); for (String k : new String[]{"station", "route", "depot"}) expanded.add("grp:" + id + ":" + k); } rebuild(); }
     /** Presses the inspector's Assign button for the selected asset, the same call the button makes. */
     public void showcaseAssign(String operatorId) { var co = operator(operatorId); if (co != null) assign("asset_assign", co); }
+    /** Showcase: the labels of the buttons in the inspector, in order, and a real mouse click on the first whose label starts with the given text. */
+    public List<String> showcaseInspectorButtons() { var out = new ArrayList<String>(); for (Row r : insp.rows) for (Button b : r.buttons) out.add(b.getMessage().getString()); return out; }
+    public boolean showcaseClickInspectorButton(String labelStart) {
+        for (Row r : insp.rows) for (Button b : r.buttons) if (b.getMessage().getString().startsWith(labelStart) && b.visible) return mouseClicked(b.getX() + b.getWidth() / 2.0, b.getY() + b.getHeight() / 2.0, 0);
+        return false;
+    }
+    public JsonObject showcaseLiveSnapshot() { return snap; }
     public void showcaseClear() { selKind = ""; selId = ""; insp.scroll = 0; rebuild(); }
     public void showcaseLayers(boolean open) { layersOpen = open; rebuild(); }
     /** Showcase: on narrow screens the map and the details are alternate views; show the map (the Layers menu lives there). */
@@ -386,6 +393,16 @@ public final class DashboardScreen extends Screen {
         return r;
     }
 
+    /** The companies the viewer may act for, the one they are currently working in first. Every ownership action offers each of these by name instead of silently using one. */
+    private List<JsonObject> actingCompanies() {
+        var out = new ArrayList<JsonObject>();
+        for (JsonElement e : arr(snap, "operators")) { var o = e.getAsJsonObject(); if (Jx.bool(o, "canManage")) out.add(o); }
+        out.sort((x, y) -> Boolean.compare(!s(y, "id").equals(curOperator), !s(x, "id").equals(curOperator)));
+        return out;
+    }
+
+    private String forLabel(String verb, JsonObject co) { return ellipsis(verb + " for " + s(co, "name"), Math.min(insp.w - 6, 190) - 8); }
+
     private boolean mine(JsonObject o) { return !s(o, "role").equals("SERVER_ADMIN"); }
 
     private void buildList() {
@@ -607,7 +624,7 @@ public final class DashboardScreen extends Screen {
         }
         if (canClaim() && Jx.bool(o, "canManage")) {
             note("Select a grey item to claim it, or take everything.", Palette.TEXT_DIM);
-            tip(btn(add(insp, "", 0), "Claim everything unclaimed", Math.min(insp.w - 6, 170), b -> { var q = req("asset_adopt_all"); q.addProperty("operator", s(o, "id")); send(q); }), "Take every depot, station and route nobody owns yet in this dimension");
+            tip(btn(add(insp, "", 0), forLabel("Claim everything", o), Math.min(insp.w - 6, 190), b -> { var q = req("asset_adopt_all"); q.addProperty("operator", s(o, "id")); send(q); }), "Take every depot, station and route nobody owns yet in this dimension");
         }
     }
 
@@ -671,11 +688,12 @@ public final class DashboardScreen extends Screen {
         if (owned) { var ow = operator(s(a, "owner")); add(insp, "Owner: " + (ow == null ? s(a, "owner") : s(ow, "name")), Palette.TEXT_DIM); }
         else if (taken) add(insp, "Owned by another company.", Palette.TEXT_DIM);
         else note("Unassigned: no company owns it yet.", Palette.WARN);
-        if (taken && selKind.equals("station") && curOperator != null) {
-            var rco = operator(curOperator);
-            if (rco != null && mine(rco) && Jx.bool(rco, "canManage"))
-                tip(btn(add(insp, "", 0), "Request access", 100, b -> { var q = req("access_request"); q.addProperty("kind", "platform"); q.addProperty("requester", s(rco, "id")); q.addProperty("station", selId); q.addProperty("hours", 720); send(q); }),
+        if (taken && selKind.equals("station")) {
+            for (var rco : actingCompanies()) {
+                if (!mine(rco) || s(rco, "id").equals(s(a, "owner"))) continue;
+                tip(btn(add(insp, "", 0), forLabel("Request access", rco), Math.min(insp.w - 6, 190), b -> { var q = req("access_request"); q.addProperty("kind", "platform"); q.addProperty("requester", s(rco, "id")); q.addProperty("station", selId); q.addProperty("hours", 720); send(q); }),
                         "Ask the owner to let " + s(rco, "name") + "'s trains stop here for 30 days. Nothing changes until they approve.");
+            }
         }
         if (selKind.equals("route") && a.has("stops")) {
             head(insp, "Calls at " + arr(a, "stops").size());
@@ -689,10 +707,13 @@ public final class DashboardScreen extends Screen {
         }
         if (canClaim()) {
             if (!owned && !taken) {
-                var co0 = curOperator == null ? null : operator(curOperator); var co = co0 != null && Jx.bool(co0, "canManage") ? co0 : null;
-                if (co != null) tip(btn(add(insp, "", 0), "Claim", 60, b -> assign("asset_assign", co)), "Make this part of " + s(co, "name")).active = true;
-                if (co != null && selKind.equals("route")) tip(btn(add(insp, "", 0), "Claim with depots and stations", Math.min(insp.w - 6, 170), b -> { var q = req("asset_adopt"); q.addProperty("operator", s(co, "id")); q.addProperty("hex", selId); send(q); }), "Also takes the unassigned depots that run this route and the stations it stops at");
-                else { add(insp, "Claim it for:", Palette.TEXT_DIM); for (JsonElement oe : arr(snap, "operators")) { var oo = oe.getAsJsonObject(); if (!Jx.bool(oo, "canManage")) continue; btn(add(insp, "", 0), s(oo, "name"), Math.min(insp.w - 6, 130), b -> assign("asset_assign", oo)); } }
+                var cos = actingCompanies();
+                if (cos.isEmpty()) note("You do not manage a company that could claim this.", Palette.TEXT_DIM);
+                for (var co : cos) {
+                    int w = Math.min(insp.w - 6, 190);
+                    tip(btn(add(insp, "", 0), forLabel("Claim", co), w, b -> assign("asset_assign", co)), "Make this part of " + s(co, "name"));
+                    if (selKind.equals("route")) tip(btn(add(insp, "", 0), ellipsis("  with its depots and stations", w - 8), w, b -> { var q = req("asset_adopt"); q.addProperty("operator", s(co, "id")); q.addProperty("hex", selId); send(q); }), "Claim this route for " + s(co, "name") + " and also take the unassigned depots that run it and the stations it stops at");
+                }
             } else if (owned) {
                 var co = operator(s(a, "owner"));
                 if (co != null && Jx.bool(co, "canManage")) tip(btn(add(insp, "", 0), "Unassign", 60, b -> assign("asset_unassign", co)), "Take this away from " + s(co, "name") + " (it becomes unassigned)");
