@@ -44,4 +44,34 @@ public class StaleActionGameTests {
             h.succeed();
         });
     }
+
+    /** A held departure that has already fallen due can still be cancelled from the dashboard (it has left the upcoming list, so it has no occurrence time to quote). */
+    @GameTest(template = "empty", batch = "stale-action", timeoutTicks = 800_000)
+    public static void aDepartureThatIsHeldAndHasFallenDueCanBeCancelled(GameTestHelper h) {
+        TwoOperatorFixture.build(h, f -> {
+            String dim = f.sim.dimension;
+            var depot = f.sim.depots.stream().filter(d -> d.getName().equals(f.alphaDepot)).findFirst().orElseThrow();
+            var admin = new Viewer(new UUID(8, 8), "admin", true, dim);
+            String hex = depot.getHexId();
+            long siding = f.alphaSiding.getId();
+            int index = 2;
+            var up = io.github.alexpitcher.railwaylink.mtr.MtrNetwork.upcoming(dim, depot.getId(), 500).stream().filter(u -> u.sidingId() == siding && u.index() == index).findFirst().orElse(null);
+            if (up == null) { h.fail("the fixture timetable lists the departure at index " + index); return; }
+            long due = System.currentTimeMillis() + up.inMillis();
+            String hold = StaleIds.stamped("{\"type\":\"service\",\"action\":\"hold\",\"depot\":\"" + hex + "\",\"siding\":1,\"index\":" + index + ",\"due\":" + due + "}", dim, siding, index);
+            var r1 = DashboardService.act(admin, JsonParser.parseString(hold).getAsJsonObject());
+            if (!r1.get("ok").getAsBoolean()) { h.fail("holding the departure works: " + r1); return; }
+            var key = new CancellationBook.Key(dim, siding, index);
+            io.github.alexpitcher.railwaylink.mtr.Holds.book().onDue(dim, siding, index);   // the departure falls due: the vehicle is now waiting, held
+            if (io.github.alexpitcher.railwaylink.mtr.Holds.book().stateOf(key) != io.github.alexpitcher.railwaylink.core.cancel.HoldBook.State.HELD) { h.fail("the hold is in force once the departure fell due"); return; }
+            String cancel = StaleIds.stamped("{\"type\":\"service\",\"action\":\"cancel\",\"depot\":\"" + hex + "\",\"siding\":1,\"index\":" + index + "}", dim, siding, index).replaceAll(",\"due\":-?\\d+", "");   // what the dashboard sends from a controls row: no occurrence time
+            var r2 = DashboardService.act(admin, JsonParser.parseString(cancel).getAsJsonObject());
+            if (!r2.get("ok").getAsBoolean() || !r2.get("message").getAsString().contains("while held")) { h.fail("cancelling a held departure without an occurrence time works and says so: " + r2); return; }
+            if (io.github.alexpitcher.railwaylink.mtr.Holds.book().stateOf(key) != null) { h.fail("the cancelled departure is no longer held"); return; }
+            // and an ordinary (not held) departure still needs its occurrence time
+            var r3 = DashboardService.act(admin, JsonParser.parseString(cancel).getAsJsonObject());
+            if (r3.get("ok").getAsBoolean()) { h.fail("a cancel with no occurrence time on a departure that is not held is still refused: " + r3); return; }
+            h.succeed();
+        });
+    }
 }
