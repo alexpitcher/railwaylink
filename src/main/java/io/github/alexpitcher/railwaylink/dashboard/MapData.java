@@ -25,8 +25,12 @@ final class MapData {
         for (var d : MtrNetwork.depots(v.dimension())) add(assets, v, reg, "depot", d.ref(), d.hexId(), d.name(), depotBounds.get(d.ref().mtrId()));
         for (var s : MtrNetwork.stations(v.dimension())) add(assets, v, reg, "station", s.ref(), s.hexId(), s.name(), stationBounds.get(s.ref().mtrId()));
         JsonArray lines = new JsonArray();
+        Map<Long, String> routeHex = new HashMap<>();
+        for (var r : MtrNetwork.routes(v.dimension())) routeHex.put(r.ref().mtrId(), r.hexId());
         for (var l : geo.lines()) {
             JsonObject j = new JsonObject();
+            String hex = routeHex.get(l.routeId());
+            if (hex != null) j.addProperty("route", hex);   // which route this line draws, so the client can scope it like the route itself
             j.addProperty("rgb", l.rgb());
             JsonArray xz = new JsonArray();
             for (int n : l.xz()) xz.add(n);
