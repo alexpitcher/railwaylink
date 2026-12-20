@@ -36,6 +36,7 @@ public final class DashboardService {
         public Viewer(UUID id, String label, boolean serverAdmin, String dimension, String scope) { this(id, label, serverAdmin, dimension, scope, java.util.Set.of()); }
         /** Server-admin authority over companies that are not theirs: only while in admin view. */
         public boolean powerful() { return serverAdmin && adminView; }
+        public Viewer inDimension(String dim) { return new Viewer(id, label, serverAdmin, dim, scope, countries, adminView); }
         public Viewer(UUID id, String label, boolean serverAdmin, String dimension) { this(id, label, serverAdmin, dimension, null); }
         ServiceActions.Actor actor() { return new ServiceActions.Actor(id, label, powerful()); }
     }

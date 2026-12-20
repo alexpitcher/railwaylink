@@ -216,6 +216,41 @@ public final class ShowcaseHarness {
         LOG.info("layers dismissal: ok");
     }
 
+    /** #126: the country selector is a real dropdown: it lists every scope, a click on an entry picks it and closes the menu, Escape closes it. */
+    private static void checkCountryMenu() {
+        var sc = screen();
+        if (sc == null) { failure = "country menu: the dashboard is not open"; return; }
+        if (!sc.showcaseCountryMenuOpen()) { failure = "country menu: it did not open"; return; }
+        int items = sc.showcaseCountryMenuItems();
+        if (items < 3) { failure = "country menu: expected All, My companies and the countries, saw " + items + " entries"; return; }
+        String before = sc.showcaseCountryScope();
+        if (!sc.showcaseClickCountryItem(1)) { failure = "country menu: the second entry is not clickable"; return; }
+        if (sc.showcaseCountryMenuOpen()) { failure = "country menu: picking an entry did not close the menu"; return; }
+        if (sc.showcaseCountryScope().equals(before)) { failure = "country menu: picking an entry did not change the scope (still '" + before + "')"; return; }
+        sc.showcaseCountryMenu(true);
+        if (!sc.showcaseEscape() || sc.showcaseCountryMenuOpen()) { failure = "country menu: Escape did not close it"; return; }
+        sc.showcaseCountry("");
+        LOG.info("country menu: ok ({} entries)", items);
+    }
+
+    /** #126: the company form's country choice is a dropdown: it lists the countries, a real click on one picks it, Escape closes the list without picking. */
+    private static void checkCompanyFormDropdown() {
+        var f = io.github.alexpitcher.railwaylink.client.DashboardScreen.FormProbe.of(mc().screen);
+        if (f == null) { failure = "company form dropdown: the company form is not open"; return; }
+        if (!f.hasBox()) { failure = "company form dropdown: there is no country choice although BorderLink countries exist"; return; }
+        if (!f.open()) { failure = "company form dropdown: it did not open"; return; }
+        int n = f.size(), before = f.choice();
+        if (n < 2) { failure = "company form dropdown: expected several countries, saw " + n; return; }
+        int pick = before == 0 ? 1 : 0;
+        if (!f.click(pick)) { failure = "company form dropdown: entry " + pick + " is not clickable"; return; }
+        if (f.open()) { failure = "company form dropdown: picking an entry did not close the list"; return; }
+        if (f.choice() != pick) { failure = "company form dropdown: picked entry " + pick + " but the choice is " + f.choice(); return; }
+        f.toggle();
+        if (!f.escape() || f.open()) { failure = "company form dropdown: Escape did not close the list"; return; }
+        if (f.choice() != pick) { failure = "company form dropdown: Escape changed the choice"; return; }
+        LOG.info("company form dropdown: ok ({} countries)", n);
+    }
+
     private static int replyWaits;
 
     /** Workstream 3: an action reply must say what it was about when the player has selected something else by the time it arrives. */
@@ -424,6 +459,19 @@ public final class ShowcaseHarness {
         job(120, () -> {});
         job(2, ShowcaseHarness::checkSelectorClearOfList);
         shoot("08_country_selector");
+        job(2, () -> screen().showcaseCountryMenu(true));
+        job(20, () -> {});
+        shoot("08a_country_menu");
+        job(2, ShowcaseHarness::checkCountryMenu);
+        job(10, () -> {});
+        job(2, () -> screen().showcaseOpenCompanyForm());
+        job(10, () -> {});
+        job(2, () -> { var f = io.github.alexpitcher.railwaylink.client.DashboardScreen.FormProbe.of(mc().screen); if (f != null && f.hasBox()) f.toggle(); });
+        job(20, () -> {});
+        shoot("08a2_company_form_country_dropdown");
+        job(2, ShowcaseHarness::checkCompanyFormDropdown);
+        job(10, () -> {});
+        job(2, () -> mc().screen.onClose());
         job(2, () -> screen().showcaseExpandAll());
         job(20, () -> {});
         shoot("08b_tree_expanded");

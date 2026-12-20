@@ -78,7 +78,7 @@ public final class NativeEditHooks {
         d.candidates().removeAll(confirmed);
         if (!confirmed.isEmpty()) {
             // Territory rule first (fail closed under BorderLink): what the player may not claim stays unowned and is reported, never silently taken.
-            var claims = io.github.alexpitcher.railwaylink.dashboard.Claims.forPlayer(d.player());
+            var claims = io.github.alexpitcher.railwaylink.dashboard.Claims.forPlayer(d.player(), d.dim());
             var allowed = new java.util.ArrayList<io.github.alexpitcher.railwaylink.core.operator.AssetRef>();
             String refused = null;
             for (var a : confirmed) { String why = claims.refusal(a); if (why == null) allowed.add(a); else if (refused == null) refused = why; }

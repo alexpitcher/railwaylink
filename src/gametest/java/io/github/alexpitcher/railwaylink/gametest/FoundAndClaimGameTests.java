@@ -218,4 +218,34 @@ public class FoundAndClaimGameTests {
             }
         });
     }
+
+    /** The owner's review of #124: a foreign region lying wholly inside a station, touching neither its corners nor its centre, still refuses the claim. */
+    @GameTest(template = "empty", batch = "foundclaim3", timeoutTicks = 800_000)
+    public static void aForeignRegionInsideAStationRefusesItsClaimAndOneBesideItDoesNot(GameTestHelper h) {
+        var server = h.getLevel().getServer();
+        io.github.alexpitcher.railwaylink.dashboard.AdminActions.SERVER.set(() -> server);
+        TwoOperatorFixture.build(h, f -> {
+            try {
+                var reg = ServerState.operators();
+                String dim = f.sim.dimension, n = f.suffixDigits(), c2 = "ffd" + n;
+                var station = MtrNetwork.stations(dim).stream().filter(st -> st.name().equals(f.stationA)).findFirst().orElseThrow();
+                var geo = MtrNetwork.claimGeometry(station.ref().kind(), dim, station.ref().mtrId()).orElse(null);
+                if (geo == null || geo.boxes().size() != 1) { h.fail("MTR knows the station's rectangle"); return; }
+                int[] box = geo.boxes().get(0);
+                if (box[2] - box[0] < 6 || box[3] - box[1] < 6) { h.fail("the fixture station is large enough to hold a region away from its corners and centre: " + java.util.Arrays.toString(box)); return; }
+                var frAdmin = new Viewer(UUID.nameUUIDFromBytes(("ffd-b" + n).getBytes()), "fradmin", false, dim, null, Set.of("fr"));
+                BorderLinkCountries.directory(directory(List.of(new BorderLinkCountries.Border("uk", box[0] + 2, box[1] + 2, box[0] + 3, box[1] + 3))));
+                if (!ok(act(frAdmin, "{\"type\":\"operator_create\",\"id\":\"" + c2 + "\",\"name\":\"FR Rail\",\"country\":\"fr\"}"))) { h.fail("a French admin founds in France"); return; }
+                var inside = act(frAdmin, "{\"type\":\"asset_assign\",\"operator\":\"" + c2 + "\",\"kind\":\"station\",\"hex\":\"" + station.hexId() + "\"}");
+                if (ok(inside) || !inside.get("message").getAsString().contains("uk")) { h.fail("a UK region wholly inside the station refuses a French claim, naming it: " + inside); return; }
+                BorderLinkCountries.directory(directory(List.of(new BorderLinkCountries.Border("uk", box[2] + 5, box[1], box[2] + 10, box[3]))));
+                var beside = act(frAdmin, "{\"type\":\"asset_assign\",\"operator\":\"" + c2 + "\",\"kind\":\"station\",\"hex\":\"" + station.hexId() + "\"}");
+                if (!ok(beside)) { h.fail("a UK region five blocks beside the station does not stop a French claim: " + beside); return; }
+                reg.delete("test", c2, 0);
+                h.succeed();
+            } finally {
+                BorderLinkCountries.reset();
+            }
+        });
+    }
 }
