@@ -140,7 +140,7 @@ public final class AdminActions {
             }
             case "operator_delete" -> {
                 String id = str(req, "operator");
-                String bad = refusal(v, true, id);
+                String bad = refusal(v, false, id);   // the company's own administrators (and a server admin in admin view)
                 if (bad != null) return result(false, bad);
                 return result(reg.delete(actor, id, now) == Result.OK, reg.get(id).isEmpty() ? "Deleted " + id + "; its assets are unowned again." : "No such operator.");
             }

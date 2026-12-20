@@ -55,7 +55,11 @@ public class BorderLinkCountryGameTests {
             if (act(guest, "{\"type\":\"operator_create\",\"id\":\"" + b + "\",\"name\":\"G\",\"country\":\"uk\"}").get("ok").getAsBoolean()) { h.fail("a guest must not create"); return; }
             if (act(ukAdmin, "{\"type\":\"operator_create\",\"id\":\"" + b + "\",\"name\":\"Ghost\",\"country\":\"nowhere\"}").get("ok").getAsBoolean()) { h.fail("unknown country refused"); return; }
             if (act(ukAdmin, "{\"type\":\"operator_edit\",\"operator\":\"" + a + "\",\"name\":\"UK Rail\",\"country\":\"fr\"}").get("ok").getAsBoolean()) { h.fail("must not move a company to another country"); return; }
-            if (act(ukAdmin, "{\"type\":\"operator_delete\",\"operator\":\"" + a + "\"}").get("ok").getAsBoolean()) { h.fail("deleting stays with the server administrator"); return; }
+            if (act(guest, "{\"type\":\"operator_delete\",\"operator\":\"" + a + "\"}").get("ok").getAsBoolean()) { h.fail("someone outside the company cannot delete it"); return; }
+            if (!ServerState.operators().get(a).isPresent()) { h.fail("the refused delete left the company in place"); return; }
+            String own = a + "d";
+            if (!act(ukAdmin, "{\"type\":\"operator_create\",\"id\":\"" + own + "\",\"name\":\"Mine\",\"country\":\"uk\"}").get("ok").getAsBoolean()) { h.fail("creates a company to delete"); return; }
+            if (!act(ukAdmin, "{\"type\":\"operator_delete\",\"operator\":\"" + own + "\"}").get("ok").getAsBoolean() || ServerState.operators().get(own).isPresent()) { h.fail("a company's own administrator can delete it"); return; }
             if (!act(owner, "{\"type\":\"operator_create\",\"id\":\"" + c + "\",\"name\":\"Any\",\"country\":\"fr\"}").get("ok").getAsBoolean()) { h.fail("the server administrator may use any country"); return; }
             var listed = DashboardService.snapshot(owner).getAsJsonArray("operators");
             boolean named = false;
