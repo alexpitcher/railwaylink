@@ -150,6 +150,8 @@ public final class DashboardNet {
         boolean wantsAdminView = false;
         try { var rq = JsonParser.parseString(requestJson).getAsJsonObject(); wantsAdminView = rq.has("adminView") && rq.get("adminView").getAsBoolean(); } catch (RuntimeException ignored) { }
         var viewer = viewerOf(p, scope, wantsAdminView);
+        String rid = null;
+        try { var rq = JsonParser.parseString(requestJson).getAsJsonObject(); if (rq.has("rid") && rq.get("rid").isJsonPrimitive()) rid = rq.get("rid").getAsString(); } catch (RuntimeException ignored) { }
         try {
             JsonObject req = JsonParser.parseString(requestJson).getAsJsonObject();
             if (!"refresh".equals(req.has("type") ? req.get("type").getAsString() : "")) out.add("result", DashboardService.act(viewer, req));
@@ -160,6 +162,7 @@ public final class DashboardNet {
             out.add("result", bad);
         }
         out.add("snapshot", DashboardService.snapshot(viewer));
+        if (rid != null) out.addProperty("rid", rid);   // lets the client show the result against the request it answers, not against whatever is selected by now
         if (open) out.addProperty("open", true);
         return out;
     }

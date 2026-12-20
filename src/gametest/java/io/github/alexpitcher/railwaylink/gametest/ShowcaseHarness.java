@@ -96,6 +96,11 @@ public final class ShowcaseHarness {
     private static void shoot(String name) {
         for (int scale : new int[] {2, 3, 4}) {
             job(2, () -> { mc().options.guiScale().set(scale); mc().resizeDisplay(); });
+            job(2, () -> {
+                // Minecraft clamps the GUI scale to what the window can hold; if the run asked for 4 and got 3 the "scale 4" pictures would be scale 3 again
+                int got = (int) mc().getWindow().getGuiScale();
+                if (got != scale && failure == null) failure = "GUI scale " + scale + " was requested but the window gives " + got + " (window " + mc().getWindow().getWidth() + "x" + mc().getWindow().getHeight() + ")";
+            });
             job(40, () -> grab(name + "_gui" + scale));
         }
     }
@@ -238,6 +243,38 @@ public final class ShowcaseHarness {
         return false;
     }
 
+    private static int replyWaits;
+
+    /** Workstream 3: an action reply must say what it was about when the player has selected something else by the time it arrives. */
+    private static void sendActionThenChangeSelection() {
+        var sc = screen();
+        if (sc == null) { failure = "reply anchoring: the dashboard is not open"; return; }
+        var q = new com.google.gson.JsonObject();
+        q.addProperty("type", "asset_assign");
+        q.addProperty("operator", "no-such-company");   // the server refuses this with a plain message, which is all this check needs
+        q.addProperty("kind", "route");
+        q.addProperty("hex", fixture.betaRoute.getHexId());
+        sc.showcaseSelect("route", fixture.betaRoute.getHexId());
+        sc.showcaseSendTagged(q);
+        sc.showcaseSelect("operator", "blue-line");   // the player moves on before the reply comes back
+    }
+
+    private static boolean replyArrived() {
+        var sc = screen();
+        if (failure != null || sc == null) return true;
+        if (!sc.showcaseMessage().isEmpty()) return true;
+        if (++replyWaits > 400) { failure = "reply anchoring: no reply to the action arrived"; return true; }
+        return false;
+    }
+
+    private static void checkReplyAnchoredToItsTarget() {
+        var sc = screen();
+        if (failure != null || sc == null) return;
+        String msg = sc.showcaseMessage();
+        if (!msg.endsWith(": No such operator.")) { failure = "reply anchoring: a reply about the route, arriving while another item was selected, did not name the route: '" + msg + "'"; return; }
+        LOG.info("reply anchoring: '{}'", msg);
+    }
+
     /**
      * #92: a network far bigger than the two-company fixture. SYNTHETIC: the snapshot is the live one with its first company cloned into 14 companies of 8
      * stations, 5 routes and 3 depots each, so this proves layout and state handling (rows, scrolling, search, state kept across a refresh), not a real MTR network.
@@ -363,6 +400,9 @@ public final class ShowcaseHarness {
         until(10, ShowcaseHarness::routeClaimedByRedExpress);
         job(40, () -> {});
         shoot("06c_route_assigned");
+        job(2, ShowcaseHarness::sendActionThenChangeSelection);
+        until(10, ShowcaseHarness::replyArrived);
+        job(2, ShowcaseHarness::checkReplyAnchoredToItsTarget);
         job(2, ShowcaseHarness::sweepAssetSelection);
         job(10, () -> {});
         job(2, () -> { screen().showcaseMapView(true); screen().showcaseLayers(true); });

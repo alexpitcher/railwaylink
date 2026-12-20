@@ -94,6 +94,11 @@ public final class DashboardScreen extends Screen {
     private JsonObject snap = new JsonObject();
     private String message = "";
     private boolean messageOk = true;
+    private long messageTick;                       // when the message arrived, for the success auto-clear
+    private int ridSeq;
+    /** What each in-flight action request was about, by request id, so its reply is shown against that target. */
+    private final java.util.Map<String, String> pendingTargets = new java.util.HashMap<>();
+    private static final int SUCCESS_MESSAGE_TICKS = 160;   // 8 s
     private String selKind = "", selId = "", curOperator;   // selKind: operator | depot | station
     private boolean unassignedOnly;
     private int tick;
@@ -148,6 +153,12 @@ public final class DashboardScreen extends Screen {
         for (Row r : insp.rows) for (Button b : r.buttons) if (b.getMessage().getString().startsWith(labelStart) && b.visible) return mouseClicked(b.getX() + b.getWidth() / 2.0, b.getY() + b.getHeight() / 2.0, 0);
         return false;
     }
+
+    /** Showcase (feedback): what the status line says now, and a way to feed it a reply as the network would. */
+    public String showcaseMessage() { return message; }
+    public boolean showcaseMessageOk() { return messageOk; }
+    public String showcaseSelectionKey() { return selKind + ":" + selId; }
+    public String showcaseSendTagged(JsonObject o) { send(o); return Jx.str(o, "rid"); }
     public void showcaseClear() { selKind = ""; selId = ""; insp.scroll = 0; rebuild(); }
     public void showcaseLayers(boolean open) { layersOpen = open; rebuild(); }
     /** Showcase: on narrow screens the map and the details are alternate views; show the map (the Layers menu lives there). */
@@ -199,15 +210,34 @@ public final class DashboardScreen extends Screen {
     public void showcaseUpdate(JsonObject reply) { applyReply(reply); }
     public void update(JsonObject reply) { if (!frozen) applyReply(reply); }
     private void applyReply(JsonObject reply) {
-        if (reply.has("error")) { message = Jx.str(reply, "error"); messageOk = false; }
+        if (reply.has("error")) { message = Jx.str(reply, "error"); messageOk = false; messageTick = tick; if (reply.has("rid")) pendingTargets.remove(Jx.str(reply, "rid")); }
         if (reply.has("snapshot")) snap = reply.getAsJsonObject("snapshot");
         if (selKind.isEmpty() && snap.has("scope")) { selKind = "operator"; selId = Jx.str(snap, "scope"); curOperator = selId; }
-        if (reply.has("result")) { message = Jx.str(reply.getAsJsonObject("result"), "message"); messageOk = Jx.bool(reply.getAsJsonObject("result"), "ok"); }
+        if (reply.has("result")) {
+            String text = Jx.str(reply.getAsJsonObject("result"), "message");
+            String target = reply.has("rid") ? pendingTargets.remove(Jx.str(reply, "rid")) : null;
+            // a reply about something that is no longer selected says what it was about, instead of reading as if it concerned the current selection
+            if (target != null && !target.isEmpty() && !target.startsWith(selKind + ":" + selId + "|")) text = target.substring(target.indexOf('|') + 1) + ": " + text;
+            message = text; messageOk = Jx.bool(reply.getAsJsonObject("result"), "ok"); messageTick = tick;
+        }
         if (!autoExpanded && snap.has("operators")) { autoExpanded = true; var os = arr(snap, "operators"); if (os.size() <= 3) for (JsonElement e : os) expanded.add("op:" + s(e.getAsJsonObject(), "id")); }
         if (initialised) rebuild();
     }
 
-    void send(JsonObject o) { o.addProperty("adminView", adminView); DashboardNet.CHANNEL.sendToServer(new DashboardNet.Msg(pos, o.toString())); }
+    void send(JsonObject o) {
+        o.addProperty("adminView", adminView);
+        if (!"refresh".equals(Jx.str(o, "type"))) {
+            // remember what this action is about; the reply may arrive after the player has selected something else
+            String rid = String.valueOf(++ridSeq);
+            var t = o.has("hex") ? asset(Jx.str(o, "kind").isEmpty() ? selKind : Jx.str(o, "kind"), Jx.str(o, "hex")) : asset(selKind, selId);
+            String name = t != null && t.has("name") ? Jx.str(t, "name") : "";
+            pendingTargets.put(rid, selKind + ":" + selId + "|" + name);
+            o.addProperty("rid", rid);
+            if (pendingTargets.size() > 64) pendingTargets.keySet().remove(pendingTargets.keySet().iterator().next());
+            if (!messageOk) { message = ""; }   // an error stays until the next action is tried
+        }
+        DashboardNet.CHANNEL.sendToServer(new DashboardNet.Msg(pos, o.toString()));
+    }
     private JsonObject req(String type) { JsonObject o = new JsonObject(); o.addProperty("type", type); return o; }
 
     // ---- snapshot access ------------------------------------------------------------------------------------------------------------------
@@ -266,6 +296,7 @@ public final class DashboardScreen extends Screen {
 
     @Override public void tick() {
         if (++tick % REFRESH_TICKS == 0) send(req("refresh"));
+        if (messageOk && !message.isEmpty() && tick - messageTick > SUCCESS_MESSAGE_TICKS) message = "";
         if (showTerrain && snap.has("dimension") && (wide || !showDetails)) terrain.tick(view, s(snap, "dimension"));
     }
 
@@ -529,6 +560,7 @@ public final class DashboardScreen extends Screen {
 
     private static void grow(double[] b, JsonObject a) { b[0] = Math.min(b[0], ji(a, "minX")); b[1] = Math.min(b[1], ji(a, "minZ")); b[2] = Math.max(b[2], ji(a, "maxX")); b[3] = Math.max(b[3], ji(a, "maxZ")); }
     private void selectAsset(String kind, String hex) {
+        if (messageOk && !(kind.equals(selKind) && hex.equals(selId))) message = "";   // a success belongs to what it was about
         selKind = kind; selId = hex; insp.scroll = 0; if (!wide) showDetails = true;
         var a = asset(kind, hex);
         if (a != null && a.has("owner")) curOperator = s(a, "owner");
