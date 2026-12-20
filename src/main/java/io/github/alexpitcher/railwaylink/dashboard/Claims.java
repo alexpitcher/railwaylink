@@ -2,46 +2,47 @@ package io.github.alexpitcher.railwaylink.dashboard;
 
 import io.github.alexpitcher.railwaylink.ServerState;
 import io.github.alexpitcher.railwaylink.compat.BorderLinkCountries;
+import io.github.alexpitcher.railwaylink.core.geo.ClaimGeometry;
 import io.github.alexpitcher.railwaylink.core.geo.RouteCountries;
 import io.github.alexpitcher.railwaylink.core.operator.AssetRef;
 import io.github.alexpitcher.railwaylink.mtr.MtrNetwork;
 
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
 /**
  * Who may claim what. A railway is claimed, not assigned by a server admin: a company's administrator may take any unowned asset, except that when
- * BorderLink is present the asset must lie in a country the claimer administers (unclaimed space, outside every territory, is open to anyone). A server
- * admin in admin view may claim anything. Always the same rule, for the click, for "claim all" and for what the list offers.
+ * BorderLink is present the asset must lie in a country the claimer administers (territory nobody has claimed is open to anyone). A server admin in
+ * admin view may claim anything. The rule is {@link ClaimGeometry}: it reads BorderLink's whole territory and the asset's whole geometry, and anything
+ * unknown (territory unreadable, geometry missing) is refused, not treated as unclaimed. Same rule for the click, "claim all", the list, and the
+ * automatic claim of what a player builds.
  */
-final class Claims {
+public final class Claims {
     private final DashboardService.Viewer v;
     private final boolean borderlink;
+    private final boolean known;
     private final List<RouteCountries.Rect> rects;
-
 
     Claims(DashboardService.Viewer v) {
         this.v = v;
         var dir = BorderLinkCountries.directory();
         var server = AdminActions.SERVER.get().get();
-        this.borderlink = dir.available() && server != null;
-        this.rects = borderlink ? dir.borders(server, v.dimension().replace('/', ':'), 512).stream().map(b -> new RouteCountries.Rect(b.country(), b.minX(), b.minZ(), b.maxX(), b.maxZ())).toList() : List.of();
+        this.borderlink = dir.available();
+        if (!borderlink || v.powerful()) { known = true; rects = List.of(); return; }   // standalone, or an administrator overriding: no territory needed
+        var t = server == null ? new BorderLinkCountries.Territory(false, List.of()) : dir.territory(server, v.dimension().replace('/', ':'));
+        this.known = t.known();
+        this.rects = t.borders().stream().map(b -> new RouteCountries.Rect(b.country(), b.minX(), b.minZ(), b.maxX(), b.maxZ())).toList();
+    }
+
+    /** For the automatic claim of what a player just built: the player's own authority in their dimension. */
+    public static Claims forPlayer(net.minecraft.server.level.ServerPlayer p) {
+        return new Claims(io.github.alexpitcher.railwaylink.network.DashboardNet.viewerOf(p, null, false));
     }
 
     /** Null when the viewer may claim {@code ref}, else why not. The company check is the caller's. */
-    String refusal(AssetRef ref) {
+    public String refusal(AssetRef ref) {
         if (ServerState.operators().ownerOf(ref).isPresent()) return "Someone already owns that.";
         if (v.powerful() || !borderlink) return null;
-        Set<String> countries = new HashSet<>();
-        if (ref.kind() == AssetRef.Kind.ROUTE) {
-            countries.addAll(RouteCountries.classify(MtrNetwork.routeStops(ref.dimension(), ref.mtrId(), 64), rects).countries());
-        } else {
-            int[] centre = MtrNetwork.centreOf(ref.kind(), ref.dimension(), ref.mtrId());
-            if (centre == null) return "MTR does not know where that is, so it cannot be claimed under BorderLink yet.";
-            for (var r : rects) if (centre[0] >= r.minX() && centre[0] <= r.maxX() && centre[1] >= r.minZ() && centre[1] <= r.maxZ()) countries.add(r.country());
-        }
-        for (String c : countries) if (!v.countries().contains(c)) return "That lies in " + c + ", which you do not administer in BorderLink.";
-        return null;
+        var points = MtrNetwork.geometry(ref.kind(), ref.dimension(), ref.mtrId()).orElse(null);
+        return ClaimGeometry.refusal(points, ref.kind() == AssetRef.Kind.ROUTE, known, rects, v.countries());
     }
 }

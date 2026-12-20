@@ -77,7 +77,13 @@ public final class NativeEditHooks {
         for (var a : d.candidates()) if (MtrNetwork.existsOn(sim, a)) confirmed.add(a);
         d.candidates().removeAll(confirmed);
         if (!confirmed.isEmpty()) {
-            var claimed = AssetClaims.claimNew(reg, d.player().getUUID(), d.player().getUUID().toString(), confirmed, a -> false, now);
+            // Territory rule first (fail closed under BorderLink): what the player may not claim stays unowned and is reported, never silently taken.
+            var claims = io.github.alexpitcher.railwaylink.dashboard.Claims.forPlayer(d.player());
+            var allowed = new java.util.ArrayList<io.github.alexpitcher.railwaylink.core.operator.AssetRef>();
+            String refused = null;
+            for (var a : confirmed) { String why = claims.refusal(a); if (why == null) allowed.add(a); else if (refused == null) refused = why; }
+            var claimed = AssetClaims.claimNew(reg, d.player().getUUID(), d.player().getUUID().toString(), allowed, a -> false, now);
+            if (refused != null) { String msg = "RailwayLink: not claimed automatically: " + refused; d.player().server.execute(() -> d.player().sendSystemMessage(Component.literal(msg))); }
             if (!claimed.isEmpty()) d.player().server.execute(() -> d.player().sendSystemMessage(Component.literal("RailwayLink: " + claimed.size() + " new asset(s) assigned to your operator.")));
         }
         for (var owned : reg.ownedIn(d.dim())) if (!MtrNetwork.existsOn(sim, owned)) reg.forget("mtr", owned, now);
