@@ -1,5 +1,6 @@
 package io.github.alexpitcher.railwaylink;
 
+import com.mojang.logging.LogUtils;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 
@@ -8,6 +9,9 @@ public final class RailwayLink {
     public static final String MOD_ID = "railwaylink";
 
     public RailwayLink() {
+        var info = BuildInfo.current();
+        LogUtils.getLogger().info("{}", info.describe());
+        net.minecraftforge.fml.CrashReportCallables.registerCrashCallable("RailwayLink build", info::describe);
         var bus = FMLJavaModLoadingContext.get().getModEventBus();
         Content.register(bus);
         RailwayTabs.REGISTER.register(bus);
