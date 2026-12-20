@@ -222,6 +222,7 @@ public final class DashboardService {
             var c = Cancellations.book().stateOf(key);
             var h = Holds.book().stateOf(key);
             s.addProperty("state", c != null ? "cancelled" : h != null ? "hold-" + h.name().toLowerCase(Locale.ROOT) : "scheduled");
+            if (c != null) s.addProperty("confirmed", c == CancellationBook.State.IN_PROGRESS);   // PENDING is only requested: it takes effect when the departure falls due
             services.add(s);
         }
         j.add("services", services);

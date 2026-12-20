@@ -535,8 +535,8 @@ public final class ShowcaseHarness {
             String state = row.substring(0, row.indexOf(':')), buttons = row.substring(row.indexOf(':') + 2);
             boolean ok = switch (state) {
                 case "scheduled" -> buttons.equals("Hold, Cancel");
-                case "cancelled" -> buttons.equals("Reinstate");
-                default -> state.startsWith("hold") && buttons.equals("Release, Cancel");
+                case "cancelled", "cancel requested" -> buttons.equals("Reinstate");
+                default -> (state.equals("held") || state.equals("hold requested") || state.equals("release requested")) && buttons.equals("Release, Cancel");
             };
             if (!ok) { failure = "departure actions: a '" + state + "' departure offers '" + buttons + "'; all rows: " + rows; return; }
         }
