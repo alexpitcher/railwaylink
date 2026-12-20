@@ -180,6 +180,7 @@ public final class DashboardScreen extends Screen {
     public boolean showcaseWide() { return wide; }
 
     /** Showcase: the labels of the buttons in the inspector, in order, and a real mouse click on the first whose label starts with the given text. */
+    public List<String> showcaseInspectorTexts() { var out = new ArrayList<String>(); for (Row r : insp.rows) if (r.text != null) out.add(r.text); return out; }
     public List<String> showcaseInspectorButtons() { var out = new ArrayList<String>(); for (Row r : insp.rows) for (Button b : r.buttons) out.add(b.getMessage().getString()); return out; }
     public boolean showcaseClickInspectorButton(String labelStart) {
         for (Row r : insp.rows) for (Button b : r.buttons) if (b.getMessage().getString().startsWith(labelStart) && b.visible) return mouseClicked(b.getX() + b.getWidth() / 2.0, b.getY() + b.getHeight() / 2.0, 0);
@@ -322,6 +323,19 @@ public final class DashboardScreen extends Screen {
     private static boolean adminView = AdminViewPref.load();
     private JsonArray arr(JsonObject o, String k) { return o != null && o.has(k) ? o.getAsJsonArray(k) : new JsonArray(); }
     private JsonObject operator(String id) { for (JsonElement e : arr(snap, "operators")) if (Jx.str(e.getAsJsonObject(), "id").equals(id)) return e.getAsJsonObject(); return null; }
+    /** What the viewer's company already has at a station: an active agreement or a pending request, or null when it has neither. */
+    private String accessNote(JsonObject company, String stationHex) {
+        for (JsonElement e : arr(snap, "agreements")) {
+            var g = e.getAsJsonObject();
+            if (s(g, "grantee").equals(s(company, "id")) && s(g, "stationHex").equals(stationHex) && s(g, "state").equals("active")) {
+                long left = g.has("leftMillis") ? g.get("leftMillis").getAsLong() : -1;
+                return s(company, "name") + " can stop here" + (left < 0 ? "." : " (" + Math.max(1, left / 86_400_000L) + " days left).");
+            }
+        }
+        for (JsonElement e : arr(company, "requestsOut")) if (s(e.getAsJsonObject(), "station").equals(stationHex)) return s(company, "name") + " has asked " + s(e.getAsJsonObject(), "who") + ". Waiting for an answer.";
+        return null;
+    }
+
     private JsonObject asset(String kind, String hex) {
         if (kind.equals("route")) { for (JsonElement e : arr(snap.has("map") ? snap.getAsJsonObject("map") : null, "routes")) if (s(e.getAsJsonObject(), "hex").equals(hex)) return e.getAsJsonObject(); return null; }
         for (JsonElement e : arr(snap.has("map") ? snap.getAsJsonObject("map") : null, "assets")) { var a = e.getAsJsonObject(); if (Jx.str(a, "kind").equals(kind) && Jx.str(a, "hex").equals(hex)) return a; } return null; }
@@ -847,6 +861,8 @@ public final class DashboardScreen extends Screen {
         if ((taken || owned) && selKind.equals("station")) {
             for (var rco : actingCompanies()) {
                 if (!mine(rco) || s(rco, "id").equals(s(a, "owner"))) continue;
+                String have = accessNote(rco, selId);
+                if (have != null) { add(insp, have, Palette.TEXT_DIM); continue; }
                 tip(btn(add(insp, "", 0), forLabel("Request access", rco), Math.min(insp.w - 6, 190), b -> { var q = req("access_request"); q.addProperty("kind", "platform"); q.addProperty("requester", s(rco, "id")); q.addProperty("station", selId); q.addProperty("hours", 720); send(q); }),
                         "Ask the owner to let " + s(rco, "name") + "'s trains stop here for 30 days. Nothing changes until they approve.");
             }

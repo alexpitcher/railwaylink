@@ -133,6 +133,7 @@ public final class DashboardService {
             j.addProperty("grantor", a.grantor());
             j.addProperty("grantee", a.grantee());
             j.addProperty("station", stationName(stations, a.station()));
+            stations.stream().filter(st -> st.ref().equals(a.station())).findFirst().ifPresent(st -> j.addProperty("stationHex", st.hexId()));
             j.addProperty("state", a.revoked() ? "revoked" : a.activeAt(System.currentTimeMillis()) ? "active" : "expired");
             j.addProperty("leftMillis", a.expiresMillis() == 0 ? -1 : Math.max(0, a.expiresMillis() - System.currentTimeMillis()));
             j.addProperty("canRevoke", v.scope() == null && reg.canManage(v.id(), v.powerful(), a.grantor()));
