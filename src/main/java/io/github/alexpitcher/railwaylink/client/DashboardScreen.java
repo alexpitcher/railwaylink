@@ -668,11 +668,7 @@ public final class DashboardScreen extends Screen {
                 String st = ns + (ns == 1 ? " station" : " stations"), rt = nr + (nr == 1 ? " route" : " routes"), dp = nd + (nd == 1 ? " depot" : " depots");
                 String ctry = o.has("countryName") ? "  |  " + s(o, "countryName") : "";
                 String one = "   " + st + ", " + rt + ", " + dp + ctry;
-                if (font.width(one) <= list.w - 12) list.rows.add(new Row(one, Palette.TEXT_DIM, -1, r.click, r.selected, false));
-                else {   // too narrow for one line: two lines, so the depot count is never the part that is cut off
-                    list.rows.add(new Row("   " + st + ", " + rt, Palette.TEXT_DIM, -1, r.click, r.selected, false));
-                    list.rows.add(new Row("   " + dp + ctry, Palette.TEXT_DIM, -1, r.click, r.selected, false));
-                }
+                for (String ln : wrapLines(one, list.w - 14, "   ")) list.rows.add(new Row(ln, Palette.TEXT_DIM, -1, r.click, r.selected, false));   // as many lines as it takes; nothing is cut off
             }
             if (!open) continue;
             String[] kinds = {"station", "route", "depot"}, titles = {"Stations", "Routes", "Depots"};
@@ -984,7 +980,7 @@ public final class DashboardScreen extends Screen {
             for (var rco : actingCompanies()) {
                 if (!mine(rco) || s(rco, "id").equals(s(a, "owner"))) continue;
                 String have = accessNote(rco, selId);
-                if (have != null) { add(insp, have, Palette.TEXT_DIM); continue; }
+                if (have != null) { for (String ln : wrapLines(have, insp.w - 8, "")) add(insp, ln, Palette.TEXT_DIM); continue; }
                 if (!forShown) {   // one length for the requests below
                     forShown = true;
                     Row fr = add(insp, "For:", Palette.TEXT_DIM);
@@ -1078,6 +1074,19 @@ public final class DashboardScreen extends Screen {
     private void assign(String type, JsonObject company) { var q = req(type); q.addProperty("operator", s(company, "id")); q.addProperty("kind", selKind); q.addProperty("hex", selId); send(q); }
 
     /** Wrapped text: long sentences take as many lines as they need instead of being cut off. */
+    /** The text broken into lines that fit {@code width} gui pixels; continuation lines start with {@code indent}. */
+    private java.util.List<String> wrapLines(String text, int width, String indent) {
+        var out = new java.util.ArrayList<String>();
+        if (width <= 20) { out.add(text); return out; }
+        for (var line : font.split(Component.literal(text), width)) {
+            var sb = new StringBuilder();
+            line.accept((i, style, cp) -> { sb.appendCodePoint(cp); return true; });
+            out.add((out.isEmpty() ? "" : indent) + sb.toString().stripTrailing());
+        }
+        if (out.isEmpty()) out.add(text);
+        return out;
+    }
+
     private void note(String text, int colour) {
         if (insp.w <= 10) { add(insp, text, colour); return; }
         for (var line : font.split(Component.literal(text), insp.w - 8)) {
@@ -1145,8 +1154,8 @@ public final class DashboardScreen extends Screen {
                 boolean parked = s(t, "state").equals("parked");
                 int sd = ji(t, "siding");
                 String name = parked ? TrainLabels.parked(sd, seenParked.merge(sd, 1, Integer::sum), parkedPerSiding.getOrDefault(sd, 1)) : TrainLabels.running(sd, jl(t, "index"));
-                if (parked) add(insp, name + ": parked in the depot", Palette.TEXT);
-                else { add(insp, name + ": " + s(t, "state") + " on " + s(t, "route"), Palette.TEXT); add(insp, "  " + s(t, "at") + " to " + s(t, "next"), Palette.TEXT_DIM); }   // two lines: the stations do not fit beside the route on a narrow inspector
+                String trainText = parked ? name + ": parked in the depot" : name + ": " + s(t, "state") + " on " + s(t, "route") + ", " + s(t, "at") + " to " + s(t, "next");
+                for (String ln : wrapLines(trainText, insp.w - 8, "  ")) add(insp, ln, Palette.TEXT);   // wrapped: a long route name does not fit a narrow inspector
                 if (!parked) {
                     var q = req("withdraw"); q.addProperty("depot", hex); q.addProperty("vid", s(t, "vid")); q.addProperty("siding", ji(t, "siding")); q.addProperty("index", jl(t, "index")); q.addProperty("sid", s(t, "sid")); q.addProperty("dep", jl(t, "dep"));
                     tip(btn(add(insp, "", 0), "Withdraw", 54, b -> send(q)), "Take this train off the line");
