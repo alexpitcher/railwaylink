@@ -96,8 +96,42 @@ public class ControlDeskGameTests {
                 if (!sel.getString("kind").equals("d") || sel.getBoolean("stale")) throw new GameTestAssertException("the clicked departure is the selection: " + sel);
                 desk.handle(alice, "hold", "");
                 var row = desk.view(alice).getList("deps", 10).stream().map(t -> (CompoundTag) t).filter(t -> t.getString("key").equals(key)).findFirst().orElse(null);
-                if (row == null || !row.getString("state").startsWith("hold")) throw new GameTestAssertException("the held departure shows as held: " + row);
+                var heldSel = desk.view(alice).getCompound("sel");
+                if (heldSel.getBoolean("gone") || !heldSel.getString("state").startsWith("hold")) throw new GameTestAssertException("a held departure stays selected, as held, even if it leaves the upcoming list: " + heldSel + " row=" + row);
+                desk.handle(alice, "release", "");
+                var after = desk.view(alice).getCompound("sel");
+                if (after.getBoolean("gone") || after.getString("state").equals("hold-held")) throw new GameTestAssertException("the selected held departure can be released from the desk: " + after);
             });
+        });
+    }
+
+    @GameTest(template = "empty", batch = "control-desk", timeoutTicks = 800_000)
+    public static void theMapZoomsAndPansWithoutLosingTheSelection(GameTestHelper h) {
+        TwoOperatorFixture.build(h, f -> {
+            var level = h.getLevel();
+            var admin = level.getServer().createCommandSourceStack();
+            var alice = FakePlayerFactory.get(level, new GameProfile(UUID.nameUUIDFromBytes("desk-carol".getBytes()), "desk_carol"));
+            String opa = "dkc" + f.suffixDigits(), depot = "\"" + f.alphaDepot + "\"";
+            for (String cmd : new String[] {"railwaylink operator create " + opa + " Desk Rail", "railwaylink operator assign " + opa + " depot " + depot}) {
+                if (!run(h, admin, cmd).ok()) { h.fail("setup failed: " + cmd); return; }
+            }
+            ServerState.operators().setMember("test", opa, alice.getUUID(), Role.DISPATCHER, 0);
+            var desk = RailwayConsole.standalone("045", opa);
+            var pins = desk.view(alice).getCompound("map").getList("pins", 10);
+            if (pins.isEmpty()) { h.fail("the company's depot is pinned"); return; }
+            String key = pins.getCompound(0).getString("key");
+            desk.handle(alice, "select", key);
+            desk.handle(alice, "mzoom+", "");
+            var zoomed = desk.view(alice);
+            if (zoomed.getCompound("map").getInt("zoom") != 1) { h.fail("zoom in is one step: " + zoomed.getCompound("map")); return; }
+            if (!zoomed.getString("selected").equals(key)) { h.fail("zooming keeps the selection"); return; }
+            desk.handle(alice, "mpan", "r");
+            if (!desk.view(alice).getString("selected").equals(key)) { h.fail("panning keeps the selection"); return; }
+            desk.handle(alice, "mfit", "");
+            if (desk.view(alice).getCompound("map").getInt("zoom") != 0) { h.fail("fit resets the zoom"); return; }
+            desk.handle(alice, "mpan", "r");   // panning at full fit does nothing
+            if (desk.view(alice).getCompound("map").getList("pins", 10).size() != pins.size()) { h.fail("a fitted map still shows every pin"); return; }
+            h.succeed();
         });
     }
 }

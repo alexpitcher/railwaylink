@@ -28,6 +28,7 @@ public final class RailwayConsole implements ConsoleProvider {
     private final String scope;
     private int depPage, trainPage;
     private String selected = "";      // what is selected: "d:hex:sid:index" a departure, "t:hex:sid:vid" a train, "p:hex" a depot, "s:hex" a station
+    private int zoom, panX, panZ;  // the map view: zoom steps (each halves the width) and pan in half-view steps; kept across updates and selections
     private long pinDep, pinDue;       // the occurrence of a selected departure exactly as it was when clicked: never silently retargeted to the next daily run
     private final java.util.Map<String, long[]> shown = new java.util.HashMap<>();   // key -> {dep, due} exactly as last shown to the operator
     private String confirmTrain = "";  // a withdraw needs a second press on the same train
@@ -103,6 +104,10 @@ public final class RailwayConsole implements ConsoleProvider {
             case "trn+" -> trainPage++;
             case "mute" -> muted = !muted;
             case "select" -> select(arg);
+            case "mzoom+" -> { zoom = Math.min(3, zoom + 1); }
+            case "mzoom-" -> { zoom = Math.max(0, zoom - 1); if (zoom == 0) { panX = 0; panZ = 0; } }
+            case "mfit" -> { zoom = 0; panX = 0; panZ = 0; }
+            case "mpan" -> { if (zoom > 0) { switch (arg) { case "l" -> panX = Math.max(-4, panX - 1); case "r" -> panX = Math.min(4, panX + 1); case "u" -> panZ = Math.max(-4, panZ - 1); case "d" -> panZ = Math.min(4, panZ + 1); default -> { } } } }
             case "hold", "release", "cancel", "reinstate" -> service(operator, op);
             case "generate", "clear", "deploy" -> depot(operator, op, arg);
             case "wdask" -> confirmTrain = arg;
@@ -162,7 +167,7 @@ public final class RailwayConsole implements ConsoleProvider {
      * The company's own patch of the map, flattened to a 0..1000 square for the Map screen: network lines clipped to the view, and its stations and depots as pins.
      * The view is the bounding box of the company's assets (padded, kept square); with no assets there is nothing to draw. Bounded in every direction.
      */
-    private static CompoundTag map(JsonObject snap, String scope, java.util.List<JsonObject> liveTrains) {
+    private static CompoundTag map(JsonObject snap, String scope, java.util.List<JsonObject> liveTrains, int zoom, int panX, int panZ) {
         var out = new CompoundTag();
         JsonObject m = snap.has("map") && snap.get("map").isJsonObject() ? snap.getAsJsonObject("map") : new JsonObject();
         java.util.List<JsonObject> mine = new java.util.ArrayList<>();
@@ -174,7 +179,10 @@ public final class RailwayConsole implements ConsoleProvider {
             x1 = Math.max(x1, a.get("maxX").getAsInt()); z1 = Math.max(z1, a.get("maxZ").getAsInt());
         }
         int pad = Math.max(32, (Math.max(x1 - x0, z1 - z0)) / 10), size = Math.max(x1 - x0, z1 - z0) + 2 * pad;
-        int cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, ox = cx - size / 2, oz = cz - size / 2;
+        int cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+        if (zoom > 0) { int full = size; size = Math.max(16, full >> zoom); cx += panX * size / 2; cz += panZ * size / 2; }   // zoomed in: a smaller window, nudged by the pan
+        int ox = cx - size / 2, oz = cz - size / 2;
+        out.putInt("zoom", zoom);
         out.putInt("size", size); out.putInt("ox", ox); out.putInt("oz", oz);
         ListTag lines = new ListTag();
         int points = 0;
@@ -195,6 +203,8 @@ public final class RailwayConsole implements ConsoleProvider {
         ListTag pins = new ListTag();
         for (var a : mine) {
             if (pins.size() >= MAX_PINS) break;
+            int mx = (a.get("minX").getAsInt() + a.get("maxX").getAsInt()) / 2, mz = (a.get("minZ").getAsInt() + a.get("maxZ").getAsInt()) / 2;
+            if (mx < ox || mx > ox + size || mz < oz || mz > oz + size) continue;   // outside the window: not drawn, still the company's
             var p = new CompoundTag();
             p.putBoolean("depot", s(a, "kind").equals("depot"));
             p.putInt("x", (int) (((a.get("minX").getAsInt() + a.get("maxX").getAsInt()) / 2 - ox) * (long) MAP / size));
@@ -285,6 +295,10 @@ public final class RailwayConsole implements ConsoleProvider {
                 var c = ce.getAsJsonObject();
                 var x = new CompoundTag();
                 x.putString("depot", name); x.putString("kind", s(c, "kind")); x.putInt("index", c.get("index").getAsInt()); x.putInt("siding", c.get("siding").getAsInt());
+                // a held or cancelled departure can drop out of the upcoming list, so the control itself keeps it findable (and releasable) at the desk
+                x.putString("key", hex + ":" + s(c, "sid") + ":" + c.get("index").getAsInt());
+                x.putString("cstate", s(c, "kind").equals("cancelled") ? "cancelled" : "hold-" + s(c, "state").replace(' ', '_'));
+                x.putLong("in", c.has("inSeconds") ? c.get("inSeconds").getAsLong() : -1);
                 if (controls.size() < 32) controls.add(x);
             }
         }
@@ -296,7 +310,7 @@ public final class RailwayConsole implements ConsoleProvider {
         depPage = t.getInt("depPage"); trainPage = t.getInt("trainPage");
         t.putString("selected", selected);
         t.put("sel", describe(t, shownNow));
-        t.put("map", map(snap, scope, liveTrains));
+        t.put("map", map(snap, scope, liveTrains, zoom, panX, panZ));
         t.putString("confirmTrain", confirmTrain);
         ListTag events = new ListTag();
         for (JsonElement ee : arr(snap, "events")) {
@@ -333,6 +347,13 @@ public final class RailwayConsole implements ConsoleProvider {
                     out.putLong("in", d.getLong("in")); out.putString("state", d.getString("state")); out.putString("hex", d.getString("hex")); out.putBoolean("visiting", d.getBoolean("visiting"));
                     long[] now = shownNow.get(key);
                     out.putBoolean("stale", pinDep != 0 && now != null && now[0] != pinDep);   // the run that was clicked has gone; a later one has the same key
+                    return out;
+                }
+                for (var e : v.getList("controls", 10)) {   // not in the upcoming list any more, but still held or cancelled: it stays here, releasable, as the run that was clicked
+                    var c = (CompoundTag) e;
+                    if (!c.getString("key").equals(key) || pinDep == 0) continue;
+                    out.putString("title", c.getString("depot")); out.putString("state", c.getString("cstate")); out.putLong("in", c.getLong("in"));
+                    out.putString("hex", key.split(":")[0]); out.putBoolean("controlOnly", true);
                     return out;
                 }
                 out.putBoolean("gone", true);

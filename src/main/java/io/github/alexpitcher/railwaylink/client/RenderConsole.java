@@ -211,7 +211,7 @@ public final class RenderConsole implements BlockEntityRenderer<ConsoleDesk> {
         var pins = m.getList("pins", Tag.TAG_COMPOUND);
         var live = m.getList("trains", Tag.TAG_COMPOUND);
         String sel = v.getString("selected");
-        var p = new Page("Live map", pins.isEmpty() ? "Nothing assigned yet" : live.size() + " running", live.isEmpty() ? FAINT : GREEN, "", "");
+        var p = new Page("Live map", pins.isEmpty() ? "Nothing assigned yet" : live.size() + " on the line", live.isEmpty() ? FAINT : GREEN, "", "");
         int x0 = 160, y0 = 66, side = 328;   // a square, left of centre, with a legend beside it
         p.rect(x0 - 2, y0 - 2, side + 4, side + 4, LINE);
         p.rect(x0, y0, side, side, 0xff091219);
@@ -256,8 +256,20 @@ public final class RenderConsole implements BlockEntityRenderer<ConsoleDesk> {
         p.label(22, 138, 130, "D  depot", 1.8F, AMBER);
         p.rect(22, 168, 9, 9, GREEN); p.label(40, 173, 110, "running", 1.8F, GREEN);
         p.rect(22, 194, 9, 9, AMBER); p.label(40, 199, 110, "at a stop", 1.8F, AMBER);
-        p.label(22, 230, 130, live.isEmpty() ? "No trains running" : "Click a train,", 1.6F, FAINT);
-        p.label(22, 252, 130, live.isEmpty() ? "" : "station or depot", 1.6F, FAINT);
+        // pan and zoom: the window stays where the operator put it across updates, and the selection is unaffected
+        int zm = m.getInt("zoom");
+        p.rect(22, 224, 60, 30, zm < 3 ? BAND : LINE); p.label(38, 240, 40, "+", 2.6F, zm < 3 ? WHITE : FAINT); if (zm < 3) p.actions.add(new Action(22, 224, 60, 30, "mzoom+", ""));
+        p.rect(88, 224, 60, 30, zm > 0 ? BAND : LINE); p.label(106, 240, 40, "-", 2.6F, zm > 0 ? WHITE : FAINT); if (zm > 0) p.actions.add(new Action(88, 224, 60, 30, "mzoom-", ""));
+        if (zm > 0) {
+            p.rect(22, 258, 60, 28, BAND); p.label(32, 272, 50, "Left", 1.7F, WHITE); p.actions.add(new Action(22, 258, 60, 28, "mpan", "l"));
+            p.rect(88, 258, 60, 28, BAND); p.label(96, 272, 50, "Right", 1.7F, WHITE); p.actions.add(new Action(88, 258, 60, 28, "mpan", "r"));
+            p.rect(22, 290, 60, 28, BAND); p.label(40, 304, 40, "Up", 1.7F, WHITE); p.actions.add(new Action(22, 290, 60, 28, "mpan", "u"));
+            p.rect(88, 290, 60, 28, BAND); p.label(96, 304, 50, "Down", 1.7F, WHITE); p.actions.add(new Action(88, 290, 60, 28, "mpan", "d"));
+            p.rect(22, 322, 126, 28, BAND); p.label(38, 336, 100, "Fit all", 1.7F, WHITE); p.actions.add(new Action(22, 322, 126, 28, "mfit", ""));
+        }
+        p.label(22, 366, 130, live.isEmpty() ? "No trains running" : "Click to select", 1.6F, FAINT);
+        // the first target under the cursor wins: a train standing on a depot or station is picked before the place under it
+        p.actions.sort(java.util.Comparator.comparingInt(x -> x.arg().startsWith("t:") ? 0 : 1));
         return p;
     }
 
