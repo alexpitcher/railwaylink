@@ -160,6 +160,17 @@ public final class DashboardScreen extends Screen {
     public boolean showcaseMessageOk() { return messageOk; }
     public String showcaseSelectionKey() { return selKind + ":" + selId; }
     public String showcaseSendTagged(JsonObject o) { send(o); return Jx.str(o, "rid"); }
+    /** Showcase: for each departure row in the inspector, "state: Button, Button", read from what is actually drawn. */
+    public List<String> showcaseDepartureActions() {
+        var out = new ArrayList<String>();
+        for (int i = 0; i + 1 < insp.rows.size(); i++) {
+            Row r = insp.rows.get(i), nx = insp.rows.get(i + 1);
+            if (!r.text.startsWith("Siding ") || !nx.text.isEmpty() || nx.buttons.isEmpty()) continue;
+            var names = new ArrayList<String>(); for (Button b : nx.buttons) names.add(b.getMessage().getString());
+            out.add(r.text.substring(r.text.lastIndexOf("  ") + 2).trim() + ": " + String.join(", ", names));
+        }
+        return out;
+    }
     public void showcaseClear() { selKind = ""; selId = ""; insp.scroll = 0; rebuild(); }
     public void showcaseLayers(boolean open) { layersOpen = open; rebuild(); }
     /** Showcase: on narrow screens the map and the details are alternate views; show the map (the Layers menu lives there). */
@@ -901,7 +912,10 @@ public final class DashboardScreen extends Screen {
             add(insp, "Siding " + ji(c, "siding") + " #" + ji(c, "index") + "  " + (cancel ? "cancelled" : "held"), cancel ? Palette.BAD : Palette.WARN).right(in < 0 ? "" : "in " + seconds(in));
             Row r = add(insp, "", 0);
             if (cancel) { if (!visiting) tip(btn(r, "Reinstate", 54, b -> service(d, "reinstate", c)), "Put this departure back on the timetable"); }
-            else tip(btn(r, "Release", 48, b -> service(d, "release", c)), "Let this held departure go");
+            else {
+                tip(btn(r, "Release", 48, b -> service(d, "release", c)), "Let this held departure go");
+                if (!visiting) tip(btn(r, "Cancel", 42, b -> service(d, "cancel", c)), "Cancel this held departure: its vehicle stays parked and nothing is queued for tomorrow");
+            }
         }
         head(insp, "Departures");
         if (arr(d, "services").size() == 0) add(insp, "None scheduled.", Palette.TEXT_DIM);
@@ -910,9 +924,13 @@ public final class DashboardScreen extends Screen {
             String st = s(sv, "state");
             add(insp, "Siding " + ji(sv, "siding") + " #" + ji(sv, "index") + "  " + st, st.equals("cancelled") ? Palette.BAD : st.startsWith("hold") ? Palette.WARN : Palette.TEXT).right("in " + seconds(jl(sv, "inSeconds")));
             Row r = add(insp, "", 0);
-            tip(btn(r, "Hold", 30, b -> service(d, "hold", sv)), "Keep this departure at the station until you release it");
-            tip(btn(r, "Release", 48, b -> service(d, "release", sv)), "Let a held departure go");
-            if (!visiting) tip(btn(r, "Cancel", 42, b -> service(d, "cancel", sv)), "Cancel this departure (it can be reinstated)");
+            // only what can apply to this departure now: a scheduled one can be held or cancelled, a held one released or cancelled, a cancelled one reinstated
+            if (st.equals("cancelled")) { if (!visiting) tip(btn(r, "Reinstate", 54, b -> service(d, "reinstate", sv)), "Put this departure back on the timetable"); }
+            else {
+                if (st.startsWith("hold")) tip(btn(r, "Release", 48, b -> service(d, "release", sv)), "Let a held departure go");
+                else tip(btn(r, "Hold", 30, b -> service(d, "hold", sv)), "Keep this departure at the station until you release it");
+                if (!visiting) tip(btn(r, "Cancel", 42, b -> service(d, "cancel", sv)), "Cancel this departure (it can be reinstated)");
+            }
         }
         if (!visiting) {
             head(insp, "Trains");
