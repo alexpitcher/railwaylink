@@ -298,6 +298,23 @@ public final class ShowcaseHarness {
         return false;
     }
 
+    private static int claimConfirmWaits;
+    /** #95: a bulk claim first shows what it would take and skip, and does nothing until the player answers Yes. */
+    private static boolean claimConfirmationIsOpen() {
+        if (failure != null) return true;
+        if (mc().screen instanceof net.minecraft.client.gui.screens.ConfirmScreen) return true;
+        if (++claimConfirmWaits > 200) { failure = "claim preview: pressing 'With depots and stations' did not open a confirmation"; return true; }
+        return false;
+    }
+
+    private static void answerYesToTheClaimConfirmation() {
+        if (failure != null) return;
+        if (!(mc().screen instanceof net.minecraft.client.gui.screens.ConfirmScreen cs)) { failure = "claim preview: the confirmation is gone before it was answered"; return; }
+        var map = screen() == null ? null : cs.children();
+        for (var w : cs.children()) if (w instanceof net.minecraft.client.gui.components.Button b && b.getMessage().getString().equals("Yes")) { b.onPress(); LOG.info("claim preview: confirmation shown, answered Yes"); return; }
+        failure = "claim preview: the confirmation has no Yes button";
+    }
+
     private static boolean routeClaimedByRedExpress() {
         var sc = screen();
         if (failure != null || sc == null) return true;
@@ -588,6 +605,8 @@ public final class ShowcaseHarness {
         job(20, () -> {});
         shoot("06b_unassigned_route_inspector");
         job(2, ShowcaseHarness::checkClaimNamesItsTarget);
+        until(10, ShowcaseHarness::claimConfirmationIsOpen);
+        job(2, ShowcaseHarness::answerYesToTheClaimConfirmation);
         until(10, ShowcaseHarness::routeClaimedByRedExpress);
         job(40, () -> {});
         shoot("06c_route_assigned");
