@@ -37,6 +37,10 @@ public final class StationAnnouncer {
     }
 
     /** The name of the company that owns this station, or null if nobody does. */
+    static io.github.alexpitcher.railwaylink.core.announce.Lang stationLang(String dim, long stationId) {
+        return io.github.alexpitcher.railwaylink.core.announce.Lang.of(io.github.alexpitcher.railwaylink.ServerState.operators().languageOf(new io.github.alexpitcher.railwaylink.core.operator.AssetRef(io.github.alexpitcher.railwaylink.core.operator.AssetRef.Kind.STATION, dim, stationId)));
+    }
+
     private static String stationOperator(String dim, long stationId) {
         return io.github.alexpitcher.railwaylink.ServerState.operators().ownerOf(new io.github.alexpitcher.railwaylink.core.operator.AssetRef(io.github.alexpitcher.railwaylink.core.operator.AssetRef.Kind.STATION, dim, stationId))
                 .map(io.github.alexpitcher.railwaylink.core.operator.Operator::name).orElse(null);
@@ -53,7 +57,7 @@ public final class StationAnnouncer {
             if (level == null || level.isClientSide() || !b.bound()) continue;
             String dim = MtrNetwork.dimensionId(level.dimension().location().toString());
             if (!dim.equals(e.dimension()) || !MtrNetwork.sidingsCallingAt(dim, b.stationId()).contains(e.sidingId())) continue;
-            String text = Announcements.text(e, b.stationName(), stationOperator(dim, b.stationId()));
+            String text = Announcements.text(e, b.stationName(), stationOperator(dim, b.stationId()), stationLang(dim, b.stationId()));
             if (text == null) continue;
             String key = dim + ":" + b.stationId() + ":" + e.type();
             if (suppressed.contains(key)) continue;

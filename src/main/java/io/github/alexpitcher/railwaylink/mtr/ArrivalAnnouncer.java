@@ -49,7 +49,7 @@ public final class ArrivalAnnouncer {
             var b = boards.get(e.getKey());
             String dim = e.getKey().substring(0, e.getKey().indexOf(':'));
             var arrivals = MtrNetwork.arrivalsFor(dim, List.of(b.stationId()), 8).getOrDefault(b.stationId(), List.of());
-            for (String text : ArrivalAnnouncements.due(arrivals, ANNOUNCED.computeIfAbsent(e.getKey(), k -> new HashSet<>())))
+            for (String text : ArrivalAnnouncements.due(arrivals, ANNOUNCED.computeIfAbsent(e.getKey(), k -> new HashSet<>()), StationAnnouncer.stationLang(dim, b.stationId())))
                 for (ServerPlayer p : e.getValue()) p.displayClientMessage(Component.literal(text), true);
         }
         ANNOUNCED.keySet().removeIf(k -> !stationsWithListeners.containsKey(k));   // nobody near: forget, so the next visitor hears current calls

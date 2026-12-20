@@ -1129,10 +1129,22 @@ public final class DashboardScreen extends Screen {
             }
         }
         if (selKind.equals("station")) stationConnections(a, owned);
+        if (selKind.equals("station")) stationLanguage();
         if (selKind.equals("depot")) { var d = depotJson(selId); if (d != null) depotServices(d); }
     }
 
     /** Walking links between this station and others (#11): who can remove each, and the way to add one. */
+    /** The language this station's text announcements are written in; the people who manage the station can change it. */
+    private void stationLanguage() {
+        JsonObject sj = stationJson(selId);
+        if (sj == null || !sj.has("language")) return;
+        var lang = io.github.alexpitcher.railwaylink.core.announce.Lang.of(s(sj, "language"));
+        head(insp, "Announcements");
+        Row r = add(insp, "Language:", Palette.TEXT_DIM);
+        if (Jx.bool(sj, "canSetLanguage")) tip(btn(r, lang.label(), 80, b -> { var q = req("station_language"); q.addProperty("a", selId); q.addProperty("lang", lang.next().code()); send(q); }), "The language of this station's text announcements. Press to change.");
+        else add(insp, "  " + lang.label(), Palette.TEXT);
+    }
+
     private void stationConnections(JsonObject a, boolean owned) {
         JsonObject sj = stationJson(selId);
         if (sj == null || !sj.has("connections")) return;

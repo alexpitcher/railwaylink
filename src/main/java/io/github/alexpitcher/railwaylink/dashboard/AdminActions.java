@@ -245,6 +245,15 @@ public final class AdminActions {
                 boolean preview = req.has("dryRun") && req.get("dryRun").getAsBoolean();
                 return result(taken > 0, taken == 0 ? "Nothing unclaimed to take." + tail : (preview ? "This claims " : "Claimed ") + taken + " item" + (taken == 1 ? "" : "s") + " for " + op.get().name() + "." + tail);
             }
+            case "station_language" -> {
+                AssetRef st = assetOf(v, "station", str(req, "a"));
+                if (st == null) return result(false, "Choose a station in this dimension.");
+                String code = str(req, "lang");
+                var lang = io.github.alexpitcher.railwaylink.core.announce.Lang.of(code);
+                if (!lang.code().equals(code)) return result(false, "That language is not available.");
+                boolean ok = reg.setLanguage(actor, v.id(), v.powerful(), st, lang.code(), now);
+                return result(ok, ok ? "Announcements at this station are now in " + lang.label() + "." : "Only an administrator of the company that owns this station (or a server admin) can set its language.");
+            }
             case "interchange_add" -> {
                 AssetRef a = assetOf(v, "station", str(req, "a")), b = assetOf(v, "station", str(req, "b"));
                 if (a == null || b == null) return result(false, "Choose two stations in this dimension.");

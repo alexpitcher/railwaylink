@@ -286,6 +286,8 @@ public final class DashboardService {
         JsonArray ps = new JsonArray();
         for (var p : MtrNetwork.platformsOf(v.dimension(), s.ref().mtrId(), 40)) { JsonObject pj = new JsonObject(); pj.addProperty("name", p.name()); JsonArray rs = new JsonArray(); p.routes().forEach(rs::add); pj.add("routes", rs); JsonArray rh = new JsonArray(); p.routeHexes().forEach(rh::add); pj.add("routeHexes", rh); ps.add(pj); }
         j.add("platforms", ps);
+        j.addProperty("language", io.github.alexpitcher.railwaylink.core.announce.Lang.of(ServerState.operators().languageOf(s.ref())).code());
+        j.addProperty("canSetLanguage", ServerState.operators().canSetLanguage(v.id(), v.powerful(), s.ref()));
         // walking links to other stations, with whether this viewer may remove each
         JsonArray links = new JsonArray();
         var regs = ServerState.operators();
@@ -313,6 +315,7 @@ public final class DashboardService {
                 case "service" -> service(v, req);
                 case "depot" -> depotOp(v, req);
                 case "schedule_cancel" -> scheduleCancel(v, req);
+                case "station_language" -> AdminActions.act(v, type, req);
                 case "dwell" -> dwell(v, req);
                 case "connections" -> connections(v, req);
                 case "withdraw" -> withdraw(v, req);

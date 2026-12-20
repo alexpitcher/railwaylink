@@ -88,6 +88,13 @@ public final class OperatorStore {
             ics.add(j);
         }
         root.add("interchanges", ics);
+        JsonArray langs = new JsonArray();
+        for (var e : registry.languages().entrySet()) {
+            JsonObject j = new JsonObject();
+            j.addProperty("dimension", e.getKey().dimension()); j.addProperty("station", e.getKey().mtrId()); j.addProperty("lang", e.getValue());
+            langs.add(j);
+        }
+        root.add("languages", langs);
         JsonArray sched = new JsonArray();
         for (ScheduledOp s : registry.scheduledHistory()) {
             JsonObject j = new JsonObject();
@@ -180,6 +187,12 @@ public final class OperatorStore {
             String dim = j.get("dimension").getAsString();
             ics.add(new Interchange(j.get("id").getAsString(), new AssetRef(AssetRef.Kind.STATION, dim, j.get("a").getAsLong()), new AssetRef(AssetRef.Kind.STATION, dim, j.get("b").getAsLong()), j.get("walk").getAsInt()));
         }
+        var langs = new java.util.HashMap<AssetRef, String>();
+        if (root.has("languages")) for (var el : root.getAsJsonArray("languages")) {
+            JsonObject j = el.getAsJsonObject();
+            langs.put(new AssetRef(AssetRef.Kind.STATION, j.get("dimension").getAsString(), j.get("station").getAsLong()), j.get("lang").getAsString());
+        }
+        reg.restoreLanguages(langs);
         reg.restoreInterchanges(ics, root.has("interchangeCounter") ? root.get("interchangeCounter").getAsInt() : ics.size());
         return reg;
     }
