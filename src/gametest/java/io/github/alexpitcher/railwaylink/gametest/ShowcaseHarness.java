@@ -286,6 +286,14 @@ public final class ShowcaseHarness {
         else LOG.info("unassign confirmation: opened, answered No, station still assigned");
     }
 
+    private static int foundWaits;
+    /** #126: founding a company through the form needs only a name; the id is worked out from it. */
+    private static boolean foundedWithoutTypingAnId() {
+        if (io.github.alexpitcher.railwaylink.ServerState.operators().get("harness-rail").isPresent()) { LOG.info("company form: 'Harness Rail' founded with the generated id harness-rail"); return true; }
+        if (++foundWaits > 100) { failure = "company form: pressing Create with only a name did not found the company (expected id harness-rail)"; return true; }
+        return false;
+    }
+
     private static boolean accessRequestedByBlueLine() {
         if (failure != null) return true;
         var reg = io.github.alexpitcher.railwaylink.ServerState.operators();   // its methods are synchronized, so this is safe from the render thread
@@ -633,6 +641,11 @@ public final class ShowcaseHarness {
         job(2, ShowcaseHarness::checkCompanyFormDropdown);
         job(10, () -> {});
         job(2, () -> mc().screen.onClose());
+        job(2, () -> screen().showcaseOpenCompanyForm());
+        job(10, () -> {});
+        job(2, () -> io.github.alexpitcher.railwaylink.client.DashboardScreen.FormProbe.of(mc().screen).found("Harness Rail"));
+        until(10, ShowcaseHarness::foundedWithoutTypingAnId);
+        job(2, () -> { io.github.alexpitcher.railwaylink.ServerState.operators().delete("showcase", "harness-rail", System.currentTimeMillis()); });   // leave the world as it was
         job(2, () -> screen().showcaseExpandAll());
         job(20, () -> {});
         shoot("08b_tree_expanded");
