@@ -9,6 +9,7 @@ public final class RuntimeState {
     private RuntimeState() {}
 
     public static void reset() {
+        BorderAdvisories.reset();
         Cancellations.book().reset();
         Holds.book().reset();
         IntentPins.reset();

@@ -13,7 +13,7 @@ public final class Disruption {
     /** A short board notice, or null if nothing at this station is being held or cancelled. */
     public static String at(String dim, long stationId) {
         var sidings = Set.copyOf(MtrNetwork.sidingsCallingAt(dim, stationId));
-        if (sidings.isEmpty()) return null;
+        if (sidings.isEmpty()) return BorderAdvisories.noticeAt(dim, stationId);
         boolean held = false, cancelled = false;
         for (var e : Holds.book().snapshot().entrySet()) {
             var k = e.getKey();
@@ -22,6 +22,6 @@ public final class Disruption {
         for (var k : Cancellations.book().allKeys()) if (k.dimension().equals(dim) && sidings.contains(k.sidingId())) cancelled = true;
         if (held) return "! Trains held";
         if (cancelled) return "! Cancellations";
-        return null;
+        return BorderAdvisories.noticeAt(dim, stationId);   // BorderLink says a crossing at this station is closed or out of service
     }
 }
