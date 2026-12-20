@@ -209,6 +209,18 @@ public final class DashboardScreen extends Screen {
     public boolean showcaseCountrySelectorShown() { return countryBox != null; }
     /** Showcase: sets Admin view as its button does. */
     public boolean showcaseAdminView(boolean on) { boolean was = adminView; if (was != on) { adminView = on; AdminViewPref.save(adminView); curOperator = null; selKind = ""; selId = ""; send(req("refresh")); } return was; }
+    /** Showcase: the labels of every button on the staff rows of the open inspector, and whether a row is the viewer's own. */
+    public List<String> showcaseStaffRows() {
+        var out = new ArrayList<String>();
+        for (int i = 0; i < insp.rows.size(); i++) {
+            Row r = insp.rows.get(i);
+            if (r.text == null || !r.text.contains("(administrator)") && !r.text.contains("(dispatcher)")) continue;
+            var names = new ArrayList<String>();
+            if (i + 1 < insp.rows.size() && insp.rows.get(i + 1).text != null && insp.rows.get(i + 1).text.isEmpty()) for (Button bt : insp.rows.get(i + 1).buttons) names.add(bt.getMessage().getString());
+            out.add(r.text + " | " + String.join(", ", names));
+        }
+        return out;
+    }
     public void showcaseClear() { selKind = ""; selId = ""; insp.scroll = 0; rebuild(); }
     public void showcaseLayers(boolean open) { layersOpen = open; rebuild(); }
     /** Showcase: on narrow screens the map and the details are alternate views; show the map (the Layers menu lives there). */
@@ -785,12 +797,37 @@ public final class DashboardScreen extends Screen {
     }
 
     private void operatorStaff(JsonObject o, String id, boolean manage) {
+        var self = Minecraft.getInstance().player;
+        String myUid = self == null ? "" : self.getUUID().toString(), company = s(o, "name");
         for (JsonElement e : arr(o, "staff")) {
             var m = e.getAsJsonObject();
-            Row r = add(insp, s(m, "name") + " (" + (s(m, "role").equals("ADMIN") ? "administrator" : "dispatcher") + ")", Palette.TEXT);
-            if (manage) crossBtn(r, "Remove", b -> { var q = req("member_remove"); q.addProperty("operator", id); q.addProperty("player", s(m, "name")); send(q); }).setTooltip(Tooltip.create(Component.literal("Remove from the company's staff")));
+            boolean me = s(m, "uid").equals(myUid), admin = s(m, "role").equals("ADMIN");
+            add(insp, s(m, "name") + (me ? " (you)" : "") + " (" + (admin ? "administrator" : "dispatcher") + ")", Palette.TEXT);
+            if (!me && !manage || s(m, "uid").isEmpty()) continue;
+            Row r = add(insp, "", 0);
+            if (me) {
+                tip(btn(r, "Leave", 44, b -> confirm("Leave " + company + "?", "You lose access to its dispatch and staff screens. Another administrator stays in charge.", () -> memberAction("member_leave", id, null, null))), "Leave this company");
+                continue;
+            }
+            String toRole = admin ? "dispatcher" : "admin";
+            tip(btn(r, admin ? "Make dispatcher" : "Make admin", admin ? 96 : 78, b -> {
+                if (admin) confirm("Make " + s(m, "name") + " a dispatcher?", "They can still dispatch but can no longer manage " + company + ".", () -> memberAction("member_set", id, s(m, "uid"), toRole));
+                else memberAction("member_set", id, s(m, "uid"), toRole);
+            }), admin ? "Take away their administrator rights" : "Let them manage the company");
+            tip(btn(r, "Remove", 46, b -> confirm("Remove " + s(m, "name") + " from " + company + "?", "They lose access to it.", () -> memberAction("member_remove", id, s(m, "uid"), null))), "Remove from the company's staff");
         }
         if (manage) btn(add(insp, "", 0), "+ Add player", 80, b -> minecraft.setScreen(new PlayerForm(this, id)));
+    }
+
+    private void confirm(String title, String body, Runnable onYes) {
+        minecraft.setScreen(new ConfirmScreen(yes -> { minecraft.setScreen(this); if (yes) onYes.run(); }, Component.literal(title), Component.literal(body)));
+    }
+
+    private void memberAction(String type, String operator, String uid, String role) {
+        var q = req(type); q.addProperty("operator", operator);
+        if (uid != null) q.addProperty("uid", uid);
+        if (role != null) q.addProperty("role", role);
+        send(q);
     }
 
     private void operatorDeals(JsonObject o, String id, boolean manage) {
