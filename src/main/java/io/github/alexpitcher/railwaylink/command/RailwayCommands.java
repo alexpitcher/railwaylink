@@ -393,7 +393,7 @@ public final class RailwayCommands {
         var depot = oneDepot(c, StringArgumentType.getString(c, "depot"));
         var list = MtrNetwork.trains(dim(c), depot.ref().mtrId());
         say(c, depot.name() + " (operator: " + ownerLabel(depot.ref()) + "), " + list.size() + " vehicle(s):");
-        for (var t : list) say(c, "  siding " + t.sidingOrdinal() + " #" + t.departureIndex() + (t.onRoute() ? (t.moving() ? " running " : " stopped ") + t.route() + ": " + t.at() + " -> " + t.next() : " parked in depot"));
+        for (var t : list) say(c, "  siding " + t.sidingOrdinal() + (t.departureIndex() >= 0 ? " #" + t.departureIndex() : "") + (t.onRoute() ? (t.moving() ? " running " : " stopped ") + t.route() + ": " + t.at() + " -> " + t.next() : " parked in depot"));
         return list.size();
     }
 
