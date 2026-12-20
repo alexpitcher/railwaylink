@@ -280,6 +280,23 @@ public final class ShowcaseHarness {
         else LOG.info("pending access shown: {}", sc.showcaseInspectorTexts());
     }
 
+    /** #95: Unassign is destructive, so a real click must open a confirmation, not act. */
+    private static void pressUnassignAndOpenTheConfirmation() {
+        var sc = screen();
+        if (sc == null) { failure = "unassign confirmation: the dashboard is not open"; return; }
+        if (!sc.showcaseClickInspectorButton("Unassign")) failure = "unassign confirmation: no Unassign button on the selected station: " + sc.showcaseInspectorButtons();
+    }
+
+    private static void answerNoToTheConfirmation() {
+        if (failure != null) return;
+        var s = mc().screen;
+        if (!(s instanceof net.minecraft.client.gui.screens.ConfirmScreen)) { failure = "unassign confirmation: clicking Unassign did not open a confirmation (screen is " + (s == null ? "none" : s.getClass().getSimpleName()) + ")"; return; }
+        for (var w : s.children()) if (w instanceof net.minecraft.client.gui.components.Button b && b.getMessage().getString().equals("No")) { b.onPress(); break; }
+        if (mc().screen instanceof net.minecraft.client.gui.screens.ConfirmScreen) failure = "unassign confirmation: answering No did not leave the confirmation";
+        else if (screen() == null || screen().showcaseInspectorButtons().stream().noneMatch(l -> l.equals("Unassign"))) failure = "unassign confirmation: after No the station is no longer assigned";
+        else LOG.info("unassign confirmation: opened, answered No, station still assigned");
+    }
+
     private static boolean accessRequestedByBlueLine() {
         if (failure != null) return true;
         var reg = io.github.alexpitcher.railwaylink.ServerState.operators();   // its methods are synchronized, so this is safe from the render thread
@@ -577,6 +594,8 @@ public final class ShowcaseHarness {
         job(40, () -> {});
         job(2, ShowcaseHarness::checkPendingAccessIsShownNotOffered);
         shoot("06_station_inspector");
+        job(2, ShowcaseHarness::pressUnassignAndOpenTheConfirmation);
+        job(15, ShowcaseHarness::answerNoToTheConfirmation);
         job(2, () -> { screen().showcaseSelect("operator", "red-line"); screen().showcaseSelect("route", fixture.betaRoute.getHexId()); });
         job(20, () -> {});
         shoot("06b_unassigned_route_inspector");
