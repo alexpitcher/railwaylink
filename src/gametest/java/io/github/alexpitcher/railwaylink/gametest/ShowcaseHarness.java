@@ -122,6 +122,23 @@ public final class ShowcaseHarness {
         LOG.info("tree click split: ok");
     }
 
+    /** #126: an open Layers menu closes on a click elsewhere on the map, and that click neither starts a pan nor selects anything. */
+    private static void checkLayersDismissal() {
+        var sc = screen();
+        if (sc == null) { failure = "layers dismissal: the dashboard is not open"; return; }
+        boolean details = sc.showcaseDetailsShown();
+        sc.showcaseMapView(true);
+        sc.showcaseLayers(true);
+        if (!sc.showcaseLayersOpen()) { failure = "layers dismissal: the menu did not open"; return; }
+        String sel = sc.showcaseSelection();
+        sc.showcaseClickMapCentre();
+        if (sc.showcaseLayersOpen()) { failure = "layers dismissal: a click on the map did not close the menu"; return; }
+        if (sc.showcasePanning()) { failure = "layers dismissal: the dismissing click also started a map pan"; return; }
+        if (!sc.showcaseSelection().equals(sel)) { failure = "layers dismissal: the dismissing click changed the selection to " + sc.showcaseSelection(); return; }
+        sc.showcaseMapView(!details);
+        LOG.info("layers dismissal: ok");
+    }
+
     private static void script() {
         job(60, () -> {
             server(() -> { ADMIN = mc().getSingleplayerServer().getPlayerList().getPlayers().get(0).blockPosition().relative(net.minecraft.core.Direction.EAST, 2); level().setBlockAndUpdate(ADMIN, Content.RAILWAY_ADMIN.get().defaultBlockState()); });
@@ -201,6 +218,8 @@ public final class ShowcaseHarness {
         job(20, () -> {});
         shoot("08b_tree_expanded");
         job(2, ShowcaseHarness::checkTreeClickSplit);
+        job(10, () -> {});
+        job(2, ShowcaseHarness::checkLayersDismissal);
         job(10, () -> {});
         job(2, () -> { screen().showcaseSelect("operator", "blue-line"); screen().showcaseTab("deals"); });
         job(20, () -> {});

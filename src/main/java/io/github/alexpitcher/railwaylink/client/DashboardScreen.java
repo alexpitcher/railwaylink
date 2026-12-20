@@ -159,6 +159,10 @@ public final class DashboardScreen extends Screen {
         }
         return false;
     }
+    public boolean showcaseDetailsShown() { return showDetails; }
+    public boolean showcaseLayersOpen() { return layersOpen; }
+    public boolean showcaseClickMapCentre() { return mouseClicked(view.viewX() + view.viewWidth() * 0.6, view.viewY() + view.viewHeight() * 0.8, 0); }
+    public boolean showcasePanning() { return panning; }
     public boolean showcaseCompanyExpanded(String operatorId) { return expanded.contains("op:" + operatorId); }
     public String showcaseSelection() { return selKind + ":" + selId; }
     public void showcaseMapView(boolean map) { showDetails = !map; rebuild(); }
@@ -963,8 +967,15 @@ public final class DashboardScreen extends Screen {
 
     // ---- input ----------------------------------------------------------------------------------------------------------------------------
 
+    @Override public boolean keyPressed(int key, int scan, int mods) {
+        if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE && layersOpen) { layersOpen = false; rebuild(); return true; }
+        return super.keyPressed(key, scan, mods);
+    }
+
     @Override public boolean mouseClicked(double mx, double my, int button) {
         if (super.mouseClicked(mx, my, button)) return true;
+        // an open Layers menu closes on any click that is not on it; a click on the map that only dismisses it does nothing else
+        if (layersOpen) { layersOpen = false; rebuild(); if (view.inViewport(mx, my)) return true; }
         if (view.inViewport(mx, my)) { panning = true; pressX = mx; pressY = my; moved = false; return true; }
         for (Pane p : List.of(list, insp)) if (p.contains(mx, my)) { Row r = p.at(mx, my); if (r != null && r.click != null) { if (r.toggle != null && r.arrow > 0 && mx >= p.arrowX(r) - 2 && mx < p.arrowX(r) + 12) r.toggle.run(); else r.click.run(); return true; } }
         return false;
