@@ -36,13 +36,22 @@ jobs:
           xvfb-run -a -s "-screen 0 1280x720x24" bash -c '
             timeout 1500 ./gradlew runClient -Pshowcase --stacktrace &
             GP=$!
-            for t in 240 480; do
-              sleep $t
-              echo "=== watchdog at ${t}s ==="; ls run/screenshots || true
-              for pid in $(jps -l | grep -i BootstrapLauncher | cut -d" " -f1); do jcmd $pid Thread.print > run/threads-$t-$pid.txt 2>&1 || true; done
-              import -window root run/screenshots/watchdog-$t.png || true
-            done
+            # The watchdog only matters if the client hangs, so it runs beside the client and is stopped the moment the client exits. (It used to sleep
+            # 240 s + 480 s in the foreground before waiting, which held every run for 12 minutes even when the showcase finished in about 4.)
+            (
+              for t in 240 480; do
+                sleep $t
+                echo "=== watchdog at ${t}s ==="; ls run/screenshots || true
+                for pid in $(jps -l | grep -i BootstrapLauncher | cut -d" " -f1); do jcmd $pid Thread.print > run/threads-$t-$pid.txt 2>&1 || true; done
+                import -window root run/screenshots/watchdog-$t.png || true
+              done
+            ) &
+            WD=$!
             wait $GP
+            RC=$?
+            pkill -P $WD 2>/dev/null || true
+            kill $WD 2>/dev/null || true
+            exit $RC
           '
       - name: Show the result marker
         if: always()
