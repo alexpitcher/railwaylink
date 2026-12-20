@@ -835,7 +835,7 @@ public final class DashboardScreen extends Screen {
         for (int i = 0; i < ts.length; i++) {
             final String key = ts[i][0];
             var b = tip(btn(r, ts[i][1], ws[i], x -> { tab = key; insp.scroll = 0; rebuild(); }), key.equals("info") ? "Summary of the company" : key.equals("assets") ? "Its stations, routes and depots" : key.equals("deals") ? "Who may use whose track and stations" : "Who works for the company");
-            b.active = !tab.equals(key);
+            if (tab.equals(key)) b.setMessage(Component.literal(ts[i][1]).withStyle(net.minecraft.ChatFormatting.YELLOW));   // the open tab is marked, not greyed out like a disabled button
         }
     }
 
