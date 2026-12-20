@@ -36,6 +36,14 @@ class AnnouncementsTest {
         assertNull(Announcements.text(requested, "Central"), "a delay on an unconfirmed event is still not announced");
     }
 
+    @Test void anOwnedStationSignsItsAnnouncementAndAnUnownedOneDoesNot() {
+        var e = ev(Type.DEPARTURE_CANCELLED, Status.CONFIRMED);
+        String plain = Announcements.text(e, "Central");
+        assertEquals(plain, Announcements.text(e, "Central", null));
+        assertEquals(plain + " Blue Line Rail.", Announcements.text(e, "Central", "Blue Line Rail"));
+        assertNull(Announcements.text(ev(Type.DEPARTURE_CANCELLED, Status.REQUESTED), "Central", "Blue Line Rail"), "an unconfirmed event is still not announced");
+    }
+
     @Test void throttleSuppressesRepeatsWithinTheWindowOnly() {
         var t = new Announcements.Throttle(1000);
         assertTrue(t.allow("a", 0));

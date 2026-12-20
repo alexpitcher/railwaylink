@@ -21,7 +21,10 @@ BorderLink, the web portal). Nothing downstream should invent its own cancellati
 | `DEPOT_GENERATED` | only REQUESTED: MTR generates in the background; read its status from `depots` |
 
 Each event: `sequence`, `time`, `type`, `status`, `dimension`, `subject` (`depot:<hex id>` / `station:<hex id>`), optional `sidingId`,
-`departureIndex`, `operator` (owner at the time), `actor`, `detail`. `ServiceEvent.toJson()` is the stable JSON form (`schema: 1`).
+`departureIndex`, `operator` (owner at the time), `actor`, `detail`, and, for a CONFIRMED `DEPARTURE_RELEASED`, `delayMillis`: how long after its
+scheduled time the vehicle actually started, measured on MTR's own clock (absent when it cannot be told; never estimated). `delayMillis` is an
+additive field: `ServiceEvent.toJson()` is the stable JSON form and stays `schema: 1`; consumers that do not know the field ignore it.
+Station announcements use it ("about 3 minutes late") only when present, and are signed with the owning company's name when the station has one.
 
 ## Using it from another mod
 - Subscribe on `MinecraftForge.EVENT_BUS` to `io.github.alexpitcher.railwaylink.api.RailwayServiceEvent` (server thread, once per event).

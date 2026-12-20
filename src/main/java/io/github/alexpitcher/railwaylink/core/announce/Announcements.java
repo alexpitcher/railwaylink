@@ -12,7 +12,15 @@ public final class Announcements {
     private Announcements() {}
 
     /** The announcement for this event at this station, or null if the event is not one passengers should be told about (or not confirmed). */
-    public static String text(ServiceEvent e, String station) {
+    public static String text(ServiceEvent e, String station) { return text(e, station, null); }
+
+    /** As above, signed by the company that owns the station when there is one ("Blue Line Rail"): the owner is a recorded fact, never guessed. */
+    public static String text(ServiceEvent e, String station, String stationOperator) {
+        String t = plain(e, station);
+        return t == null || stationOperator == null || stationOperator.isBlank() ? t : t + " " + stationOperator + ".";
+    }
+
+    private static String plain(ServiceEvent e, String station) {
         if (e.status() != ServiceEvent.Status.CONFIRMED) return null;
         return switch (e.type()) {
             case DEPARTURE_HELD -> "Attention please. A service calling at " + station + " is being held and will leave late. We apologise for the delay.";
