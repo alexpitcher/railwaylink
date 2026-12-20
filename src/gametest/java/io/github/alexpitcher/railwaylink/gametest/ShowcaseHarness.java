@@ -320,6 +320,24 @@ public final class ShowcaseHarness {
         }
     }
 
+    /** Workstream 2: a departure offers only the actions that can apply to its state. */
+    private static void checkDepartureActionsMatchState() {
+        var sc = screen();
+        if (sc == null) { failure = "departure actions: the dashboard is not open"; return; }
+        var rows = sc.showcaseDepartureActions();
+        if (rows.isEmpty()) { failure = "departure actions: no departure rows were found to check"; return; }
+        for (String row : rows) {
+            String state = row.substring(0, row.indexOf(':')), buttons = row.substring(row.indexOf(':') + 2);
+            boolean ok = switch (state) {
+                case "scheduled" -> buttons.equals("Hold, Cancel");
+                case "cancelled" -> buttons.equals("Reinstate");
+                default -> state.startsWith("hold") && buttons.equals("Release, Cancel");
+            };
+            if (!ok) { failure = "departure actions: a '" + state + "' departure offers '" + buttons + "'; all rows: " + rows; return; }
+        }
+        LOG.info("departure actions: {} rows match their state", rows.size());
+    }
+
     private static void script() {
         job(60, () -> {
             server(() -> { ADMIN = mc().getSingleplayerServer().getPlayerList().getPlayers().get(0).blockPosition().relative(net.minecraft.core.Direction.EAST, 2); level().setBlockAndUpdate(ADMIN, Content.RAILWAY_ADMIN.get().defaultBlockState()); });
@@ -359,6 +377,7 @@ public final class ShowcaseHarness {
             screen().showcaseSelect("depot", alpha.getHexId());
         });
         job(20, () -> {});
+        job(2, ShowcaseHarness::checkDepartureActionsMatchState);
         shoot("05_depot_services");
         job(2, () -> {
             var beta = fixture.sim.stations.stream().filter(s -> s.getName().equals(fixture.stationB)).findFirst().orElseThrow();
