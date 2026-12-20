@@ -56,6 +56,12 @@ public final class DashboardService {
         boolean manages = v.scope() == null && reg.all().stream().anyMatch(o -> reg.canManage(v.id(), false, o.id()));
         root.addProperty("adminView", v.adminView());
         root.addProperty("canAdminister", administers);
+        if (administers) {   // the server-wide audit trail is for server administrators only: newest first, latest 40
+            JsonArray au = new JsonArray();
+            var all = reg.audit();
+            for (int i = all.size() - 1; i >= 0 && au.size() < 40; i--) { var e = all.get(i); JsonObject aj = new JsonObject(); aj.addProperty("t", e.timeMillis()); aj.addProperty("actor", e.actor()); aj.addProperty("action", e.action()); aj.addProperty("detail", e.detail()); au.add(aj); }
+            root.add("audit", au);
+        }
         boolean canFound = v.scope() == null && AdminActions.mayFound(v);
         root.addProperty("canCreate", canFound);
         root.addProperty("canClaim", v.scope() == null && (administers || manages));
