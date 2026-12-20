@@ -84,3 +84,4 @@ Top bar of the map, left to right: **Layers** (Terrain, Tracks, Grid, Names, Bor
 The grid carries axis labels, the bottom right shows a scale bar, the top centre the world position under the cursor, and hovering an asset outlines it and names its owner.
 Stations are drawn with a cross marker, depots with a square one; routes are real MTR geometry with a dark casing. In the right pane, a single action fills the column; counts sit right-aligned.
 The route inspector lists the stations the route calls at, in running order, from live MTR data.
+With nothing selected the right pane is a **Network** overview (companies, stations, routes, depots, services running now, what is unclaimed, access requests waiting for you); before anything is claimed it is the first-run checklist instead, which starts with "Build stations, a depot and a route in MTR" when MTR has nothing yet. Company rows in the list carry a second line (counts and country).
