@@ -206,70 +206,85 @@ public final class RenderConsole implements BlockEntityRenderer<ConsoleDesk> {
         p.rect(cx - r, cy - r, 2, 2 * r + 1, color); p.rect(cx + r - 1, cy - r, 2, 2 * r + 1, color);
     }
 
+    /** Text on a dark tag so it stays readable over lines and markers. */
+    private static void tag(Page p, int x, int y, String text, float scale, int color, int bg) {
+        var font = Minecraft.getInstance().font;
+        int w = (int) (font.width(DisplayPlane.signage(text)) * scale) + 8;
+        p.rect(x, y - (int) (7 * scale), w, (int) (14 * scale) + 2, bg);
+        p.label(x + 4, y, w, text, scale, color);
+    }
+
+    private static void button(Page p, int x, int y, int w, String label, String op, String arg, boolean on) {
+        p.rect(x, y, w, 28, on ? BAND : LINE);
+        p.rect(x, y, w, 2, on ? CYAN : LINE);
+        p.label(x + 8, y + 15, w - 12, label, 1.8F, on ? WHITE : FAINT);
+        if (on) p.actions.add(new Action(x, y, w, 28, op, arg));
+    }
+
     private static Page map(CompoundTag v) {
         var m = v.getCompound("map");
         var pins = m.getList("pins", Tag.TAG_COMPOUND);
         var live = m.getList("trains", Tag.TAG_COMPOUND);
         String sel = v.getString("selected");
         var p = new Page("Live map", pins.isEmpty() ? "Nothing assigned yet" : live.size() + " on the line", live.isEmpty() ? FAINT : GREEN, "", "");
-        int x0 = 160, y0 = 66, side = 328;   // a square, left of centre, with a legend beside it
-        p.rect(x0 - 2, y0 - 2, side + 4, side + 4, LINE);
-        p.rect(x0, y0, side, side, 0xff091219);
+        final int x0 = 10, y0 = 64, mw = 620, mh = 326;   // the whole screen below the title is the map
+        p.rect(x0 - 2, y0 - 2, mw + 4, mh + 4, LINE);
+        p.rect(x0, y0, mw, mh, 0xff091219);
         if (pins.isEmpty()) { p.label(22, 200, 596, "Assign stations or depots to this company to see them here.", 2, FAINT); return p; }
-        int budget = 1800;
+        for (int g = 1; g < 6; g++) p.rect(x0 + g * mw / 6, y0, 1, mh, 0xff0f1b25);   // a faint grid to read distance by
+        for (int g = 1; g < 4; g++) p.rect(x0, y0 + g * mh / 4, mw, 1, 0xff0f1b25);
+        int budget = 2600;
         for (var t : m.getList("lines", Tag.TAG_COMPOUND)) {
             var c = (CompoundTag) t;
             int rgb = 0xff000000 | c.getInt("rgb"), pts[] = c.getIntArray("p");
-            for (int i = 0; i + 3 < pts.length && budget > 0; i += 2) {
-                double ax = x0 + pts[i] * side / 1000.0, ay = y0 + pts[i + 1] * side / 1000.0, bx = x0 + pts[i + 2] * side / 1000.0, by = y0 + pts[i + 3] * side / 1000.0;
-                int steps = (int) Math.max(1, Math.min(120, Math.hypot(bx - ax, by - ay) / 2));
-                for (int k = 0; k <= steps && budget-- > 0; k++) p.rect((int) (ax + (bx - ax) * k / steps) - 1, (int) (ay + (by - ay) * k / steps) - 1, 3, 3, rgb);
+            for (int i = 0; i + 3 < pts.length && budget > 0; i += 4) {
+                double ax = x0 + pts[i] * mw / 1000.0, ay = y0 + pts[i + 1] * mh / 1000.0, bx = x0 + pts[i + 2] * mw / 1000.0, by = y0 + pts[i + 3] * mh / 1000.0;
+                int steps = (int) Math.max(1, Math.min(160, Math.hypot(bx - ax, by - ay) / 2));
+                for (int k = 0; k <= steps && budget-- > 0; k++) p.rect((int) (ax + (bx - ax) * k / steps) - 1, (int) (ay + (by - ay) * k / steps) - 1, 4, 4, rgb);
             }
         }
-        int n = 0;
         for (var t : pins) {
             var pin = (CompoundTag) t;
-            int px = x0 + pin.getInt("x") * side / 1000, py = y0 + pin.getInt("y") * side / 1000;
+            int px = x0 + pin.getInt("x") * mw / 1000, py = y0 + pin.getInt("y") * mh / 1000;
             boolean depot = pin.getBoolean("depot"), chosen = ringed(sel, pin.getString("key"));
-            p.rect(px - 5, py - 5, 11, 11, INK);
-            p.rect(px - 4, py - 4, 9, 9, depot ? AMBER : WHITE);
-            if (chosen) ring(p, px, py, 10, CYAN);
-            p.actions.add(new Action(px - 9, py - 9, 19, 19, "select", pin.getString("key")));
-            if (n < 12) {
-                int ly = 86 + n * 26;
-                if (chosen) p.rect(492, ly - 12, 146, 24, 0xff1f4a5c);
-                p.label(500, ly, 130, (depot ? "D  " : "S  ") + pin.getString("name"), 1.6F, depot ? AMBER : WHITE);
-                p.actions.add(new Action(492, ly - 12, 146, 24, "select", pin.getString("key")));
-                n++;
-            }
+            p.rect(px - 8, py - 8, 17, 17, INK);
+            p.rect(px - 6, py - 6, 13, 13, depot ? AMBER : WHITE);
+            if (depot) p.rect(px - 2, py - 2, 5, 5, INK);   // a depot is a hollow marker, a station a solid one
+            if (chosen) ring(p, px, py, 13, CYAN);
+            tag(p, Math.min(px + 14, x0 + mw - 150), py, pin.getString("name"), 1.5F, chosen ? CYAN : depot ? AMBER : WHITE, 0xcc091219);
+            p.actions.add(new Action(px - 12, py - 12, 25, 25, "select", pin.getString("key")));
         }
         for (var t : live) {   // MTR's own position of each running train, redrawn every update; nothing is interpolated or invented
             var tr = (CompoundTag) t;
-            int tx = x0 + tr.getInt("x") * side / 1000, ty = y0 + tr.getInt("y") * side / 1000;
-            boolean chosen = tr.getString("key").equals(sel);
-            p.rect(tx - 4, ty - 4, 9, 9, INK);
-            p.rect(tx - 3, ty - 3, 7, 7, tr.getString("state").equals("running") ? GREEN : AMBER);
-            if (chosen) ring(p, tx, ty, 9, CYAN);
-            p.actions.add(new Action(tx - 9, ty - 9, 19, 19, "select", tr.getString("key")));
+            int tx = x0 + tr.getInt("x") * mw / 1000, ty = y0 + tr.getInt("y") * mh / 1000;
+            boolean chosen = tr.getString("key").equals(sel), run = tr.getString("state").equals("running");
+            p.rect(tx - 7, ty - 7, 15, 15, INK);
+            p.rect(tx - 5, ty - 5, 11, 11, run ? GREEN : AMBER);
+            if (chosen) {
+                ring(p, tx, ty, 12, CYAN);
+                String what = (tr.getString("route").isEmpty() ? "Train" : tr.getString("route")) + (tr.getString("next").isEmpty() ? "" : "  >  " + tr.getString("next"));
+                tag(p, Math.min(tx + 14, x0 + mw - 200), ty - 18, what, 1.5F, WHITE, 0xee162a37);
+            }
+            p.actions.add(new Action(tx - 12, ty - 12, 25, 25, "select", tr.getString("key")));
         }
-        p.label(22, 112, 130, "S  station", 1.8F, WHITE);
-        p.label(22, 138, 130, "D  depot", 1.8F, AMBER);
-        p.rect(22, 168, 9, 9, GREEN); p.label(40, 173, 110, "running", 1.8F, GREEN);
-        p.rect(22, 194, 9, 9, AMBER); p.label(40, 199, 110, "at a stop", 1.8F, AMBER);
-        // pan and zoom: the window stays where the operator put it across updates, and the selection is unaffected
-        int zm = m.getInt("zoom");
-        p.rect(22, 224, 60, 30, zm < 3 ? BAND : LINE); p.label(38, 240, 40, "+", 2.6F, zm < 3 ? WHITE : FAINT); if (zm < 3) p.actions.add(new Action(22, 224, 60, 30, "mzoom+", ""));
-        p.rect(88, 224, 60, 30, zm > 0 ? BAND : LINE); p.label(106, 240, 40, "-", 2.6F, zm > 0 ? WHITE : FAINT); if (zm > 0) p.actions.add(new Action(88, 224, 60, 30, "mzoom-", ""));
-        if (zm > 0) {
-            p.rect(22, 258, 60, 28, BAND); p.label(32, 272, 50, "Left", 1.7F, WHITE); p.actions.add(new Action(22, 258, 60, 28, "mpan", "l"));
-            p.rect(88, 258, 60, 28, BAND); p.label(96, 272, 50, "Right", 1.7F, WHITE); p.actions.add(new Action(88, 258, 60, 28, "mpan", "r"));
-            p.rect(22, 290, 60, 28, BAND); p.label(40, 304, 40, "Up", 1.7F, WHITE); p.actions.add(new Action(22, 290, 60, 28, "mpan", "u"));
-            p.rect(88, 290, 60, 28, BAND); p.label(96, 304, 50, "Down", 1.7F, WHITE); p.actions.add(new Action(88, 290, 60, 28, "mpan", "d"));
-            p.rect(22, 322, 126, 28, BAND); p.label(38, 336, 100, "Fit all", 1.7F, WHITE); p.actions.add(new Action(22, 322, 126, 28, "mfit", ""));
-        }
-        p.label(22, 366, 130, live.isEmpty() ? "No trains running" : "Click to select", 1.6F, FAINT);
-        // the first target under the cursor wins: a train standing on a depot or station is picked before the place under it
-        p.actions.sort(java.util.Comparator.comparingInt(x -> x.arg().startsWith("t:") ? 0 : 1));
+        // controls over the top-left of the map; the window stays where the operator puts it across updates, and the selection is unaffected
+        int zm = m.getInt("zoom"), bx = x0 + 6, by = y0 + 6;
+        button(p, bx, by, 34, "+", "mzoom+", "", zm < 3);
+        button(p, bx + 38, by, 34, "-", "mzoom-", "", zm > 0);
+        button(p, bx + 76, by, 34, "<", "mpan", "l", zm > 0);
+        button(p, bx + 114, by, 34, "^", "mpan", "u", zm > 0);
+        button(p, bx + 152, by, 34, "v", "mpan", "d", zm > 0);
+        button(p, bx + 190, by, 34, ">", "mpan", "r", zm > 0);
+        button(p, bx + 228, by, 56, "Fit", "mfit", "", zm > 0);
+        // key and scale along the bottom edge
+        int ky = y0 + mh - 14;
+        p.rect(x0 + 8, ky - 6, 11, 11, WHITE); p.label(x0 + 24, ky, 70, "station", 1.4F, FAINT);
+        p.rect(x0 + 90, ky - 6, 11, 11, AMBER); p.rect(x0 + 94, ky - 2, 3, 3, INK); p.label(x0 + 106, ky, 56, "depot", 1.4F, FAINT);
+        p.rect(x0 + 160, ky - 6, 11, 11, GREEN); p.label(x0 + 176, ky, 70, "moving", 1.4F, FAINT);
+        p.rect(x0 + 236, ky - 6, 11, 11, AMBER); p.label(x0 + 252, ky, 90, "at a stop", 1.4F, FAINT);
+        if (m.getInt("span") > 0) p.label(x0 + mw - 170, ky, 160, "view " + m.getInt("span") + " blocks wide", 1.4F, FAINT);
+        // the first target under the cursor wins: a train standing on a depot or station is picked before the place under it, and the buttons before both
+        p.actions.sort(java.util.Comparator.comparingInt(x -> x.op().startsWith("m") ? 0 : x.arg().startsWith("t:") ? 1 : 2));
         return p;
     }
 

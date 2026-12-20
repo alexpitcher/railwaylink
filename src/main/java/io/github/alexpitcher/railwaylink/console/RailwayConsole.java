@@ -162,67 +162,91 @@ public final class RailwayConsole implements ConsoleProvider {
     private static String s(JsonObject o, String k) { return o.has(k) && !o.get(k).isJsonNull() ? o.get(k).getAsString() : ""; }
     private static JsonArray arr(JsonObject o, String k) { return o.has(k) && o.get(k).isJsonArray() ? o.getAsJsonArray(k) : new JsonArray(); }
 
-    static final int MAP = 1000, MAX_LINES = 24, MAX_POINTS = 900, MAX_PINS = 40, MAX_TRAINS = 60;
+    static final int MAP = 1000, MAX_LINES = 24, MAX_SEGMENTS = 700, MAX_PINS = 40, MAX_TRAINS = 60;
 
     /**
      * The company's own patch of the map, flattened to a 0..1000 square for the Map screen: network lines clipped to the view, and its stations and depots as pins.
      * The view is the bounding box of the company's assets (padded, kept square); with no assets there is nothing to draw. Bounded in every direction.
      */
+    static final double ASPECT = 620.0 / 326.0;   // the map area on the screen, wide, not a square
+
+    /** Liang-Barsky: the part of segment (ax,az)-(bx,bz) inside the rectangle, or null. */
+    private static double[] clip(double ax, double az, double bx, double bz, double x0, double z0, double x1, double z1) {
+        double t0 = 0, t1 = 1, dx = bx - ax, dz = bz - az;
+        double[] p = {-dx, dx, -dz, dz}, q = {ax - x0, x1 - ax, az - z0, z1 - az};
+        for (int i = 0; i < 4; i++) {
+            if (p[i] == 0) { if (q[i] < 0) return null; }
+            else {
+                double r = q[i] / p[i];
+                if (p[i] < 0) { if (r > t1) return null; if (r > t0) t0 = r; }
+                else { if (r < t0) return null; if (r < t1) t1 = r; }
+            }
+        }
+        return new double[] {ax + t0 * dx, az + t0 * dz, ax + t1 * dx, az + t1 * dz};
+    }
+
+    /**
+     * The company's patch of the map for the centre screen, in a wide window (0..1000 across, 0..1000 down, scaled by the client): its stations and depots,
+     * MTR's own head position of every running train of its depots, and the network's lines clipped to the window. The window fits everything the company
+     * has (assets and its running trains) and is then zoomed and panned by the operator. Bounded in every direction; with nothing assigned there is nothing to draw.
+     */
     private static CompoundTag map(JsonObject snap, String scope, java.util.List<JsonObject> liveTrains, int zoom, int panX, int panZ) {
         var out = new CompoundTag();
         JsonObject m = snap.has("map") && snap.get("map").isJsonObject() ? snap.getAsJsonObject("map") : new JsonObject();
         java.util.List<JsonObject> mine = new java.util.ArrayList<>();
-        for (JsonElement e : arr(m, "assets")) { var a = e.getAsJsonObject(); if (s(a, "owner").equals(scope)) mine.add(a); }
+        for (JsonElement e : arr(m, "assets")) { var a = e.getAsJsonObject(); if (s(a, "owner").equals(scope) && a.has("minX")) mine.add(a); }
         if (mine.isEmpty()) return out;
-        int x0 = Integer.MAX_VALUE, z0 = Integer.MAX_VALUE, x1 = Integer.MIN_VALUE, z1 = Integer.MIN_VALUE;
+        double x0 = Double.MAX_VALUE, z0 = Double.MAX_VALUE, x1 = -Double.MAX_VALUE, z1 = -Double.MAX_VALUE;
         for (var a : mine) {
             x0 = Math.min(x0, a.get("minX").getAsInt()); z0 = Math.min(z0, a.get("minZ").getAsInt());
             x1 = Math.max(x1, a.get("maxX").getAsInt()); z1 = Math.max(z1, a.get("maxZ").getAsInt());
         }
-        int pad = Math.max(32, (Math.max(x1 - x0, z1 - z0)) / 10), size = Math.max(x1 - x0, z1 - z0) + 2 * pad;
-        int cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
-        if (zoom > 0) { int full = size; size = Math.max(16, full >> zoom); cx += panX * size / 2; cz += panZ * size / 2; }   // zoomed in: a smaller window, nudged by the pan
-        int ox = cx - size / 2, oz = cz - size / 2;
-        out.putInt("zoom", zoom);
-        out.putInt("size", size); out.putInt("ox", ox); out.putInt("oz", oz);
-        ListTag lines = new ListTag();
-        int points = 0;
+        for (var tr : liveTrains) { double x = tr.get("x").getAsInt(), z = tr.get("z").getAsInt(); x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+        double w = Math.max(x1 - x0, 48), h = Math.max(z1 - z0, 48);
+        double pad = Math.max(24, Math.max(w, h * ASPECT) * 0.08);
+        double sw = Math.max(w + 2 * pad, (h + 2 * pad) * ASPECT);
+        double sh = sw / ASPECT;
+        double cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+        if (zoom > 0) { sw = Math.max(32, sw / (1 << zoom)); sh = sw / ASPECT; cx += panX * sw / 2; cz += panZ * sh / 2; }
+        double ox = cx - sw / 2, oz = cz - sh / 2;
+        out.putInt("zoom", zoom); out.putInt("span", (int) sw);
+        ListTag segs = new ListTag();
+        int total = 0;
         for (JsonElement le : arr(m, "lines")) {
-            if (lines.size() >= MAX_LINES * 4 || points >= MAX_POINTS) break;
+            if (segs.size() >= MAX_LINES * 4 || total >= MAX_SEGMENTS) break;
             var l = le.getAsJsonObject();
             var xz = arr(l, "xz");
-            java.util.List<Integer> run = new java.util.ArrayList<>();
-            for (int i = 0; i + 1 < xz.size() && points < MAX_POINTS; i += 2) {
-                int x = xz.get(i).getAsInt(), z = xz.get(i + 1).getAsInt();
-                boolean inside = x >= ox && x <= ox + size && z >= oz && z <= oz + size;
-                if (inside) { run.add((int) ((x - ox) * (long) MAP / size)); run.add((int) ((z - oz) * (long) MAP / size)); points++; }
-                if ((!inside || i + 3 >= xz.size()) && run.size() >= 4) { lines.add(lineTag(l.get("rgb").getAsInt(), run)); run = new java.util.ArrayList<>(); }
-                else if (!inside) run.clear();
+            java.util.List<Integer> pts = new java.util.ArrayList<>();
+            for (int i = 0; i + 3 < xz.size() && total < MAX_SEGMENTS; i += 2) {
+                var c = clip(xz.get(i).getAsDouble(), xz.get(i + 1).getAsDouble(), xz.get(i + 2).getAsDouble(), xz.get(i + 3).getAsDouble(), ox, oz, ox + sw, oz + sh);
+                if (c == null) continue;
+                pts.add((int) ((c[0] - ox) * MAP / sw)); pts.add((int) ((c[1] - oz) * MAP / sh)); pts.add((int) ((c[2] - ox) * MAP / sw)); pts.add((int) ((c[3] - oz) * MAP / sh));
+                total++;
             }
+            if (!pts.isEmpty()) segs.add(lineTag(l.has("rgb") ? l.get("rgb").getAsInt() : 0x8899aa, pts));
         }
-        out.put("lines", lines);
+        out.put("lines", segs);
         ListTag pins = new ListTag();
         for (var a : mine) {
             if (pins.size() >= MAX_PINS) break;
-            int mx = (a.get("minX").getAsInt() + a.get("maxX").getAsInt()) / 2, mz = (a.get("minZ").getAsInt() + a.get("maxZ").getAsInt()) / 2;
-            if (mx < ox || mx > ox + size || mz < oz || mz > oz + size) continue;   // outside the window: not drawn, still the company's
+            double mx = (a.get("minX").getAsInt() + a.get("maxX").getAsInt()) / 2.0, mz = (a.get("minZ").getAsInt() + a.get("maxZ").getAsInt()) / 2.0;
+            if (mx < ox || mx > ox + sw || mz < oz || mz > oz + sh) continue;   // outside the window: not drawn, still the company's
             var p = new CompoundTag();
             p.putBoolean("depot", s(a, "kind").equals("depot"));
-            p.putInt("x", (int) (((a.get("minX").getAsInt() + a.get("maxX").getAsInt()) / 2 - ox) * (long) MAP / size));
-            p.putInt("y", (int) (((a.get("minZ").getAsInt() + a.get("maxZ").getAsInt()) / 2 - oz) * (long) MAP / size));
+            p.putInt("x", (int) ((mx - ox) * MAP / sw)); p.putInt("y", (int) ((mz - oz) * MAP / sh));
             p.putString("name", s(a, "name"));
             p.putString("key", (s(a, "kind").equals("depot") ? "p:" : "s:") + s(a, "hex"));
             pins.add(p);
         }
         out.put("pins", pins);
         ListTag live = new ListTag();
-        for (var tr : liveTrains) {   // live front-of-train positions straight from MTR; those outside this company's patch of the map are simply not drawn
-            int x = tr.get("x").getAsInt(), z = tr.get("z").getAsInt();
-            if (x < ox || x > ox + size || z < oz || z > oz + size || live.size() >= MAX_TRAINS) continue;
+        for (var tr : liveTrains) {   // MTR's own position of each running train; those outside the window are simply not drawn
+            double x = tr.get("x").getAsInt(), z = tr.get("z").getAsInt();
+            if (x < ox || x > ox + sw || z < oz || z > oz + sh || live.size() >= MAX_TRAINS) continue;
             var c = new CompoundTag();
-            c.putInt("x", (int) ((x - ox) * (long) MAP / size)); c.putInt("y", (int) ((z - oz) * (long) MAP / size));
+            c.putInt("x", (int) ((x - ox) * MAP / sw)); c.putInt("y", (int) ((z - oz) * MAP / sh));
             c.putString("key", "t:" + s(tr, "depotHex") + ":" + s(tr, "sid") + ":" + s(tr, "vid"));
-            c.putString("route", s(tr, "route")); c.putString("state", s(tr, "state"));
+            c.putString("route", s(tr, "route")); c.putString("state", s(tr, "state")); c.putString("next", s(tr, "next"));
             live.add(c);
         }
         out.put("trains", live);
