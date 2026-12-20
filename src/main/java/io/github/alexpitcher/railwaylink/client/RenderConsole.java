@@ -211,7 +211,7 @@ public final class RenderConsole implements BlockEntityRenderer<ConsoleDesk> {
         var pins = m.getList("pins", Tag.TAG_COMPOUND);
         var live = m.getList("trains", Tag.TAG_COMPOUND);
         String sel = v.getString("selected");
-        var p = new Page("Live map", pins.isEmpty() ? "Nothing assigned yet" : live.size() + " running", live.isEmpty() ? FAINT : GREEN, "", "");
+        var p = new Page("Live map", pins.isEmpty() ? "Nothing assigned yet" : live.size() + " on the line", live.isEmpty() ? FAINT : GREEN, "", "");
         int x0 = 160, y0 = 66, side = 328;   // a square, left of centre, with a legend beside it
         p.rect(x0 - 2, y0 - 2, side + 4, side + 4, LINE);
         p.rect(x0, y0, side, side, 0xff091219);

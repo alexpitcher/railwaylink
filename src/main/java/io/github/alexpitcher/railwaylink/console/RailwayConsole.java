@@ -295,6 +295,10 @@ public final class RailwayConsole implements ConsoleProvider {
                 var c = ce.getAsJsonObject();
                 var x = new CompoundTag();
                 x.putString("depot", name); x.putString("kind", s(c, "kind")); x.putInt("index", c.get("index").getAsInt()); x.putInt("siding", c.get("siding").getAsInt());
+                // a held or cancelled departure can drop out of the upcoming list, so the control itself keeps it findable (and releasable) at the desk
+                x.putString("key", hex + ":" + s(c, "sid") + ":" + c.get("index").getAsInt());
+                x.putString("cstate", s(c, "kind").equals("cancelled") ? "cancelled" : "hold-" + s(c, "state").replace(' ', '_'));
+                x.putLong("in", c.has("inSeconds") ? c.get("inSeconds").getAsLong() : -1);
                 if (controls.size() < 32) controls.add(x);
             }
         }
@@ -343,6 +347,13 @@ public final class RailwayConsole implements ConsoleProvider {
                     out.putLong("in", d.getLong("in")); out.putString("state", d.getString("state")); out.putString("hex", d.getString("hex")); out.putBoolean("visiting", d.getBoolean("visiting"));
                     long[] now = shownNow.get(key);
                     out.putBoolean("stale", pinDep != 0 && now != null && now[0] != pinDep);   // the run that was clicked has gone; a later one has the same key
+                    return out;
+                }
+                for (var e : v.getList("controls", 10)) {   // not in the upcoming list any more, but still held or cancelled: it stays here, releasable, as the run that was clicked
+                    var c = (CompoundTag) e;
+                    if (!c.getString("key").equals(key) || pinDep == 0) continue;
+                    out.putString("title", c.getString("depot")); out.putString("state", c.getString("cstate")); out.putLong("in", c.getLong("in"));
+                    out.putString("hex", key.split(":")[0]); out.putBoolean("controlOnly", true);
                     return out;
                 }
                 out.putBoolean("gone", true);

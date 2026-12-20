@@ -96,7 +96,11 @@ public class ControlDeskGameTests {
                 if (!sel.getString("kind").equals("d") || sel.getBoolean("stale")) throw new GameTestAssertException("the clicked departure is the selection: " + sel);
                 desk.handle(alice, "hold", "");
                 var row = desk.view(alice).getList("deps", 10).stream().map(t -> (CompoundTag) t).filter(t -> t.getString("key").equals(key)).findFirst().orElse(null);
-                if (row == null || !row.getString("state").startsWith("hold")) throw new GameTestAssertException("the held departure shows as held: " + row);
+                var heldSel = desk.view(alice).getCompound("sel");
+                if (heldSel.getBoolean("gone") || !heldSel.getString("state").startsWith("hold")) throw new GameTestAssertException("a held departure stays selected, as held, even if it leaves the upcoming list: " + heldSel + " row=" + row);
+                desk.handle(alice, "release", "");
+                var after = desk.view(alice).getCompound("sel");
+                if (after.getBoolean("gone") || after.getString("state").equals("hold-held")) throw new GameTestAssertException("the selected held departure can be released from the desk: " + after);
             });
         });
     }
