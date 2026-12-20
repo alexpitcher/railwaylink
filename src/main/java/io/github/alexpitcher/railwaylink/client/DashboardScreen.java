@@ -626,6 +626,11 @@ public final class DashboardScreen extends Screen {
                 if (gopen) for (var a : hits) assetRow(kinds[k], a, colour, 2);
             }
         }
+        if (admin() && snap.has("audit") && matches("Audit log")) {
+            head(list, "Admin");
+            list.rows.add(new Row("Audit log", Palette.TEXT, -1, () -> { selKind = "audit"; selId = "log"; insp.scroll = 0; if (!wide) showDetails = true; rebuild(); }, selKind.equals("audit"), false));
+            shown++;
+        }
         if (snap.has("unassigned") && (countryScope.isEmpty() || countryScope.equals("@none"))) {
             var un = snap.getAsJsonObject("unassigned");
             String[] kinds = {"station", "route", "depot"}, titles = {"Stations", "Routes", "Depots"}, keys = {"stations", "routes", "depots"};
@@ -689,7 +694,22 @@ public final class DashboardScreen extends Screen {
 
     // ---- inspector ------------------------------------------------------------------------------------------------------------------------
 
+    /** The server-wide audit trail, newest first. Server administrators only; the server sends nothing to anyone else. */
+    private void auditInspector() {
+        head(insp, "Audit log");
+        var all = arr(snap, "audit");
+        if (all.size() == 0) { note("Nothing has been recorded yet.", Palette.TEXT_DIM); return; }
+        var fmt = java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm").withZone(java.time.ZoneId.systemDefault());
+        for (JsonElement e : all) {
+            var a = e.getAsJsonObject();
+            boolean denied = s(a, "action").equals("denied");
+            add(insp, fmt.format(java.time.Instant.ofEpochMilli(a.get("t").getAsLong())) + "  " + s(a, "actor") + "  " + s(a, "action") + "  " + s(a, "detail"), denied ? Palette.WARN : Palette.TEXT);
+        }
+        note("Latest " + all.size() + " entries, newest first.", Palette.TEXT_DIM);
+    }
+
     private void buildInspector() {
+        if (selKind.equals("audit")) { auditInspector(); return; }
         if (selKind.equals("operator")) { var o = operator(selId); if (o != null) { operatorInspector(o); return; } }
         if (!selKind.isEmpty() && !selKind.equals("operator")) { assetInspector(); return; }
         var un = snap.has("unassigned") ? snap.getAsJsonObject("unassigned") : new JsonObject();
