@@ -294,17 +294,19 @@ public final class DashboardScreen extends Screen {
         }; addRenderableWidget(tog); }
         boolean showMap = wide || !showDetails, tight = mapW < 270;
         int uw = font.width("Unassigned") + 12, cw = 26;
+        int lw = font.width("Layers") + 8 + 8 + 7 + 8;   // 8 px before the label, 8 between label and arrow, the 7 px arrow, 8 after: as wide as its content needs
+        int ux = mapX + 4 + lw + 4;
         int bx = mapX + Math.max(40, mapW) - 20;
         if (showMap) addRenderableWidget(Button.builder(Component.literal("+"), b -> view.zoomAt(mapX + mapW / 2.0, mapY + mapH / 2.0, 1.5)).bounds(bx, mapY + 4, 16, 16).tooltip(Tooltip.create(Component.literal("Zoom in"))).build());
         if (showMap) addRenderableWidget(Button.builder(Component.literal("-"), b -> view.zoomAt(mapX + mapW / 2.0, mapY + mapH / 2.0, 1 / 1.5)).bounds(bx, mapY + 22, 16, 16).tooltip(Tooltip.create(Component.literal("Zoom out"))).build());
         if (showMap) addRenderableWidget(Button.builder(Component.literal("Me"), b -> centreMe()).bounds(bx - cw - 4, mapY + 4, cw, 16).tooltip(Tooltip.create(Component.literal("Centre the map on you"))).build());
-        if (showMap) addRenderableWidget(Button.builder(Component.literal("Unassigned").withStyle(unassignedOnly ? net.minecraft.ChatFormatting.YELLOW : net.minecraft.ChatFormatting.WHITE), b -> { unassignedOnly = !unassignedOnly; rebuild(); }).bounds(mapX + 82, mapY + 4, uw, 16).tooltip(Tooltip.create(Component.literal("Show only depots and stations nobody owns yet"))).build());
-        if (showMap) addRenderableWidget(Button.builder(Component.literal("Fit"), b -> fit()).bounds(mapX + 86 + uw, mapY + 4, 30, 16).tooltip(Tooltip.create(Component.literal("Zoom to show every depot and station"))).build());
+        if (showMap) addRenderableWidget(Button.builder(Component.literal("Unassigned").withStyle(unassignedOnly ? net.minecraft.ChatFormatting.YELLOW : net.minecraft.ChatFormatting.WHITE), b -> { unassignedOnly = !unassignedOnly; rebuild(); }).bounds(ux, mapY + 4, uw, 16).tooltip(Tooltip.create(Component.literal("Show only depots and stations nobody owns yet"))).build());
+        if (showMap) addRenderableWidget(Button.builder(Component.literal("Fit"), b -> fit()).bounds(ux + uw + 4, mapY + 4, 30, 16).tooltip(Tooltip.create(Component.literal("Zoom to show every depot and station"))).build());
         if (showMap) {
-            var layersBtn = new Button(mapX + 4, mapY + 4, 74, 16, Component.literal("Layers"), b -> { layersOpen = !layersOpen; rebuild(); }, java.util.function.Supplier::get) {
+            var layersBtn = new Button(mapX + 4, mapY + 4, lw, 16, Component.literal("Layers"), b -> { layersOpen = !layersOpen; rebuild(); }, java.util.function.Supplier::get) {
                 // label left-aligned with padding, disclosure triangle right-aligned with its own gap: the two never touch
                 @Override protected void renderScrollingString(GuiGraphics g, net.minecraft.client.gui.Font f, int inset, int colour) { g.drawString(f, getMessage(), getX() + 8, getY() + (getHeight() - 8) / 2, colour); }
-                @Override public void renderWidget(GuiGraphics g, int mx, int my, float pt) { super.renderWidget(g, mx, my, pt); drawArrow(g, getX() + getWidth() - 16, getY() + (getHeight() - 8) / 2, layersOpen, 0xFFFFFFFF); }
+                @Override public void renderWidget(GuiGraphics g, int mx, int my, float pt) { super.renderWidget(g, mx, my, pt); drawArrow(g, getX() + getWidth() - 15, getY() + (getHeight() - 8) / 2, layersOpen, 0xFFFFFFFF); }
             };
             layersBtn.setTooltip(Tooltip.create(Component.literal("Choose what the map shows")));
             addRenderableWidget(layersBtn);
