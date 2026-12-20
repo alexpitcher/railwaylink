@@ -10,6 +10,7 @@ public final class RuntimeState {
 
     public static void reset() {
         BorderAdvisories.reset();
+        PlatformChanges.reset();
         BorderEnforcement.reset();
         Cancellations.book().reset();
         Holds.book().reset();

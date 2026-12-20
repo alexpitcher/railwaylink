@@ -20,6 +20,15 @@ class LangTest {
         }
     }
 
+    @Test void aPlatformChangeNamesTheStationBothPlatformsAndLeavesOutAMissingRoute() {
+        for (Lang l : Lang.values()) {
+            String s = l.platformChanged("Red", "Alpha", "1", "2");
+            assertTrue(s.contains("Alpha") && s.contains("Red") && s.contains("1") && s.contains("2"), l + ": " + s);
+            assertFalse(l.platformChanged("", "Alpha", "1", "2").contains("null"), l.toString());
+        }
+        assertEquals("Platform change: the Red service now calls at platform 2 at Alpha, instead of platform 1.", Lang.EN.platformChanged("Red", "Alpha", "1", "2"));
+    }
+
     @Test void englishIsExactlyTheWordingStationsAlwaysHad() {
         assertEquals("Attention please. A service calling at Alpha has been cancelled. We apologise for the inconvenience.", Lang.EN.cancelled("Alpha"));
         assertEquals(", about 1 minute late", Lang.EN.minutesLate(1));

@@ -189,6 +189,25 @@ public final class MtrNetwork {
         }).orElse(List.of());
     }
 
+    /** One call of one route at one station, as MTR has it right now: which platform (its name) the route uses there. {@code nth} numbers repeat calls at the same station. */
+    public record RouteCall(long routeId, String routeName, long stationId, String stationName, int nth, String platform) {}
+
+    public static List<RouteCall> routeCalls(String dimension) {
+        return query(dimension, sim -> {
+            List<RouteCall> out = new ArrayList<>();
+            for (Route r : sim.routes) {
+                java.util.Map<Long, Integer> seen = new java.util.HashMap<>();
+                for (var rp : r.getRoutePlatforms()) {
+                    if (rp.platform == null || rp.platform.area == null) continue;
+                    long st = rp.platform.area.getId();
+                    int nth = seen.merge(st, 1, Integer::sum) - 1;
+                    out.add(new RouteCall(r.getId(), r.getName(), st, rp.platform.area.getName(), nth, rp.platform.getName()));
+                }
+            }
+            return out;
+        }).orElse(List.of());
+    }
+
     /** One depot with the routes it runs and its sidings: what decides which route a departure of it can be. */
     public record DepotRoutes(long depotId, List<Long> routeIds, List<Long> sidingIds) {}
 
