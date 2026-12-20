@@ -34,7 +34,7 @@ minecraft {
             // Dev/CI screenshot harness (src/gametest/.../ShowcaseHarness): ./gradlew runClient -Pshowcase
             if (project.hasProperty("showcase")) {
                 property "railwaylink.showcase", "true"
-                args "--width", "1280", "--height", "720"
+                args "--width", "1920", "--height", "1080"
             }
         }
         server {
