@@ -207,7 +207,7 @@ public final class DashboardScreen extends Screen {
         buildList();
         if (wide || showDetails) buildInspector();
         // map controls
-        if (!wide) addRenderableWidget(Button.builder(Component.literal(showDetails ? "< Map" : "Details >"), b -> { showDetails = !showDetails; rebuild(); }).bounds(mapX + Math.max(40, mapW) - 64, mapY + (showDetails ? mapH - 20 : 42), 60, 16).build());
+        if (!wide) addRenderableWidget(Button.builder(Component.literal(showDetails ? "< Map" : "Details >"), b -> { showDetails = !showDetails; rebuild(); }).bounds(width - MARGIN - 64, 3, 60, 16).build());
         boolean showMap = wide || !showDetails, tight = mapW < 270;
         int uw = font.width("Unassigned") + 12, cw = 26;
         int bx = mapX + Math.max(40, mapW) - 20;
@@ -649,7 +649,7 @@ public final class DashboardScreen extends Screen {
             var c = e.getAsJsonObject();
             boolean cancel = s(c, "kind").equals("cancelled");
             long in = c.get("inSeconds").getAsLong();
-            note("Siding " + c.get("siding").getAsInt() + ", departure " + c.get("index").getAsInt() + ": " + (cancel ? "cancelled" : "held") + (in < 0 ? "" : ", due in " + seconds(in)), cancel ? Palette.BAD : Palette.WARN);
+            add(insp, "Siding " + c.get("siding").getAsInt() + " #" + c.get("index").getAsInt() + "  " + (cancel ? "cancelled" : "held"), cancel ? Palette.BAD : Palette.WARN).right(in < 0 ? "" : "in " + seconds(in));
             Row r = add(insp, "", 0);
             if (cancel) { if (!visiting) tip(btn(r, "Reinstate", 54, b -> service(d, "reinstate", c)), "Put this departure back on the timetable"); }
             else tip(btn(r, "Release", 48, b -> service(d, "release", c)), "Let this held departure go");
@@ -659,7 +659,7 @@ public final class DashboardScreen extends Screen {
         for (JsonElement e : arr(d, "services")) {
             var sv = e.getAsJsonObject();
             String st = s(sv, "state");
-            note("Siding " + sv.get("siding").getAsInt() + ", departure " + sv.get("index").getAsInt() + ": " + st + ", due in " + seconds(sv.get("inSeconds").getAsLong()), st.equals("cancelled") ? Palette.BAD : st.startsWith("hold") ? Palette.WARN : Palette.TEXT);
+            add(insp, "Siding " + sv.get("siding").getAsInt() + " #" + sv.get("index").getAsInt() + "  " + st, st.equals("cancelled") ? Palette.BAD : st.startsWith("hold") ? Palette.WARN : Palette.TEXT).right("in " + seconds(sv.get("inSeconds").getAsLong()));
             Row r = add(insp, "", 0);
             tip(btn(r, "Hold", 30, b -> service(d, "hold", sv)), "Keep this departure at the station until you release it");
             tip(btn(r, "Release", 48, b -> service(d, "release", sv)), "Let a held departure go");
@@ -728,6 +728,14 @@ public final class DashboardScreen extends Screen {
                 for (int i = 0; i + 3 < xz.size(); i += 2) line(g, view.toScreenX(xz.get(i).getAsInt()), view.toScreenY(xz.get(i + 1).getAsInt()), view.toScreenX(xz.get(i + 2).getAsInt()), view.toScreenY(xz.get(i + 3).getAsInt()), rgb);
             }
             var placed = new java.util.ArrayList<int[]>();
+            // the selected asset's label is placed first, so every other label yields to it
+            for (JsonElement e : arr(map, "assets")) {
+                var a = e.getAsJsonObject();
+                if (!s(a, "kind").equals(selKind) || !s(a, "hex").equals(selId) || !assetInScope(a)) continue;
+                int ax0 = (int) view.toScreenX(a.get("minX").getAsInt()), ay0 = (int) view.toScreenY(a.get("minZ").getAsInt());
+                int lw = font.width(ellipsis(s(a, "name"), 120)) + 4, lx = Math.max(mapX + 2, Math.min(ax0, mapX + mapW - lw - 2));
+                placed.add(new int[] {lx, ay0 - 11, lw});
+            }
             for (JsonElement e : arr(map, "assets")) {
                 var a = e.getAsJsonObject();
                 boolean owned = a.has("owner");
@@ -746,7 +754,7 @@ public final class DashboardScreen extends Screen {
                 String label = ellipsis(s(a, "name"), 120);
                 int lw = font.width(label) + 4, lx = Math.max(mapX + 2, Math.min(ax0, mapX + mapW - lw - 2)), ly = ay0 - 11;
                 boolean clash = false;
-                for (int[] q : placed) if (lx < q[0] + q[2] && lx + lw > q[0] && ly < q[1] + 11 && ly + 11 > q[1]) { clash = true; break; }
+                if (!sel) for (int[] q : placed) if (lx < q[0] + q[2] && lx + lw > q[0] && ly < q[1] + 11 && ly + 11 > q[1]) { clash = true; break; }
                 if (sel || !clash) { g.fill(lx, ly, lx + lw, ly + 10, 0xCC0B0F14); g.drawString(font, label, lx + 2, ly + 1, Palette.TEXT, false); placed.add(new int[]{lx, ly, lw}); }
             }
         }
