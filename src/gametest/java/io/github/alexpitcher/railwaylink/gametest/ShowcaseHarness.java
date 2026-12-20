@@ -815,6 +815,13 @@ public final class ShowcaseHarness {
         job(2, () -> io.github.alexpitcher.railwaylink.client.ConsoleClient.showcaseFocus(1));
         job(60, () -> {});
         shoot("10e_console_map_train");
+        // zoomed in once: the same selection stays ringed, places outside the window drop out
+        job(5, () -> server(() -> {
+            var player = mc().getSingleplayerServer().getPlayerList().getPlayers().get(0);
+            if (player.getVehicle() != null) consoleDesk.handle(player, player.getVehicle().getId(), "mzoom+", "");
+        }));
+        job(60, () -> {});
+        shoot("10f_console_map_zoomed");
         job(2, () -> io.github.alexpitcher.railwaylink.client.ConsoleClient.showcaseUnfocus());
         job(30, () -> {});
         job(20, () -> {
