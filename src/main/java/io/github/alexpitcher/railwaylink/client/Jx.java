@@ -9,6 +9,23 @@ public final class Jx {
 
     public static boolean isNum(JsonElement e) { return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isNumber(); }
 
+    /** The string value, or "" when the field is missing, null, or not a primitive. */
+    public static String str(JsonObject o, String k) {
+        if (o == null) return "";
+        JsonElement e = o.get(k);
+        return e != null && e.isJsonPrimitive() ? e.getAsString() : "";
+    }
+
+    /** The boolean value, or false when the field is missing, null, or not a primitive. */
+    public static boolean bool(JsonObject o, String k) {
+        if (o == null) return false;
+        JsonElement e = o.get(k);
+        return e != null && e.isJsonPrimitive() && e.getAsBoolean();
+    }
+
+    /** A string array element, or "" when it is null or not a primitive. */
+    public static String text(JsonElement e) { return e != null && e.isJsonPrimitive() ? e.getAsString() : ""; }
+
     public static int num(JsonElement e) { return isNum(e) ? e.getAsInt() : 0; }
 
     public static int i(JsonObject o, String k) { return o == null ? 0 : num(o.get(k)); }
