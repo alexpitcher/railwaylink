@@ -139,6 +139,47 @@ public class FoundAndClaimGameTests {
     }
 
     @GameTest(template = "empty", batch = "foundclaim3", timeoutTicks = 800_000)
+    public static void aServerAdminSeesOnlyTheirOwnCompaniesUntilTheyAskForAll(GameTestHelper h) {
+        var server = h.getLevel().getServer();
+        io.github.alexpitcher.railwaylink.dashboard.AdminActions.SERVER.set(() -> server);
+        TwoOperatorFixture.build(h, f -> {
+            try {
+                BorderLinkCountries.directory(directory(null));
+                var reg = ServerState.operators();
+                String dim = f.sim.dimension, n = f.suffixDigits(), mineId = "so" + n, theirs = "st" + n;
+                UUID opId = UUID.nameUUIDFromBytes(("so-op" + n).getBytes()), other = UUID.nameUUIDFromBytes(("so-o" + n).getBytes());
+                var op = new Viewer(opId, "op", true, dim, null, Set.of(), false);
+                var opAll = new Viewer(opId, "op", true, dim, null, Set.of(), true);
+                var player = new Viewer(other, "player", false, dim);
+                if (!ok(act(op, "{\"type\":\"operator_create\",\"id\":\"" + mineId + "\",\"name\":\"Op Line\"}"))) { h.fail("an op founds their own line like anyone else"); return; }
+                if (!ok(act(player, "{\"type\":\"operator_create\",\"id\":\"" + theirs + "\",\"name\":\"Their Line\"}"))) { h.fail("a player founds a line"); return; }
+                String beta = hexOf(dim, f.betaRoute_);
+                if (!ok(act(player, "{\"type\":\"asset_adopt\",\"operator\":\"" + theirs + "\",\"hex\":\"" + beta + "\"}"))) { h.fail("player claims"); return; }
+                if (DashboardService.snapshot(op).getAsJsonArray("operators").size() != 1) { h.fail("an op sees only their own company by default"); return; }
+                if (DashboardService.snapshot(op).get("canAdminister").getAsBoolean()) { h.fail("not in admin view: no blanket admin"); return; }
+                if (ok(act(op, "{\"type\":\"asset_unassign\",\"operator\":\"" + theirs + "\",\"kind\":\"route\",\"hex\":\"" + beta + "\"}"))) { h.fail("an op outside admin view cannot touch someone else's company"); return; }
+                // #125: with Admin view off an op has no global dispatch and sees nothing of other companies' operations, in raw payloads and in the snapshot
+                String betaDepotHex = MtrNetwork.depots(dim).stream().filter(d -> d.name().equals(f.betaDepot)).findFirst().orElseThrow().hexId();
+                if (!ok(act(player, "{\"type\":\"depot\",\"op\":\"generate\",\"depot\":\"" + betaDepotHex + "\"}"))) { h.fail("the depot's own company may operate it"); return; }
+                if (ok(act(op, "{\"type\":\"depot\",\"op\":\"clear\",\"depot\":\"" + betaDepotHex + "\"}"))) { h.fail("an op outside admin view cannot operate another company's depot"); return; }
+                var seenOff = DashboardService.snapshot(op).getAsJsonArray("events");
+                for (var e : seenOff) if (e.getAsJsonObject().has("operator") && e.getAsJsonObject().get("operator").getAsString().equals(theirs)) { h.fail("outside admin view another company's events are not delivered: " + e); return; }
+                boolean seenOn = false;
+                for (var e : DashboardService.snapshot(opAll).getAsJsonArray("events")) if (e.getAsJsonObject().has("operator") && e.getAsJsonObject().get("operator").getAsString().equals(theirs)) seenOn = true;
+                if (!seenOn) { h.fail("in admin view every company's events are visible"); return; }
+                if (DashboardService.snapshot(opAll).getAsJsonArray("operators").size() < 2) { h.fail("admin view lists every company"); return; }
+                if (!ok(act(opAll, "{\"type\":\"asset_unassign\",\"operator\":\"" + theirs + "\",\"kind\":\"route\",\"hex\":\"" + beta + "\"}"))) { h.fail("in admin view the op may act on any company"); return; }
+                boolean labelled = reg.audit().stream().anyMatch(a -> a.actor().contains("(as server admin)"));
+                if (!labelled) { h.fail("the action is labelled as server admin in the audit log"); return; }
+                for (String id : List.of(mineId, theirs)) reg.delete("test", id, 0);
+                h.succeed();
+            } finally {
+                BorderLinkCountries.reset();
+            }
+        });
+    }
+
+    @GameTest(template = "empty", batch = "foundclaim3", timeoutTicks = 800_000)
     public static void claimsFailClosedWhenBorderLinkTerritoryIsUnknownOrBeyondThePresentationCap(GameTestHelper h) {
         var server = h.getLevel().getServer();
         io.github.alexpitcher.railwaylink.dashboard.AdminActions.SERVER.set(() -> server);

@@ -37,7 +37,7 @@ public final class DashboardService {
         /** Server-admin authority over companies that are not theirs: only while in admin view. */
         public boolean powerful() { return serverAdmin && adminView; }
         public Viewer(UUID id, String label, boolean serverAdmin, String dimension) { this(id, label, serverAdmin, dimension, null); }
-        ServiceActions.Actor actor() { return new ServiceActions.Actor(id, label, serverAdmin); }
+        ServiceActions.Actor actor() { return new ServiceActions.Actor(id, label, powerful()); }
     }
 
     private DashboardService() {}
@@ -77,7 +77,7 @@ public final class DashboardService {
             AdminActions.country(o.country()).ifPresent(c -> j.addProperty("countryName", c.name()));
             var role = o.members().get(v.id());
             j.addProperty("role", role == null ? "SERVER_ADMIN" : role.name());
-            j.addProperty("canManage", v.scope() == null && reg.canManage(v.id(), v.serverAdmin(), o.id()));
+            j.addProperty("canManage", v.scope() == null && reg.canManage(v.id(), v.powerful(), o.id()));
             j.addProperty("members", o.members().size());
             JsonArray staff = new JsonArray();
             o.members().forEach((uuid, memberRole) -> { JsonObject m = new JsonObject(); m.addProperty("name", AdminActions.nameOf(uuid)); m.addProperty("role", memberRole.name()); staff.add(m); });
@@ -118,14 +118,14 @@ public final class DashboardService {
         for (var d : depots) {
             for (Agreement a : ServiceActions.holdAuthorities(d.ref(), v.dimension())) {
                 Operator grantee = reg.get(a.grantee()).orElse(null);
-                if (grantee == null || !(v.serverAdmin() || grantee.members().containsKey(v.id())) || (v.scope() != null && !grantee.id().equals(v.scope()))) continue;
+                if (grantee == null || !(v.powerful() || grantee.members().containsKey(v.id())) || (v.scope() != null && !grantee.id().equals(v.scope()))) continue;
                 if (ServiceActions.covers(a, d.ref(), v.dimension(), visitNow)) { visiting.add(depot(v, d, a)); break; }
             }
         }
         root.add("visiting", visiting);
         JsonArray ags = new JsonArray();
         for (Agreement a : reg.agreements()) {
-            boolean mine = io.github.alexpitcher.railwaylink.core.operator.Visibility.agreement(a, io.github.alexpitcher.railwaylink.core.operator.Visibility.operatorsOf(reg, v.id(), v.serverAdmin(), v.scope()), v.dimension());
+            boolean mine = io.github.alexpitcher.railwaylink.core.operator.Visibility.agreement(a, io.github.alexpitcher.railwaylink.core.operator.Visibility.operatorsOf(reg, v.id(), v.powerful(), v.scope()), v.dimension());
             if (!mine) continue;
             JsonObject j = new JsonObject();
             j.addProperty("id", a.id());
@@ -135,12 +135,12 @@ public final class DashboardService {
             j.addProperty("station", a.kind() == Agreement.Kind.TRACK_ACCESS ? "all track" : stationName(stations, a.station()));
             j.addProperty("state", a.revoked() ? "revoked" : a.activeAt(System.currentTimeMillis()) ? "active" : "expired");
             j.addProperty("leftMillis", a.expiresMillis() == 0 ? -1 : Math.max(0, a.expiresMillis() - System.currentTimeMillis()));
-            j.addProperty("canRevoke", v.scope() == null && reg.canManage(v.id(), v.serverAdmin(), a.grantor()));
+            j.addProperty("canRevoke", v.scope() == null && reg.canManage(v.id(), v.powerful(), a.grantor()));
             ags.add(j);
         }
         root.add("agreements", ags);
         JsonArray evs = new JsonArray();
-        var seeing = io.github.alexpitcher.railwaylink.core.operator.Visibility.operatorsOf(reg, v.id(), v.serverAdmin(), v.scope());
+        var seeing = io.github.alexpitcher.railwaylink.core.operator.Visibility.operatorsOf(reg, v.id(), v.powerful(), v.scope());
         for (ServiceEvent e : Events.log().recent(8, e -> io.github.alexpitcher.railwaylink.core.operator.Visibility.event(reg, e, seeing, v.dimension()))) evs.add(com.google.gson.JsonParser.parseString(e.toJson()));
         root.add("events", evs);
         return root;
@@ -358,7 +358,7 @@ public final class DashboardService {
         var depot = depotByHex(v, req.get("depot").getAsString());
         if (depot == null) return result(false, "No such depot in this dimension.");
         if (outOfScope(v, depot.ref(), null)) return result(false, "This workstation belongs to " + v.scope() + ".");
-        var r = OperationControls.depot(ServerState.operators(), v.label(), v.id(), v.serverAdmin(), depot.ref(), op, System.currentTimeMillis());
+        var r = OperationControls.depot(ServerState.operators(), v.label(), v.id(), v.powerful(), depot.ref(), op, System.currentTimeMillis());
         if (r != OperationControls.Result.ACCEPTED) return result(false, "You may not " + op.name().toLowerCase(Locale.ROOT) + " " + depot.name() + ".");
         Events.publish(ServiceEvent.of(switch (op) {
             case GENERATE -> ServiceEvent.Type.DEPOT_GENERATED;
@@ -377,7 +377,7 @@ public final class DashboardService {
         try { sid = Long.parseUnsignedLong(req.get("sid").getAsString(), 16); vid = Long.parseUnsignedLong(req.get("vid").getAsString(), 16); } catch (RuntimeException e) { return result(false, STALE); }
         var train = MtrNetwork.trains(v.dimension(), depot.ref().mtrId()).stream().filter(t -> t.sidingId() == sid && t.vehicleId() == vid && t.onRoute()).findFirst().orElse(null);
         if (train == null) return result(false, "That train is not running any more.");
-        var r = OperationControls.withdraw(ServerState.operators(), v.label(), v.id(), v.serverAdmin(), depot.ref(), train.sidingOrdinal(), train.departureIndex(), System.currentTimeMillis());
+        var r = OperationControls.withdraw(ServerState.operators(), v.label(), v.id(), v.powerful(), depot.ref(), train.sidingOrdinal(), train.departureIndex(), System.currentTimeMillis());
         if (r != OperationControls.Result.ACCEPTED) return result(false, "You may not withdraw trains of " + depot.name() + ".");
         MtrNetwork.withdrawVehicleById(v.dimension(), depot.ref().mtrId(), sid, vid, v.label(), n -> {});
         return result(true, "Withdrawing the train on " + train.route() + " from service.");
@@ -389,7 +389,7 @@ public final class DashboardService {
         var station = MtrNetwork.stations(v.dimension()).stream().filter(s -> s.hexId().equalsIgnoreCase(hex)).findFirst().orElse(null);
         if (station == null) return result(false, "No such station in this dimension.");
         if (v.scope() != null && !ServerState.operators().ownerOf(station.ref()).map(o -> o.id().equals(v.scope())).orElse(false)) return result(false, "This workstation belongs to " + v.scope() + ".");
-        var r = OperationControls.dwell(ServerState.operators(), v.label(), v.id(), v.serverAdmin(), station.ref(), seconds, System.currentTimeMillis());
+        var r = OperationControls.dwell(ServerState.operators(), v.label(), v.id(), v.powerful(), station.ref(), seconds, System.currentTimeMillis());
         if (r == OperationControls.Result.INVALID) return result(false, "Dwell time must be " + OperationControls.MIN_DWELL_SECONDS + " to " + OperationControls.MAX_DWELL_SECONDS + " seconds.");
         if (r != OperationControls.Result.ACCEPTED) return result(false, "You may not change " + station.name() + ".");
         MtrNetwork.setStationDwell(v.dimension(), station.ref().mtrId(), seconds * 1000L, n -> {});

@@ -56,7 +56,8 @@ public class RebindGameTests {
 
             // workstation: X's administrator claims it; Y's administrator cannot take it, X's can release it, then Y may claim it.
             lookDownAt(xa, wsAbs); lookDownAt(ya, wsAbs);
-            if (!run(h, xa.createCommandSourceStack(), "railwaylink workstation bind " + x).ok()) { h.fail("owner binds an unbound workstation"); return; }
+            var bindWs = run(h, xa.createCommandSourceStack(), "railwaylink workstation bind " + x);
+            if (!bindWs.ok()) { h.fail("owner binds an unbound workstation: " + bindWs.text() + " [ws=" + wsAbs + " hit=" + xa.pick(6.0, 0f, false) + "]"); return; }
             if (run(h, ya.createCommandSourceStack(), "railwaylink workstation bind " + y).ok() || !x.equals(ws.operator())) { h.fail("another operator's admin must not rebind a bound workstation"); return; }
             if (run(h, ya.createCommandSourceStack(), "railwaylink workstation unbind").ok() || !x.equals(ws.operator())) { h.fail("another operator's admin must not unbind it"); return; }
             if (!run(h, xa.createCommandSourceStack(), "railwaylink workstation unbind").ok() || ws.operator() != null) { h.fail("the owner unbinds"); return; }
@@ -64,7 +65,8 @@ public class RebindGameTests {
 
             // board: bound to X's station A.
             lookDownAt(xa, bdAbs); lookDownAt(ya, bdAbs);
-            if (!run(h, xa.createCommandSourceStack(), "railwaylink board bind \"" + f.stationA + "\"").ok() || !board.bound()) { h.fail("owner binds the board to its station"); return; }
+            var bindBd = run(h, xa.createCommandSourceStack(), "railwaylink board bind \"" + f.stationA + "\"");
+            if (!bindBd.ok() || !board.bound()) { h.fail("owner binds the board to its station: " + bindBd.text() + " [board=" + bdAbs + " hit=" + xa.pick(6.0, 0f, false) + "]"); return; }
             if (run(h, ya.createCommandSourceStack(), "railwaylink board unbind").ok() || !board.bound()) { h.fail("a stranger must not unbind a bound board"); return; }
             if (run(h, ya.createCommandSourceStack(), "railwaylink board bind \"" + f.stationB + "\"").ok() || board.stationId() != stA.getId()) { h.fail("another station's admin must not repoint the board"); return; }
             var nobody = player(h, "rb-nobody"); lookDownAt(nobody, bdAbs);
