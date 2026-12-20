@@ -94,7 +94,7 @@ final class CompanyForm extends Screen {
         g.renderOutline(x - 10, y - 24, w + 20, 172 + extra, Palette.PANEL_EDGE);
         g.drawCenteredString(font, title, width / 2, y - 16, Palette.TEXT);
         g.drawString(font, "Name", x, y + 1, Palette.TEXT_DIM, false);
-        g.drawString(font, existing == null ? "Id (used in commands; cannot change later)" : "Id (fixed)", x, y + 37, Palette.TEXT_DIM, false);
+        g.drawString(font, existing == null ? "Short id (filled in for you; fixed once created)" : "Short id (fixed)", x, y + 37, Palette.TEXT_DIM, false);
         g.drawString(font, "Colour on the map", x, y + 73, Palette.TEXT_DIM, false);
         super.render(g, mx, my, pt);
     }

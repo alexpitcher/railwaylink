@@ -297,6 +297,22 @@ public final class MtrNetwork {
         }).orElse(List.of());
     }
 
+    /** Names of the stations a route calls at, in order, from live MTR data (consecutive repeats collapsed); empty when unknown. */
+    public static List<String> routeStopNames(String dimension, long routeId, int limit) {
+        return query(dimension, sim -> {
+            List<String> out = new ArrayList<>();
+            for (Route r : sim.routes) {
+                if (r.getId() != routeId) continue;
+                for (var rp : r.getRoutePlatforms()) {
+                    if (rp.platform == null || rp.platform.area == null || out.size() >= limit) continue;
+                    String n = rp.platform.area.getName();
+                    if (n != null && (out.isEmpty() || !out.get(out.size() - 1).equals(n))) out.add(n);
+                }
+            }
+            return out;
+        }).orElse(List.of());
+    }
+
     /** The middle (x, z) of a station or depot from live MTR data, or null when MTR does not know it. Used for deciding which country something lies in. */
     public static int[] centreOf(AssetRef.Kind kind, String dimension, long id) {
         return query(dimension, sim -> {
