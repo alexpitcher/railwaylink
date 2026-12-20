@@ -163,7 +163,10 @@ public final class TwoOperatorFixture {
                 }
                 for (Route r : sim.routes) { if (r.getName().equals(alphaRoute_)) alphaRoute = r; else if (r.getName().equals(betaRoute_)) betaRoute = r; }
                 if (alphaSiding != null && betaSiding != null) LOG.info("fixture: paths alpha {} beta {}", MtrAccess.pathSizes(alphaSiding), MtrAccess.pathSizes(betaSiding));
-                if (alphaSiding != null && betaSiding != null && MtrAccess.departures(alphaSiding).size() >= 3 && MtrAccess.departures(betaSiding).size() >= 3) {
+                if (alphaSiding != null && betaSiding != null && MtrAccess.departures(alphaSiding).size() >= 3 && MtrAccess.departures(betaSiding).size() >= 3
+                        // generation being SUCCESSFUL does not mean MTR has spawned the vehicles yet; tests that read the live depot need them (a slow runner got here first)
+                        && io.github.alexpitcher.railwaylink.mtr.MtrNetwork.vehicleCount(sim.dimension, a.getId()) > 0
+                        && io.github.alexpitcher.railwaylink.mtr.MtrNetwork.vehicleCount(sim.dimension, b.getId()) > 0) {
                     ready.accept(this);
                     return;
                 }
