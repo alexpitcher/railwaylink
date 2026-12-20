@@ -26,6 +26,8 @@ public final class BorderLinkApprovals {
         List<Approval> approvals(MinecraftServer server, String serviceId);
         Asked request(MinecraftServer server, String serviceId, Collection<String> countryIds, String requestedBy);
         boolean cleared(MinecraftServer server, String serviceId, Collection<String> requiredCountryIds);
+        /** Tells BorderLink the service no longer exists, so its approvals are dropped. */
+        default void forget(MinecraftServer server, String serviceId) {}
     }
 
     private static volatile Source source = new Reflective();
@@ -44,6 +46,7 @@ public final class BorderLinkApprovals {
         if (!(Boolean) api.getMethod("isCompatible", int.class).invoke(null, REQUIRED_API)) throw new IllegalStateException("BorderLink's API is older than " + REQUIRED_API);
         Object a = api.getMethod("of", MinecraftServer.class).invoke(null, server);
         a.getClass().getMethod("isCleared", String.class, Collection.class);
+        a.getClass().getMethod("forgetService", String.class);
         a.getClass().getMethod("requestApprovals", String.class, Collection.class, String.class);
         for (Object ap : (List<?>) a.getClass().getMethod("approvals", String.class).invoke(a, "railwaylink:contract-check")) {
             for (String m : new String[] {"countryId", "state", "reason"}) ap.getClass().getMethod(m).invoke(ap);
@@ -90,6 +93,12 @@ public final class BorderLinkApprovals {
             if (!available() || server == null) return false;
             try { Object a = api(server); return (Boolean) a.getClass().getMethod("isCleared", String.class, Collection.class).invoke(a, serviceId, required); }
             catch (ReflectiveOperationException | RuntimeException e) { return false; }
+        }
+
+        @Override public void forget(MinecraftServer server, String serviceId) {
+            if (!available() || server == null) return;
+            try { Object a = api(server); a.getClass().getMethod("forgetService", String.class).invoke(a, serviceId); }
+            catch (ReflectiveOperationException | RuntimeException e) { /* nothing to forget, or BorderLink cannot be reached: it keeps the record */ }
         }
 
         private static List<String> strings(Object list) { var out = new ArrayList<String>(); for (Object o : (List<?>) list) out.add(String.valueOf(o)); return out; }
