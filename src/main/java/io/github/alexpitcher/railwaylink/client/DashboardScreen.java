@@ -249,7 +249,7 @@ public final class DashboardScreen extends Screen {
         var out = new ArrayList<String>();
         for (int i = 0; i + 1 < insp.rows.size(); i++) {
             Row r = insp.rows.get(i), nx = insp.rows.get(i + 1);
-            if (r.text.startsWith("Siding ") && !nx.text.isEmpty() && !nx.text.startsWith("Siding ") && i + 2 < insp.rows.size()) nx = insp.rows.get(i + 2);   // a route line may sit between the departure and its buttons
+            for (int k = i + 2; r.text.startsWith("Siding ") && !nx.text.isEmpty() && !nx.text.startsWith("Siding ") && k < insp.rows.size(); k++) nx = insp.rows.get(k);   // a route line may sit between the departure and its buttons
             if (!r.text.startsWith("Siding ") || !nx.text.isEmpty() || nx.buttons.isEmpty()) continue;
             var names = new ArrayList<String>(); for (Button b : nx.buttons) names.add(b.getMessage().getString());
             out.add((r.text.contains("  ") ? r.text.substring(r.text.lastIndexOf("  ") + 2).trim() : "scheduled") + ": " + String.join(", ", names));   // the default state is not spelled out
