@@ -9,7 +9,7 @@ Minecraft 1.20.1 / Forge 47.4.28 / Java 17 / MTR 4.0.5 (needed at runtime). Bord
 - **Live service control** on real MTR departures: cancel/reinstate, hold/release (late departure), depot generate/clear/deploy, station dwell time, live train list. Same checks, audit trail and events everywhere.
 - **Station authority**: a station operator can be given hold/release power over a visiting service (`agreement grant`) and decides which operators' routes may stop at its platforms (`agreement access`).
 - **Native edit guard**: MTR's own dashboard edits are refused server-side when they touch another operator's depots, routes, stations, platforms or rails; new assets are claimed by their builder's operator.
-- **Track ownership and access**: rails are owned, claimed by their builder, `operator claimtrack` for existing track; services whose path crosses another operator's track do not start unless `agreement track` allows it.
+- **Track is shared**: no company owns track; rails never restrict who may edit them or whether a service runs (see [track authority](docs/track-authority.md)).
 - **Railway Administration block**: live map deck, and right-click opens the dashboard (scoped to what the viewer may see and do). **Control Room Workstation**: the same dashboard bound to one operator (`workstation bind`), staff only.
 - **Station Departure Board**: a wall panel showing a station's real MTR predictions (`board bind`).
 - **Event stream** (`RailwayServiceEvent`, `docs/api.md`) for other mods; hold and operator state persist across restarts.

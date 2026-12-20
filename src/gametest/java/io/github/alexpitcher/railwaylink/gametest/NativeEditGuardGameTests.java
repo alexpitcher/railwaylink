@@ -217,9 +217,9 @@ public class NativeEditGuardGameTests {
         });
     }
 
-    /** Track belongs to the operator that built it: another operator can neither delete it by id nor by node, the builder can. */
+    /** Track is shared infrastructure: building it claims nothing for the builder's company, and any operator may rebuild or remove it. */
     @GameTest(template = "empty", timeoutTicks = 800_000)
-    public static void trackBelongsToItsBuilderAndOthersCannotRemoveIt(GameTestHelper h) {
+    public static void trackBelongsToNobodyAndAnyOperatorMayEditIt(GameTestHelper h) {
         TwoOperatorFixture.build(h, f -> {
             var level = h.getLevel();
             var reg = ServerState.operators();
@@ -235,28 +235,33 @@ public class NativeEditGuardGameTests {
             var rail = org.mtr.core.data.Rail.newRail(a, org.mtr.core.tool.Angle.E, b, org.mtr.core.tool.Angle.W, org.mtr.core.data.Rail.Shape.QUADRATIC, 0,
                     new org.mtr.libraries.it.unimi.dsi.fastutil.objects.ObjectArrayList<>(), 80, 80, false, false, true, true, false, org.mtr.core.data.TransportMode.TRAIN);
             String hex = rail.getHexId();
-            var ref = new AssetRef(AssetRef.Kind.RAIL, dim, io.github.alexpitcher.railwaylink.mtr.MtrNetwork.railKey(hex));
             send(h, builder, new PacketUpdateData(new UpdateDataRequest(new ClientData()).addRail(rail)));
             h.runAfterDelay(90, () -> {
-                if (!io.github.alexpitcher.railwaylink.mtr.MtrNetwork.exists(ref)) { h.fail("the builder's rail should have been created"); return; }
-                if (reg.ownerOf(ref).map(o -> !o.id().equals(opa)).orElse(true)) { h.fail("a new rail belongs to its builder's operator, owner was " + reg.ownerOf(ref)); return; }
+                if (!railExists(dim, hex)) { h.fail("the builder's rail should have been created"); return; }
+                if (!reg.get(opa).orElseThrow().assets().isEmpty()) { h.fail("building track must not give the builder's company anything: " + reg.get(opa).orElseThrow().assets()); return; }
                 send(h, rival, new PacketDeleteData(new DeleteDataRequest().addRailId(hex)));
-                send(h, rival, new PacketDeleteData(new DeleteDataRequest().addRailNodePosition(a)));
-                h.runAfterDelay(40, () -> {
-                    if (!io.github.alexpitcher.railwaylink.mtr.MtrNetwork.exists(ref)) { h.fail("another operator must not be able to delete the rail"); return; }
-                    send(h, builder, new PacketDeleteData(new DeleteDataRequest().addRailId(hex)));
+                h.runAfterDelay(90, () -> {
+                    if (railExists(dim, hex)) { h.fail("any operator may remove track, nobody owns it"); return; }
+                    send(h, rival, new PacketUpdateData(new UpdateDataRequest(new ClientData()).addRail(rail)));
                     h.runAfterDelay(90, () -> {
-                        if (io.github.alexpitcher.railwaylink.mtr.MtrNetwork.exists(ref)) { h.fail("the owner should be able to delete its own rail"); return; }
-                        if (reg.ownerOf(ref).isPresent()) { h.fail("a deleted rail leaves no ghost ownership, still owned by " + reg.ownerOf(ref)); return; }
-                        send(h, rival, new PacketUpdateData(new UpdateDataRequest(new ClientData()).addRail(rail)));
+                        if (!railExists(dim, hex)) { h.fail("any operator may build track"); return; }
+                        send(h, builder, new PacketDeleteData(new DeleteDataRequest().addRailNodePosition(a)));
                         h.runAfterDelay(90, () -> {
-                            if (!io.github.alexpitcher.railwaylink.mtr.MtrNetwork.exists(ref)) { h.fail("the rival may rebuild the freed endpoints"); return; }
-                            if (reg.ownerOf(ref).map(o -> !o.id().equals(opb)).orElse(true)) { h.fail("a rebuilt rail belongs to its new builder, owner was " + reg.ownerOf(ref)); return; }
+                            if (railExists(dim, hex)) { h.fail("removing a node removes its track whoever built it"); return; }
+                            if (!reg.get(opb).orElseThrow().assets().isEmpty()) { h.fail("and still nothing is owned: " + reg.get(opb).orElseThrow().assets()); return; }
                             h.succeed();
                         });
                     });
                 });
             });
         });
+    }
+
+    private static boolean railExists(String dim, String hex) {
+        var found = new java.util.concurrent.atomic.AtomicBoolean();
+        var done = new java.util.concurrent.CountDownLatch(1);
+        io.github.alexpitcher.railwaylink.mtr.MtrNetwork.runOnSimulator(dim, sim -> { found.set(sim.railIdMap.containsKey(hex)); done.countDown(); });
+        try { done.await(10, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        return found.get();
     }
 }

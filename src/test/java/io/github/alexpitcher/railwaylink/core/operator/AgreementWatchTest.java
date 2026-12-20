@@ -13,11 +13,15 @@ class AgreementWatchTest {
     AgreementWatchTest() {
         reg.create("c", "a", "A", 0);
         reg.create("c", "b", "B", 0);
+        reg.assign("c", "a", SA, 0);
+        reg.assign("c", "b", SB, 0);
     }
+
+    static final AssetRef SA = new AssetRef(AssetRef.Kind.STATION, DIM, 1), SB = new AssetRef(AssetRef.Kind.STATION, DIM, 2);
 
     @Test void warnsOnceInsideTheWindowThenAnnouncesExpiryOnce() {
         long exp = 10 * AgreementWatch.WARN_MILLIS;
-        reg.grantTrackAccess("c", "a", "b", DIM, exp, 0);
+        reg.grantPlatformAccess("c", "a", "b", SA, exp, 0);
         assertTrue(watch.check(reg, 1000).isEmpty(), "far from expiry");
         var warn = watch.check(reg, exp - AgreementWatch.WARN_MILLIS + 1);
         assertEquals(1, warn.size());
@@ -30,10 +34,10 @@ class AgreementWatchTest {
     }
 
     @Test void neverEndingRevokedAndLongExpiredAreSilent() {
-        reg.grantTrackAccess("c", "a", "b", DIM, 0, 0);
-        var revoked = reg.grantTrackAccess("c", "b", "a", DIM, 5000, 0);
+        reg.grantPlatformAccess("c", "a", "b", SA, 0, 0);
+        var revoked = reg.grantPlatformAccess("c", "b", "a", SB, 5000, 0);
         reg.revokeAgreement("c", revoked.id(), 1);
-        reg.grantTrackAccess("c", "a", "b", DIM, 100, 0);
+        reg.grantPlatformAccess("c", "a", "b", SA, 100, 0);
         assertTrue(watch.check(reg, 3 * AgreementWatch.RECENT_MILLIS + 100).isEmpty(), "revoked, unlimited and long-expired are not announced");
     }
 }

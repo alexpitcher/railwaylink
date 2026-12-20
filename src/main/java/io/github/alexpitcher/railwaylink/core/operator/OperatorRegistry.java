@@ -201,31 +201,6 @@ public final class OperatorRegistry {
         return new Granted(GrantResult.OK, id);
     }
 
-    /** A track owner lets another operator's services run over all of its track in a dimension. */
-    public synchronized Granted grantTrackAccess(String actor, String trackOperator, String trainOperator, String dimension, long expiresMillis, long now) {
-        if (!operators.containsKey(trackOperator) || !operators.containsKey(trainOperator)) return new Granted(GrantResult.UNKNOWN_OPERATOR, null);
-        if (trackOperator.equals(trainOperator)) return new Granted(GrantResult.SAME_OPERATOR, null);
-        String id = "ag" + (++agreementCounter);
-        agreements.add(new Agreement(id, Agreement.Kind.TRACK_ACCESS, trackOperator, trainOperator, new AssetRef(AssetRef.Kind.RAIL, dimension, 0), expiresMillis, false, now));
-        record(now, actor, "agree", id + " " + trackOperator + " lets " + trainOperator + " run over its track in " + dimension + (expiresMillis == 0 ? "" : " until " + expiresMillis));
-        return new Granted(GrantResult.OK, id);
-    }
-
-    /** May this operator's services run over track owned by {@code trackOwner}? Its own, or under an active track-access agreement. */
-    public synchronized boolean mayRunOverTrackOf(String operatorId, String trackOwner, String dimension, long now) {
-        if (trackOwner == null || trackOwner.equals(operatorId)) return true;
-        for (Agreement a : agreements) {
-            if (a.kind() == Agreement.Kind.TRACK_ACCESS && a.activeAt(now) && a.grantee().equals(operatorId) && a.grantor().equals(trackOwner) && a.station().dimension().equals(dimension)) return true;
-        }
-        return false;
-    }
-
-    /** Is any rail owned by any operator? Lets hot paths skip all track checks on servers that do not use track ownership. */
-    public synchronized boolean anyTrackOwned() {
-        for (Operator o : operators.values()) for (AssetRef a : o.assets) if (a.kind() == AssetRef.Kind.RAIL) return true;
-        return false;
-    }
-
     /** May an operator's routes stop at this station? Yes if it owns it, the station is unowned (legacy), or an active platform-access agreement says so. */
     public synchronized boolean mayUsePlatformsAt(String operatorId, AssetRef station, long now) {
         Optional<Operator> owner = ownerOf(station);
@@ -264,7 +239,7 @@ public final class OperatorRegistry {
     private int requestCounter;
     private final List<AccessRequest> requests = new ArrayList<>();
 
-    /** {@code target} is the owner's station for PLATFORM_ACCESS, or ignored for TRACK_ACCESS (whole dimension). {@code hours} 0 = until revoked. */
+    /** {@code target} is the owner's station. {@code hours} 0 = until revoked. */
     public synchronized Requested requestAccess(String actor, String requester, String owner, Agreement.Kind kind, AssetRef station, String dimension, int hours, long now) {
         if (!operators.containsKey(requester) || !operators.containsKey(owner)) return new Requested(RequestResult.UNKNOWN_OPERATOR, null);
         if (requester.equals(owner)) return new Requested(RequestResult.SAME_OPERATOR, null);
@@ -274,9 +249,6 @@ public final class OperatorRegistry {
             if (ownerOf(station).map(o -> !o.id().equals(owner)).orElse(true)) return new Requested(RequestResult.NOT_OWNED_BY_OWNER, null);
             if (mayUsePlatformsAt(requester, station, now)) return new Requested(RequestResult.ALREADY_ACTIVE, null);
             target = station;
-        } else if (kind == Agreement.Kind.TRACK_ACCESS) {
-            if (mayRunOverTrackOf(requester, owner, dimension, now)) return new Requested(RequestResult.ALREADY_ACTIVE, null);
-            target = new AssetRef(AssetRef.Kind.RAIL, dimension, 0);
         } else return new Requested(RequestResult.BAD_KIND, null);
         for (AccessRequest r : requests) if (r.kind() == kind && r.requester().equals(requester) && r.owner().equals(owner) && r.target().equals(target)) return new Requested(RequestResult.ALREADY_PENDING, r.id());
         String id = "rq" + (++requestCounter);
@@ -292,9 +264,7 @@ public final class OperatorRegistry {
         if (!operators.containsKey(r.requester()) || !operators.containsKey(r.owner())) { requests.remove(r); return new Granted(GrantResult.UNKNOWN_OPERATOR, null); }
         int hours = hoursOverride >= 0 ? hoursOverride : r.hours();
         long expires = hours == 0 ? 0 : now + hours * 3_600_000L;
-        Granted g = r.kind() == Agreement.Kind.PLATFORM_ACCESS
-                ? grantPlatformAccess(actor, r.owner(), r.requester(), r.target(), expires, now)
-                : grantTrackAccess(actor, r.owner(), r.requester(), r.target().dimension(), expires, now);
+        Granted g = grantPlatformAccess(actor, r.owner(), r.requester(), r.target(), expires, now);
         if (g.result() == GrantResult.OK) { requests.remove(r); record(now, actor, "approve", id + " -> " + g.id()); }
         return g;
     }

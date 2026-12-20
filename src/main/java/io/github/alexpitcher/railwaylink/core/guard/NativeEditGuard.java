@@ -21,7 +21,7 @@ import java.util.function.LongFunction;
  * <p>Policy: a server administrator (permission 2) may do anything; a member of the operator that owns an asset may edit
  * it; an asset nobody owns (legacy data, or not yet assigned) stays editable by anyone who could already edit it in MTR;
  * an asset owned by another operator is refused. Sidings belong to their depot. Rails, lifts and
- * signals are not operator-owned in this model and are never refused by this guard. Stations are owned by their station operator; a platform belongs to its station.
+ * signals are shared infrastructure that nobody owns, and are never refused by this guard. Stations are owned by their station operator; a platform belongs to its station.
  */
 public final class NativeEditGuard {
     private NativeEditGuard() {}
@@ -30,13 +30,10 @@ public final class NativeEditGuard {
     /** A route entry of an update and the platforms it stops at. */
     public record RouteUse(long routeId, Set<Long> platforms) {}
 
-    public record Touched(Set<Long> depots, Set<Long> routes, Set<Long> sidings, Set<Long> stations, Set<Long> platforms, List<RouteUse> routeUses, Set<Long> rails, Set<String> railHex, List<long[]> railPairs, List<long[]> nodes) {
-        public Touched(Set<Long> depots, Set<Long> routes, Set<Long> sidings, Set<Long> stations, Set<Long> platforms, List<RouteUse> routeUses) { this(depots, routes, sidings, stations, platforms, routeUses, new LinkedHashSet<>(), new LinkedHashSet<>(), List.of(), List.of()); }
-        /** The same request with the rail ids the MTR side resolved from hex ids, position pairs and nodes. */
-        public Touched withRails(Set<Long> resolved) { return new Touched(depots, routes, sidings, stations, platforms, routeUses, resolved, railHex, railPairs, nodes); }
+    public record Touched(Set<Long> depots, Set<Long> routes, Set<Long> sidings, Set<Long> stations, Set<Long> platforms, List<RouteUse> routeUses) {
         public Touched(Set<Long> depots, Set<Long> routes, Set<Long> sidings, Set<Long> stations, Set<Long> platforms) { this(depots, routes, sidings, stations, platforms, List.of()); }
         public Touched(Set<Long> depots, Set<Long> routes, Set<Long> sidings) { this(depots, routes, sidings, new LinkedHashSet<>(), new LinkedHashSet<>()); }
-        public boolean isEmpty() { return depots.isEmpty() && routes.isEmpty() && sidings.isEmpty() && stations.isEmpty() && platforms.isEmpty() && routeUses.isEmpty() && rails.isEmpty() && railHex.isEmpty() && railPairs.isEmpty() && nodes.isEmpty(); }
+        public boolean isEmpty() { return depots.isEmpty() && routes.isEmpty() && sidings.isEmpty() && stations.isEmpty() && platforms.isEmpty() && routeUses.isEmpty(); }
     }
 
     public record Verdict(boolean allowed, List<AssetRef> blocked, List<String> owners) {
@@ -50,12 +47,10 @@ public final class NativeEditGuard {
      */
     public static Touched parse(String json) {
         List<RouteUse> routeUses = List.of();
-        Set<String> railHex = new LinkedHashSet<>();
-        List<long[]> railPairs = List.of(), nodes = List.of();
         Set<Long> depots = new LinkedHashSet<>(), routes = new LinkedHashSet<>(), sidings = new LinkedHashSet<>(), stations = new LinkedHashSet<>(), platforms = new LinkedHashSet<>();
         try {
             JsonElement root = JsonParser.parseString(json);
-            if (!root.isJsonObject()) return new Touched(depots, routes, sidings, stations, platforms, routeUses, new LinkedHashSet<>(), railHex, railPairs, nodes);
+            if (!root.isJsonObject()) return new Touched(depots, routes, sidings, stations, platforms, routeUses);
             JsonObject o = root.getAsJsonObject();
             objectIds(o, "depots", depots, routes);
             objectIds(o, "routes", routes, null);
@@ -68,13 +63,10 @@ public final class NativeEditGuard {
             longs(o, "sidingIds", sidings);
             longs(o, "stationIds", stations);
             longs(o, "platformIds", platforms);
-            if (o.has("railIds") && o.get("railIds").isJsonArray()) for (JsonElement e : o.getAsJsonArray("railIds")) railHex.add(e.getAsString());
-            railPairs = railPairs(o);
-            nodes = nodes(o);
         } catch (RuntimeException e) {
             return new Touched(new LinkedHashSet<>(), new LinkedHashSet<>(), new LinkedHashSet<>());
         }
-        return new Touched(depots, routes, sidings, stations, platforms, routeUses, new LinkedHashSet<>(), railHex, railPairs, nodes);
+        return new Touched(depots, routes, sidings, stations, platforms, routeUses);
     }
 
     private static List<RouteUse> routeUses(JsonObject o) {
@@ -91,30 +83,6 @@ public final class NativeEditGuard {
             }
             if (!plats.isEmpty()) out.add(new RouteUse(r.get("id").getAsLong(), plats));
         }
-        return out;
-    }
-
-    private static long[] position(JsonObject p) { return new long[] {p.get("x").getAsLong(), p.get("y").getAsLong(), p.get("z").getAsLong()}; }
-
-    /** Rails an update carries: each as the six coordinates of its two end positions. */
-    private static List<long[]> railPairs(JsonObject o) {
-        List<long[]> out = new ArrayList<>();
-        if (!o.has("rails") || !o.get("rails").isJsonArray()) return out;
-        for (JsonElement e : o.getAsJsonArray("rails")) {
-            if (!e.isJsonObject()) continue;
-            JsonObject r = e.getAsJsonObject();
-            if (!r.has("position1") || !r.has("position2")) continue;
-            long[] a = position(r.getAsJsonObject("position1")), b = position(r.getAsJsonObject("position2"));
-            out.add(new long[] {a[0], a[1], a[2], b[0], b[1], b[2]});
-        }
-        return out;
-    }
-
-    /** Node positions a delete names: every rail touching one goes. */
-    private static List<long[]> nodes(JsonObject o) {
-        List<long[]> out = new ArrayList<>();
-        if (!o.has("railNodePositions") || !o.get("railNodePositions").isJsonArray()) return out;
-        for (JsonElement e : o.getAsJsonArray("railNodePositions")) if (e.isJsonObject()) out.add(position(e.getAsJsonObject()));
         return out;
     }
 
@@ -147,7 +115,6 @@ public final class NativeEditGuard {
         for (long id : t.depots()) assets.add(new AssetRef(AssetRef.Kind.DEPOT, dimension, id));
         for (long id : t.routes()) assets.add(new AssetRef(AssetRef.Kind.ROUTE, dimension, id));
         for (long id : t.stations()) assets.add(new AssetRef(AssetRef.Kind.STATION, dimension, id));
-        for (long id : t.rails()) assets.add(new AssetRef(AssetRef.Kind.RAIL, dimension, id));
         for (long id : t.platforms()) {
             Long station = stationOfPlatform.apply(id);
             if (station != null) assets.add(new AssetRef(AssetRef.Kind.STATION, dimension, station));

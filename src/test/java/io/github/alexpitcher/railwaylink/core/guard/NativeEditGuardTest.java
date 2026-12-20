@@ -116,24 +116,11 @@ class NativeEditGuardTest {
         assertTrue(NativeEditGuard.decide(reg, alice, false, DIM, t, s -> null, p -> 998L, 0).allowed(), "unowned station: legacy stays editable");
     }
 
-    @Test void parsesRailsFromUpdatesDeletesAndNodes() {
-        var u = NativeEditGuard.parse("{\"rails\":[{\"position1\":{\"x\":1,\"y\":2,\"z\":3},\"position2\":{\"x\":4,\"y\":5,\"z\":6}}]}");
-        assertEquals(1, u.railPairs().size());
-        assertArrayEquals(new long[] {1, 2, 3, 4, 5, 6}, u.railPairs().get(0));
-        var d = NativeEditGuard.parse("{\"railIds\":[\"ab12\"],\"railNodePositions\":[{\"x\":7,\"y\":8,\"z\":9}]}");
-        assertEquals(Set.of("ab12"), d.railHex());
-        assertArrayEquals(new long[] {7, 8, 9}, d.nodes().get(0));
-        assertFalse(d.isEmpty());
-    }
-
-    @Test void railsOwnedByAnotherOperatorAreRefusedAndOwnTrackIsAllowed() {
-        reg.assign("c", "alpha", new AssetRef(AssetRef.Kind.RAIL, DIM, 555), 0);
-        var t = NativeEditGuard.parse("{\"railIds\":[\"22b\"]}").withRails(Set.of(555L, 777L));
-        assertTrue(NativeEditGuard.decide(reg, alice, false, DIM, t, s -> null).allowed(), "alpha's member edits alpha's rail; 777 is unowned");
-        var v = NativeEditGuard.decide(reg, bob, false, DIM, t, s -> null);
-        assertFalse(v.allowed());
-        assertEquals(java.util.List.of(new AssetRef(AssetRef.Kind.RAIL, DIM, 555)), v.blocked(), "only the owned rail blocks; the unowned one stays open");
-        assertTrue(NativeEditGuard.decide(reg, bob, true, DIM, t, s -> null).allowed(), "server admin overrides");
+    /** Track is shared infrastructure that nobody owns: a request that names only rails, rail ids or nodes is not an edit of anything owned. */
+    @Test void trackIsNobodysAndNeverRefused() {
+        var u = NativeEditGuard.parse("{\"rails\":[{\"position1\":{\"x\":1,\"y\":2,\"z\":3},\"position2\":{\"x\":4,\"y\":5,\"z\":6}}],\"railIds\":[\"ab12\"],\"railNodePositions\":[{\"x\":7,\"y\":8,\"z\":9}]}");
+        assertTrue(u.isEmpty(), "rails name nothing the guard protects");
+        assertTrue(NativeEditGuard.decide(reg, bob, false, DIM, u, s -> null).allowed());
     }
 
     /** Platform access belongs to the route's operator, not to every company the editing player happens to work for. */

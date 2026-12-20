@@ -77,14 +77,16 @@ class ScheduledOpTest {
 
     @Test void aDeletedAndRecreatedOperatorInheritsNeitherQueuedWorkNorAgreements() {
         reg.schedule("alice", alice, depot, DepotOp.CLEAR, 1000, 0);
-        reg.grantTrackAccess("c", "b", "a", DIM, 0, 0);
+        var bStation = new AssetRef(AssetRef.Kind.STATION, DIM, 9);
+        reg.assign("c", "b", bStation, 0);
+        reg.grantPlatformAccess("c", "b", "a", bStation, 0, 0);
         assertEquals(1, reg.agreements().size());
         reg.delete("admin", "a", 5);
         assertTrue(reg.scheduled().isEmpty(), "queued destructive work dies with its operator");
         assertTrue(reg.agreements().isEmpty(), "and so do the agreements naming it");
         reg.create("c", "a", "A again", 6);
         reg.assign("c", "a", depot, 6);
-        assertFalse(reg.mayRunOverTrackOf("a", "b", DIM, 7), "a new operator with the same id has no track access");
+        assertFalse(reg.mayUsePlatformsAt("a", bStation, 7), "a new operator with the same id has no platform access");
         assertTrue(reg.takeDue(2000, 5000).isEmpty());
         assertTrue(reg.audit().stream().anyMatch(e -> e.action().equals("cleanup")));
     }

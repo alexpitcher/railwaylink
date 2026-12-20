@@ -65,22 +65,15 @@ public final class RailwayCommands {
                         .then(Commands.literal("dispatcher").executes(c -> member(c, Role.DISPATCHER)))))
                 .then(Commands.literal("remove").then(Commands.argument("player", GameProfileArgument.gameProfile()).executes(c -> unmember(c))))));
         for (AssetRef.Kind kind : AssetRef.Kind.values()) {
-            if (kind == AssetRef.Kind.RAIL) continue; // track is claimed by area (claimtrack), not by name
             String word = kind.name().toLowerCase(Locale.ROOT);
             admin.then(Commands.literal("assign").requires(s -> Authority.isAdmin(s)).then(Commands.argument("id", StringArgumentType.word())
                     .then(Commands.literal(word).then(Commands.argument("name", StringArgumentType.string()).executes(c -> assign(c, kind, true))))));
             admin.then(Commands.literal("unassign").requires(s -> Authority.isAdmin(s)).then(Commands.argument("id", StringArgumentType.word())
                     .then(Commands.literal(word).then(Commands.argument("name", StringArgumentType.string()).executes(c -> assign(c, kind, false))))));
         }
-        admin.then(Commands.literal("claimtrack").requires(s -> Authority.isAdmin(s)).then(Commands.argument("id", StringArgumentType.word())
-                .then(Commands.argument("radius", IntegerArgumentType.integer(1, 2000)).executes(c -> claimTrack(c, true))))
-                .then(Commands.literal("release").then(Commands.argument("radius", IntegerArgumentType.integer(1, 2000)).executes(c -> claimTrack(c, false)))));
         LiteralArgumentBuilder<CommandSourceStack> agreement = Commands.literal("agreement");
         agreement.then(Commands.literal("list").executes(c -> agreementList(c)));
         agreement.then(Commands.literal("revoke").then(Commands.argument("id", StringArgumentType.word()).executes(c -> agreementRevoke(c))));
-        agreement.then(Commands.literal("track").then(Commands.argument("trackOperator", StringArgumentType.word())
-                .then(Commands.argument("trainOperator", StringArgumentType.word()).executes(c -> agreementTrack(c, 0))
-                        .then(Commands.argument("hours", IntegerArgumentType.integer(1, 24 * 365)).executes(c -> agreementTrack(c, IntegerArgumentType.getInteger(c, "hours")))))));
         agreement.then(Commands.literal("access").then(Commands.argument("stationOperator", StringArgumentType.word())
                 .then(Commands.argument("trainOperator", StringArgumentType.word())
                         .then(Commands.argument("station", StringArgumentType.string()).executes(c -> agreementAccess(c, 0))
@@ -212,9 +205,7 @@ public final class RailwayCommands {
         if (op == null || (!Authority.isAdmin(c.getSource()) && !op.members().containsKey(actorId(c.getSource())))) fail(c, "Unknown operator.");
         say(c, op.id() + ": " + op.name());
         op.members().forEach((u, r) -> say(c, "  " + r.name().toLowerCase(Locale.ROOT) + " " + name(c, u)));
-        op.assets().stream().filter(a -> a.kind() != AssetRef.Kind.RAIL).forEach(a -> say(c, "  " + a.kind().name().toLowerCase(Locale.ROOT) + " " + assetName(a)));
-        long rails = op.assets().stream().filter(a -> a.kind() == AssetRef.Kind.RAIL).count();
-        if (rails > 0) say(c, "  " + rails + " rails");
+        op.assets().forEach(a -> say(c, "  " + a.kind().name().toLowerCase(Locale.ROOT) + " " + assetName(a)));
         return 1;
     }
 
@@ -285,26 +276,6 @@ public final class RailwayCommands {
     }
 
 
-    /** Assigns (or releases) every unowned (or owned) rail with a node within the radius of the caller to an operator. */
-    private static int claimTrack(CommandContext<CommandSourceStack> c, boolean claim) throws CommandSyntaxException {
-        if (!MtrNetwork.isAvailable(dim(c))) fail(c, "MTR has no data for this dimension yet.");
-        var pos = c.getSource().getPosition();
-        int radius = IntegerArgumentType.getInteger(c, "radius");
-        String id = claim ? StringArgumentType.getString(c, "id") : null;
-        int changed = 0;
-        for (long key : MtrNetwork.railsNear(dim(c), pos.x, pos.y, pos.z, radius)) {
-            var ref = new AssetRef(AssetRef.Kind.RAIL, dim(c), key);
-            if (claim) {
-                if (reg().ownerOf(ref).isPresent()) continue;
-                if (reg().assign(actorLabel(c.getSource()), id, ref, now()) == OperatorRegistry.Result.OK) changed++;
-            } else {
-                var owner = reg().ownerOf(ref);
-                if (owner.isPresent() && reg().unassign(actorLabel(c.getSource()), owner.get().id(), ref, now()) == OperatorRegistry.Result.OK) changed++;
-            }
-        }
-        return say(c, (claim ? "Assigned " + changed + " unowned rail(s) within " + radius + " blocks to " + id + "." : "Released " + changed + " rail(s) within " + radius + " blocks."));
-    }
-
     private static MtrNetwork.StationInfo oneStation(CommandContext<CommandSourceStack> c, String name) throws CommandSyntaxException {
         if (!MtrNetwork.isAvailable(dim(c))) fail(c, "MTR has no data for this dimension yet.");
         var hits = matching(MtrNetwork.stations(dim(c)), name, MtrNetwork.StationInfo::name, MtrNetwork.StationInfo::hexId);
@@ -355,16 +326,6 @@ public final class RailwayCommands {
         return say(c, "Public announcements of confirmed cancellations, holds and late departures are " + (on ? "on" : "off") + ". Operator staff always get operational notices.");
     }
 
-    private static int agreementTrack(CommandContext<CommandSourceStack> c, int hours) throws CommandSyntaxException {
-        String trackOp = StringArgumentType.getString(c, "trackOperator"), trainOp = StringArgumentType.getString(c, "trainOperator");
-        var s = c.getSource();
-        if (!reg().canManageAgreement(actorId(s), Authority.isAdmin(s), trackOp)) fail(c, "Only an administrator of " + trackOp + " (or a server admin) can let others run over its track.");
-        long expires = hours == 0 ? 0 : now() + hours * 3_600_000L;
-        var g = reg().grantTrackAccess(actorLabel(s), trackOp, trainOp, dim(c), expires, now());
-        if (g.result() != io.github.alexpitcher.railwaylink.core.operator.OperatorRegistry.GrantResult.OK) fail(c, "Could not create the agreement: " + g.result());
-        return say(c, "Agreement " + g.id() + ": services of " + trainOp + " may run over " + trackOp + "'s track in this dimension" + (hours == 0 ? ", until revoked." : " for " + hours + " hours."));
-    }
-
     private static int agreementRevoke(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
         String id = StringArgumentType.getString(c, "id");
         var s = c.getSource();
@@ -384,7 +345,7 @@ public final class RailwayCommands {
         if (list.isEmpty()) return say(c, "No agreements.");
         for (var a : list) {
             String state = a.revoked() ? "revoked" : a.activeAt(now()) ? "active" : "expired";
-            say(c, a.id() + " [" + state + "] " + a.grantor() + " -> " + a.grantee() + ": " + (switch (a.kind()) { case HOLD -> "hold/release at " + stationName(a.station()); case PLATFORM_ACCESS -> "platform access at " + stationName(a.station()); case TRACK_ACCESS -> "track access in " + a.station().dimension(); }));
+            say(c, a.id() + " [" + state + "] " + a.grantor() + " -> " + a.grantee() + ": " + (switch (a.kind()) { case HOLD -> "hold/release at " + stationName(a.station()); case PLATFORM_ACCESS -> "platform access at " + stationName(a.station()); }));
         }
         return list.size();
     }
