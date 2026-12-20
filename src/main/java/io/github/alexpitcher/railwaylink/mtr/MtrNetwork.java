@@ -174,6 +174,22 @@ public final class MtrNetwork {
         }).orElse(List.of());
     }
 
+    /** One depot with the routes it runs and its sidings: what decides which route a departure of it can be. */
+    public record DepotRoutes(long depotId, List<Long> routeIds, List<Long> sidingIds) {}
+
+    public static List<DepotRoutes> depotRoutes(String dimension) {
+        return query(dimension, sim -> {
+            List<DepotRoutes> out = new ArrayList<>();
+            for (Depot d : sim.depots) {
+                List<Long> routes = new ArrayList<>(), sidings = new ArrayList<>();
+                for (long r : d.getRouteIds()) routes.add(r);
+                for (Siding s : d.savedRails) sidings.add(s.getId());
+                out.add(new DepotRoutes(d.getId(), List.copyOf(routes), List.copyOf(sidings)));
+            }
+            return out;
+        }).orElse(List.of());
+    }
+
     /** Ids of the stations whose area, grown by {@code margin} blocks, contains the block column (x, z): a crossing "inside or next to" a station. */
     public static List<Long> stationsNear(String dimension, int x, int z, int margin) {
         return query(dimension, sim -> {

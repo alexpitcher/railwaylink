@@ -685,6 +685,12 @@ public final class DashboardScreen extends Screen {
         int shown = 0;
         String lastHead = "";
         if (isServerAdmin() && adminView) add(list, "Admin view: all", Palette.WARN);
+        if (isServerAdmin() && snap.has("enforceApprovals")) {
+            boolean on = Jx.bool(snap, "enforceApprovals");
+            Row er = add(list, "", 0);
+            tip(btn(er, on ? "Enforce approvals: on" : "Enforce approvals: off", Math.min(list.w - 6, 150), b -> { var q = req("enforce_approvals"); q.addProperty("on", !on); send(q); }),
+                    "With BorderLink: international routes do not run until every country they pass through has approved them. Applies to depots that run that one route.");
+        }
         if (isServerAdmin() && snap.has("publicAnnouncements")) {
             boolean on = Jx.bool(snap, "publicAnnouncements");
             Row ar = add(list, "", 0);
@@ -1069,6 +1075,11 @@ public final class DashboardScreen extends Screen {
                     for (String ln : wrapLines(s(ap, "country") + ": " + word + (ap.has("reason") ? " (" + s(ap, "reason") + ")" : ""), insp.w - 8, "  ")) add(insp, ln, st.equals("APPROVED") ? Palette.OK : st.equals("DENIED") || st.equals("WITHDRAWN") ? Palette.BAD : Palette.TEXT);
                 }
                 note(Jx.bool(a, "cleared") ? "Every country has approved this service." : "Not cleared: a service needs every country's approval.", Jx.bool(a, "cleared") ? Palette.TEXT_DIM : Palette.WARN);
+                if (!Jx.bool(a, "cleared")) {
+                    if (Jx.bool(a, "blocked")) note("Its departures are held back until every country approves.", Palette.BAD);
+                    else if (Jx.bool(a, "notEnforceable") && Jx.bool(a, "enforcing")) note("Not enforced: a depot of this route runs several routes, so the route of each departure is not known.", Palette.TEXT_DIM);
+                    else if (!Jx.bool(a, "enforcing")) note("Enforcement is off on this server: approvals are shown only.", Palette.TEXT_DIM);
+                }
                 if (Jx.bool(a, "canRequestApproval")) tip(btn(add(insp, "", 0), "Ask for approval", Math.min(insp.w - 6, 130), b -> { var q = req("route_request_approval"); q.addProperty("a", selId); send(q); }), "Ask every country this route passes through to approve it. Their administrators answer in BorderLink.");
             }
         }
