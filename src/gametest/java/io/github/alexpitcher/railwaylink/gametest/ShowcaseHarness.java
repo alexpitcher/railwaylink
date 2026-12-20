@@ -139,6 +139,23 @@ public final class ShowcaseHarness {
         LOG.info("layers dismissal: ok");
     }
 
+    /** #126: the country selector is a real dropdown: it lists every scope, a click on an entry picks it and closes the menu, Escape closes it. */
+    private static void checkCountryMenu() {
+        var sc = screen();
+        if (sc == null) { failure = "country menu: the dashboard is not open"; return; }
+        if (!sc.showcaseCountryMenuOpen()) { failure = "country menu: it did not open"; return; }
+        int items = sc.showcaseCountryMenuItems();
+        if (items < 3) { failure = "country menu: expected All, My companies and the countries, saw " + items + " entries"; return; }
+        String before = sc.showcaseCountryScope();
+        if (!sc.showcaseClickCountryItem(1)) { failure = "country menu: the second entry is not clickable"; return; }
+        if (sc.showcaseCountryMenuOpen()) { failure = "country menu: picking an entry did not close the menu"; return; }
+        if (sc.showcaseCountryScope().equals(before)) { failure = "country menu: picking an entry did not change the scope (still '" + before + "')"; return; }
+        sc.showcaseCountryMenu(true);
+        if (!sc.showcaseEscape() || sc.showcaseCountryMenuOpen()) { failure = "country menu: Escape did not close it"; return; }
+        sc.showcaseCountry("");
+        LOG.info("country menu: ok ({} entries)", items);
+    }
+
     private static void script() {
         job(60, () -> {
             server(() -> { ADMIN = mc().getSingleplayerServer().getPlayerList().getPlayers().get(0).blockPosition().relative(net.minecraft.core.Direction.EAST, 2); level().setBlockAndUpdate(ADMIN, Content.RAILWAY_ADMIN.get().defaultBlockState()); });
@@ -214,6 +231,11 @@ public final class ShowcaseHarness {
         }));
         job(120, () -> {});
         shoot("08_country_selector");
+        job(2, () -> screen().showcaseCountryMenu(true));
+        job(20, () -> {});
+        shoot("08a_country_menu");
+        job(2, ShowcaseHarness::checkCountryMenu);
+        job(10, () -> {});
         job(2, () -> screen().showcaseExpandAll());
         job(20, () -> {});
         shoot("08b_tree_expanded");

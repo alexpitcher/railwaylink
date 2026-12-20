@@ -105,7 +105,7 @@ public final class DashboardScreen extends Screen {
     private boolean panning; private double pressX, pressY; private boolean moved;
     private boolean autoExpanded;
     private final TerrainLayer terrain = new TerrainLayer();
-    private boolean layersOpen;
+    private boolean layersOpen, countryOpen;
     private boolean showTerrain = true, showTracks = true, showGrid = true, showNames = true, showBorders = true;
     private boolean wide, showDetails;   // below 520 px the inspector takes the map's place instead of vanishing
 
@@ -169,6 +169,21 @@ public final class DashboardScreen extends Screen {
     public String showcaseSelection() { return selKind + ":" + selId; }
     public void showcaseMapView(boolean map) { showDetails = !map; rebuild(); }
     public void showcaseTab(String t) { tab = t; insp.scroll = 0; rebuild(); }
+    public void showcaseCountryMenu(boolean open) { countryOpen = open; layersOpen = false; rebuild(); }
+    public boolean showcaseCountryMenuOpen() { return countryOpen; }
+    public int showcaseCountryMenuItems() { int n = 0; for (var w : children()) if (w instanceof Button b && b.getY() >= TOP + 22 + 18 && b.getX() == MARGIN && b.getWidth() == list.w + 4 && countryOpen) n++; return n; }
+    /** Showcase: a real mouse click on the nth entry of the open country menu; false when there is no such entry. */
+    public boolean showcaseClickCountryItem(int n) {
+        if (!countryOpen) return false;
+        var items = new ArrayList<Button>();
+        for (var w : children()) if (w instanceof Button b && b.getY() >= TOP + 22 + 18 && b.getX() == MARGIN && b.getWidth() == list.w + 4) items.add(b);
+        items.sort(java.util.Comparator.comparingInt(Button::getY));
+        if (n < 0 || n >= items.size()) return false;
+        var b = items.get(n);
+        return mouseClicked(b.getX() + b.getWidth() / 2.0, b.getY() + b.getHeight() / 2.0, 0);
+    }
+    public String showcaseCountryScope() { return countryScope; }
+    public boolean showcaseEscape() { return keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE, 0, 0); }
     public void showcaseCountry(String c) { countryScope = c; list.scroll = 0; rebuild(); }
     public void showcaseOpenCompanyForm() { minecraft.setScreen(new CompanyForm(this, null)); }
 
@@ -264,7 +279,15 @@ public final class DashboardScreen extends Screen {
         clearWidgets();
         list.rows.clear(); insp.rows.clear();
         addRenderableWidget(search);
-        if (scopes().size() > 1) addRenderableWidget(Button.builder(Component.literal(ellipsis("Country: " + scopeLabel(), list.w + 2)), b -> { var sc = scopes(); int i = 0; for (int k = 0; k < sc.size(); k++) if (sc.get(k)[0].equals(countryScope)) i = k; countryScope = sc.get((i + 1) % sc.size())[0]; list.scroll = 0; rebuild(); }).bounds(MARGIN, TOP + 22, list.w + 4, 18).tooltip(Tooltip.create(Component.literal("Only countries you may administer are offered. Click to change. Your own companies are always under My companies."))).build());
+        if (scopes().size() > 1) {
+            var sel = new Button(MARGIN, TOP + 22, list.w + 4, 18, Component.literal(ellipsis("Country: " + scopeLabel(), list.w - 20)), b -> { countryOpen = !countryOpen; layersOpen = false; rebuild(); }, java.util.function.Supplier::get) {
+                // label left, drawn triangle right: the same control language as Layers; a long country name is cut before the triangle
+                @Override protected void renderScrollingString(GuiGraphics g, net.minecraft.client.gui.Font f, int inset, int colour) { g.drawString(f, getMessage(), getX() + 6, getY() + (getHeight() - 8) / 2, colour); }
+                @Override public void renderWidget(GuiGraphics g, int mx, int my, float pt) { super.renderWidget(g, mx, my, pt); drawArrow(g, getX() + getWidth() - 14, getY() + 5, countryOpen, 0xFFFFFFFF); }
+            };
+            sel.setTooltip(Tooltip.create(Component.literal("Only countries you may administer are offered. Your own companies are always under My companies.")));
+            addRenderableWidget(sel);
+        } else countryOpen = false;
         if (!snap.has("operators")) { layoutAll(); return; }
         buildList();
         if (wide || showDetails) buildInspector();
@@ -281,7 +304,7 @@ public final class DashboardScreen extends Screen {
         if (showMap) addRenderableWidget(Button.builder(Component.literal("Unassigned").withStyle(unassignedOnly ? net.minecraft.ChatFormatting.YELLOW : net.minecraft.ChatFormatting.WHITE), b -> { unassignedOnly = !unassignedOnly; rebuild(); }).bounds(mapX + 82, mapY + 4, uw, 16).tooltip(Tooltip.create(Component.literal("Show only depots and stations nobody owns yet"))).build());
         if (showMap) addRenderableWidget(Button.builder(Component.literal("Fit"), b -> fit()).bounds(mapX + 86 + uw, mapY + 4, 30, 16).tooltip(Tooltip.create(Component.literal("Zoom to show every depot and station"))).build());
         if (showMap) {
-            var layersBtn = new Button(mapX + 4, mapY + 4, 74, 16, Component.literal("Layers"), b -> { layersOpen = !layersOpen; rebuild(); }, java.util.function.Supplier::get) {
+            var layersBtn = new Button(mapX + 4, mapY + 4, 74, 16, Component.literal("Layers"), b -> { layersOpen = !layersOpen; countryOpen = false; rebuild(); }, java.util.function.Supplier::get) {
                 // label left-aligned with padding, disclosure triangle right-aligned with its own gap: the two never touch
                 @Override protected void renderScrollingString(GuiGraphics g, net.minecraft.client.gui.Font f, int inset, int colour) { g.drawString(f, getMessage(), getX() + 8, getY() + (getHeight() - 8) / 2, colour); }
                 @Override public void renderWidget(GuiGraphics g, int mx, int my, float pt) { super.renderWidget(g, mx, my, pt); drawArrow(g, getX() + getWidth() - 16, getY() + 5, layersOpen, 0xFFFFFFFF); }
@@ -302,6 +325,19 @@ public final class DashboardScreen extends Screen {
                     item.setTooltip(Tooltip.create(Component.literal(tips[i])));
                     addRenderableWidget(item);
                 }
+            }
+        }
+        if (countryOpen && scopes().size() > 1) {
+            var sc = scopes();
+            int rowH = 15, top = TOP + 22 + 18, fit = Math.max(1, (height - BOTTOM - 6 - top) / rowH), shown = Math.min(sc.size(), fit);
+            for (int i = 0; i < shown; i++) {
+                final String id = sc.get(i)[0];
+                final boolean cur = id.equals(countryScope);
+                var item = new Button(MARGIN, top + i * rowH, list.w + 4, rowH - 1, Component.literal(ellipsis(sc.get(i)[1], list.w - 22)), b -> { countryScope = id; countryOpen = false; list.scroll = 0; rebuild(); }, java.util.function.Supplier::get) {
+                    @Override protected void renderScrollingString(GuiGraphics g, net.minecraft.client.gui.Font f, int inset, int colour) { g.drawString(f, getMessage(), getX() + 16, getY() + (getHeight() - 8) / 2, colour); }
+                    @Override public void renderWidget(GuiGraphics g, int mx, int my, float pt) { super.renderWidget(g, mx, my, pt); if (cur) drawCheckbox(g, getX() + 4, getY() + 3, true); }
+                };
+                addRenderableWidget(item);
             }
         }
         if (showMap && snap.has("operators") && arr(snap, "operators").size() == 0 && !emptyDismissed) {
@@ -969,14 +1005,14 @@ public final class DashboardScreen extends Screen {
     // ---- input ----------------------------------------------------------------------------------------------------------------------------
 
     @Override public boolean keyPressed(int key, int scan, int mods) {
-        if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE && layersOpen) { layersOpen = false; rebuild(); return true; }
+        if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE && (layersOpen || countryOpen)) { layersOpen = false; countryOpen = false; rebuild(); return true; }
         return super.keyPressed(key, scan, mods);
     }
 
     @Override public boolean mouseClicked(double mx, double my, int button) {
         if (super.mouseClicked(mx, my, button)) return true;
         // an open Layers menu closes on any click that is not on it; a click on the map that only dismisses it does nothing else
-        if (layersOpen) { layersOpen = false; rebuild(); if (view.inViewport(mx, my)) return true; }
+        if (layersOpen || countryOpen) { boolean wasCountry = countryOpen; layersOpen = false; countryOpen = false; rebuild(); if (view.inViewport(mx, my) || (wasCountry && list.contains(mx, my))) return true; }
         if (view.inViewport(mx, my)) { panning = true; pressX = mx; pressY = my; moved = false; return true; }
         for (Pane p : List.of(list, insp)) if (p.contains(mx, my)) { Row r = p.at(mx, my); if (r != null && r.click != null) { if (r.toggle != null && r.arrow > 0 && mx >= p.arrowX(r) - 2 && mx < p.arrowX(r) + 12) r.toggle.run(); else r.click.run(); return true; } }
         return false;
