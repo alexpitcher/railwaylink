@@ -200,6 +200,29 @@ public final class ShowcaseHarness {
         LOG.info("layers dismissal: ok");
     }
 
+    /**
+     * #160: below 520 logical pixels the inspector replaces the map in the same space. The hidden map must not start a pan, select an asset or zoom when the
+     * pointer is over the inspector. Real mouse events at the spot where the map would be.
+     */
+    private static void checkHiddenMapTakesNoInput() {
+        var sc = screen();
+        if (sc == null) { failure = "hidden map input: the dashboard is not open"; return; }
+        if (sc.showcaseWide()) { failure = "hidden map input: GUI scale 4 did not give a narrow layout, so the check could not run"; return; }
+        boolean details = sc.showcaseDetailsShown();
+        sc.showcaseMapView(false);
+        if (sc.showcaseMapShown()) { failure = "hidden map input: the map is still shown with the details open"; return; }
+        String sel = sc.showcaseSelection();
+        double scale = sc.showcaseMapScale();
+        sc.showcaseClickMapCentre();
+        if (sc.showcasePanning()) { failure = "hidden map input: a click on the inspector started a pan of the hidden map"; return; }
+        sc.showcaseReleaseMapCentre();
+        if (!sc.showcaseSelection().equals(sel)) { failure = "hidden map input: a click on the inspector selected an asset on the hidden map: " + sel + " -> " + sc.showcaseSelection(); return; }
+        sc.showcaseScrollAtMapCentre(1);
+        if (sc.showcaseMapScale() != scale) { failure = "hidden map input: scrolling over the inspector zoomed the hidden map (" + scale + " -> " + sc.showcaseMapScale() + ")"; return; }
+        sc.showcaseMapView(!details);
+        LOG.info("hidden map input: ok");
+    }
+
     private static void script() {
         job(60, () -> {
             server(() -> { ADMIN = mc().getSingleplayerServer().getPlayerList().getPlayers().get(0).blockPosition().relative(net.minecraft.core.Direction.EAST, 2); level().setBlockAndUpdate(ADMIN, Content.RAILWAY_ADMIN.get().defaultBlockState()); });
@@ -283,6 +306,10 @@ public final class ShowcaseHarness {
         job(2, ShowcaseHarness::checkTreeClickSplit);
         job(10, () -> {});
         job(2, ShowcaseHarness::checkLayersDismissal);
+        job(2, () -> { mc().options.guiScale().set(4); mc().resizeDisplay(); });
+        job(40, () -> {});
+        job(2, ShowcaseHarness::checkHiddenMapTakesNoInput);
+        job(10, () -> {});
         job(10, () -> {});
         job(2, () -> { screen().showcaseSelect("operator", "blue-line"); screen().showcaseTab("deals"); });
         job(20, () -> {});

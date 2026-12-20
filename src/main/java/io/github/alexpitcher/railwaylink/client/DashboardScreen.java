@@ -141,6 +141,12 @@ public final class DashboardScreen extends Screen {
     public void showcaseExpandAll() { for (JsonElement e : arr(snap, "operators")) { String id = s(e.getAsJsonObject(), "id"); expanded.add("op:" + id); for (String k : new String[]{"station", "route", "depot"}) expanded.add("grp:" + id + ":" + k); } rebuild(); }
     /** Presses the inspector's Assign button for the selected asset, the same call the button makes. */
     public void showcaseAssign(String operatorId) { var co = operator(operatorId); if (co != null) assign("asset_assign", co); }
+    /** Showcase (input contract): drive the wheel and the pointer where the map would be, and read what changed. */
+    public boolean showcaseMapShown() { return mapShown(); }
+    public double showcaseMapScale() { return view.scale(); }
+    public boolean showcaseScrollAtMapCentre(double delta) { return mouseScrolled(view.viewX() + view.viewWidth() * 0.6, view.viewY() + view.viewHeight() * 0.8, delta); }
+    public boolean showcaseReleaseMapCentre() { return mouseReleased(view.viewX() + view.viewWidth() * 0.6, view.viewY() + view.viewHeight() * 0.8, 0); }
+    public boolean showcaseWide() { return wide; }
     public void showcaseClear() { selKind = ""; selId = ""; insp.scroll = 0; rebuild(); }
     public void showcaseLayers(boolean open) { layersOpen = open; rebuild(); }
     /** Showcase: on narrow screens the map and the details are alternate views; show the map (the Layers menu lives there). */
@@ -385,6 +391,9 @@ public final class DashboardScreen extends Screen {
         list.rows.add(r);
         return r;
     }
+
+    /** On narrow screens the map and the inspector take turns in the same space. Only a map that is on screen may take clicks, drags and the wheel. */
+    private boolean mapShown() { return wide || !showDetails; }
 
     private boolean mine(JsonObject o) { return !s(o, "role").equals("SERVER_ADMIN"); }
 
