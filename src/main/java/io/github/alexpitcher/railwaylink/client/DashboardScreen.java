@@ -275,6 +275,15 @@ public final class DashboardScreen extends Screen {
                 }
             }
         }
+        if (showMap && snap.has("operators") && arr(snap, "operators").size() == 0 && !emptyDismissed) {
+            int ecw = Math.min(300, mapW - 20), cx = mapX + (mapW - ecw) / 2, cy = mapY + mapH / 2 - 50;
+            var close = new Button(cx + ecw - 18, cy + 4, 14, 14, Component.literal("Close"), b -> { emptyDismissed = true; rebuild(); }, java.util.function.Supplier::get) {
+                @Override protected void renderScrollingString(GuiGraphics g, net.minecraft.client.gui.Font f, int inset, int colour) {}
+                @Override public void renderWidget(GuiGraphics g, int mx, int my, float pt) { super.renderWidget(g, mx, my, pt); int c = isHoveredOrFocused() ? 0xFFFF5555 : 0xFFFFFFFF; for (int i = 0; i < 6; i++) { g.fill(getX() + 4 + i, getY() + 4 + i, getX() + 5 + i, getY() + 5 + i, c); g.fill(getX() + 9 - i, getY() + 4 + i, getX() + 10 - i, getY() + 5 + i, c); } }
+            };
+            close.setTooltip(Tooltip.create(Component.literal("Dismiss. You can found a company any time from the list.")));
+            addRenderableWidget(close);
+        }
         int bw = Math.max(54, Math.min(80, width / 8));
         addRenderableWidget(Button.builder(Component.literal("Close"), b -> onClose()).bounds(width - MARGIN - bw, height - BOTTOM, bw, 20).build());
         if (isServerAdmin() && snap.has("adminView")) addRenderableWidget(Button.builder(Component.literal(adminView ? "Admin view: on" : "Admin view: off").withStyle(adminView ? net.minecraft.ChatFormatting.YELLOW : net.minecraft.ChatFormatting.WHITE), b -> { adminView = !adminView; AdminViewPref.save(adminView); curOperator = null; selKind = ""; selId = ""; send(req("refresh")); }).bounds(width - MARGIN - bw - 4 - 110, height - BOTTOM, 110, 20).tooltip(Tooltip.create(Component.literal(adminView ? "Showing every company. Press to see only your own." : "Showing only your own companies. Press to see every company as a server admin."))).build());
@@ -968,10 +977,12 @@ public final class DashboardScreen extends Screen {
         if (wide || showDetails) insp.draw(g, mx, my);
         if (!snap.has("operators")) g.drawCenteredString(font, "Loading from the server...", mapX + mapW / 2, mapY + mapH / 2, Palette.TEXT_DIM);
         else if (!snap.get("mtrAvailable").getAsBoolean()) g.drawCenteredString(font, "MTR has no data for this dimension yet.", mapX + mapW / 2, mapY + 30, Palette.WARN);
-        else if (arr(snap, "operators").size() == 0) emptyCard(g);
+        else if (arr(snap, "operators").size() == 0 && !emptyDismissed) emptyCard(g);
         if (!message.isEmpty()) g.drawString(font, font.plainSubstrByWidth(message, width - 120), MARGIN, height - BOTTOM + 6, messageOk ? Palette.OK : Palette.BAD);
         super.render(g, mx, my, pt);
     }
+
+    private boolean emptyDismissed;   // the first-run card was closed by the player; stays closed across refreshes
 
     private void emptyCard(GuiGraphics g) {
         int cw = Math.min(300, mapW - 20), cx = mapX + (mapW - cw) / 2, cy = mapY + mapH / 2 - 50;
