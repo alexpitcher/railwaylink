@@ -268,6 +268,8 @@ public final class RenderConsole implements BlockEntityRenderer<ConsoleDesk> {
             p.rect(22, 322, 126, 28, BAND); p.label(38, 336, 100, "Fit all", 1.7F, WHITE); p.actions.add(new Action(22, 322, 126, 28, "mfit", ""));
         }
         p.label(22, 366, 130, live.isEmpty() ? "No trains running" : "Click to select", 1.6F, FAINT);
+        // the first target under the cursor wins: a train standing on a depot or station is picked before the place under it
+        p.actions.sort(java.util.Comparator.comparingInt(x -> x.arg().startsWith("t:") ? 0 : 1));
         return p;
     }
 
