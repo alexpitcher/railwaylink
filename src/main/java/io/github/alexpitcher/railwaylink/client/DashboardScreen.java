@@ -925,7 +925,7 @@ public final class DashboardScreen extends Screen {
                 }
             } else if (owned) {
                 var co = operator(s(a, "owner"));
-                if (co != null && Jx.bool(co, "canManage")) tip(btn(add(insp, "", 0), "Unassign", 60, b -> assign("asset_unassign", co)), "Take this away from " + s(co, "name") + " (it becomes unassigned)");
+                if (co != null && Jx.bool(co, "canManage")) tip(btn(add(insp, "", 0), "Unassign", 60, b -> confirm("Take " + nm(s(a, "name")) + " away from " + s(co, "name") + "?", "It becomes unassigned." + (selKind.equals("station") ? " Access agreements and pending requests for this station end." : "") + " Trains already running are not stopped.", () -> assign("asset_unassign", co))), "Take this away from " + s(co, "name") + " (it becomes unassigned)");
             }
         }
         if (selKind.equals("station")) {
@@ -1011,7 +1011,7 @@ public final class DashboardScreen extends Screen {
             tip(btn(w, depotDelay == 0 ? "now" : depotDelay < 60 ? "in " + depotDelay + " min" : "in " + depotDelay / 60 + " h", 64, b -> { depotDelay = nextDelay(depotDelay); rebuild(); }), "Run an action now, or schedule it for later");
             Row r = add(insp, "", 0);
             tip(btn(r, "Regenerate", 62, b -> depotOp(hex, "generate")), "Rebuild this depot's paths and timetable from its routes");
-            tip(btn(r, "Clear", 34, b -> depotOp(hex, "clear")), "Remove every train of this depot from the line");
+            tip(btn(r, "Clear", 34, b -> { if (depotDelay > 0) depotOp(hex, "clear"); else confirm("Clear " + s(d, "name") + "?", "Every train of this depot is removed from the line.", () -> depotOp(hex, "clear")); }), "Remove every train of this depot from the line");
             tip(btn(r, "Deploy", 40, b -> depotOp(hex, "deploy")), "Put this depot's trains onto the line now");
         }
         scheduledRows(d);
