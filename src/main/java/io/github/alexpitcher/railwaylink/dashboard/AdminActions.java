@@ -262,6 +262,7 @@ public final class AdminActions {
                 String id = str(req, "id");
                 var rq = reg.requests().stream().filter(x -> x.id().equals(id)).findFirst().orElse(null);
                 if (rq == null) return result(false, "No such request. It may have been answered already.");
+                if (!rq.target().dimension().equals(v.dimension())) return result(false, "That request is for " + rq.target().dimension() + ". Answer it from there.");
                 String bad = refusal(v, false, rq.owner());
                 if (bad != null) return result(false, bad);
                 if (type.equals("access_decline")) { reg.closeRequest(actor, id, true, now); return result(true, "Declined."); }
@@ -275,6 +276,7 @@ public final class AdminActions {
                 String id = str(req, "id");
                 var rq = reg.requests().stream().filter(x -> x.id().equals(id)).findFirst().orElse(null);
                 if (rq == null) return result(false, "No such request.");
+                if (!rq.target().dimension().equals(v.dimension())) return result(false, "That request is for " + rq.target().dimension() + ". Answer it from there.");
                 String bad = refusal(v, false, rq.requester());
                 if (bad != null) return result(false, bad);
                 reg.closeRequest(actor, id, false, now);

@@ -95,12 +95,15 @@ public final class DashboardService {
             JsonArray rin = new JsonArray(), rout = new JsonArray();
             for (var q : reg.requests()) {
                 if (!q.owner().equals(o.id()) && !q.requester().equals(o.id())) continue;
+                if (!q.target().dimension().equals(v.dimension())) continue;   // answered where it was asked: the same station name can exist in another dimension
                 JsonObject qj = new JsonObject();
                 qj.addProperty("id", q.id());
                 qj.addProperty("kind", q.kind() == Agreement.Kind.TRACK_ACCESS ? "track" : "platform");
                 qj.addProperty("hours", q.hours());
-                String what = q.kind() == Agreement.Kind.TRACK_ACCESS ? "track" : stations.stream().filter(s -> s.ref().equals(q.target())).map(s -> s.name()).findFirst().orElse("a station");
+                String what = q.kind() == Agreement.Kind.TRACK_ACCESS ? "all track" : stations.stream().filter(s -> s.ref().equals(q.target())).map(s -> s.name()).findFirst().orElse("a station");
                 qj.addProperty("what", what);
+                qj.addProperty("dimension", q.target().dimension());
+                if (q.kind() != Agreement.Kind.TRACK_ACCESS) stations.stream().filter(s -> s.ref().equals(q.target())).findFirst().ifPresent(s -> qj.addProperty("station", s.hexId()));
                 if (q.owner().equals(o.id())) { qj.addProperty("who", reg.get(q.requester()).map(x -> x.name()).orElse(q.requester())); rin.add(qj); }
                 else { qj.addProperty("who", reg.get(q.owner()).map(x -> x.name()).orElse(q.owner())); rout.add(qj); }
             }
