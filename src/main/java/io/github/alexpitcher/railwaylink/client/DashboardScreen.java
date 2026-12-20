@@ -140,6 +140,10 @@ public final class DashboardScreen extends Screen {
     public void showcaseClear() { selKind = ""; selId = ""; insp.scroll = 0; rebuild(); }
     public void showcaseLayers(boolean open) { layersOpen = open; rebuild(); }
     /** Showcase: on narrow screens the map and the details are alternate views; show the map (the Layers menu lives there). */
+    /** Showcase: the real map/list click path for an asset. */
+    public void showcaseClickAsset(String kind, String hex) { selectAsset(kind, hex); }
+    /** Showcase: the snapshot as last received, so a test can feed back a damaged copy through {@link #update}. */
+    public JsonObject showcaseSnapshot() { return snap; }
     public void showcaseMapView(boolean map) { showDetails = !map; rebuild(); }
     public void showcaseTab(String t) { tab = t; insp.scroll = 0; rebuild(); }
     public void showcaseCountry(String c) { countryScope = c; list.scroll = 0; rebuild(); }
