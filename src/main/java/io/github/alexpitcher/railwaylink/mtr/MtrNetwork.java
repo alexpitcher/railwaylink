@@ -1,5 +1,6 @@
 package io.github.alexpitcher.railwaylink.mtr;
 
+import io.github.alexpitcher.railwaylink.core.geo.ClaimGeometry;
 import io.github.alexpitcher.railwaylink.core.operator.AssetRef;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -325,41 +326,52 @@ public final class MtrNetwork {
     }
 
     /**
-     * Every defining point (x, z) of an asset for territorial checks: corners and centre of a station or depot, the two ends of a rail, every stop of a
-     * route in order. Empty when MTR cannot be asked or the asset is not (completely) known, e.g. a route with a platform MTR no longer has.
+     * The whole footprint of an asset for territorial checks (see {@link ClaimGeometry.Geometry}): the full rectangle of a station or depot, the lines between a
+     * route's stops, a rail's real curve cut into pieces about a block long. Empty when MTR cannot be asked or the asset is not (completely) known, e.g. a route
+     * with a platform MTR no longer has.
      */
-    public static java.util.Optional<List<int[]>> geometry(AssetRef.Kind kind, String dimension, long id) {
+    public static java.util.Optional<ClaimGeometry.Geometry> claimGeometry(AssetRef.Kind kind, String dimension, long id) {
         return query(dimension, sim -> {
-            List<int[]> out = new ArrayList<>();
+            List<int[]> boxes = new ArrayList<>();
+            List<double[]> segments = new ArrayList<>();
             switch (kind) {
                 case STATION, DEPOT -> {
                     org.mtr.core.data.AreaBase<?, ?> area = null;
                     if (kind == AssetRef.Kind.STATION) { for (var s : sim.stations) if (s.getId() == id) { area = s; break; } }
                     else { for (var d : sim.depots) if (d.getId() == id) { area = d; break; } }
-                    if (area == null || area.getCenter() == null) return null;
-                    out.add(new int[] {(int) area.getCenter().getX(), (int) area.getCenter().getZ()});
-                    for (long x : new long[] {area.getMinX(), area.getMaxX()}) for (long z : new long[] {area.getMinZ(), area.getMaxZ()}) out.add(new int[] {(int) x, (int) z});
+                    if (area == null) return null;
+                    boxes.add(new int[] {(int) area.getMinX(), (int) area.getMinZ(), (int) area.getMaxX(), (int) area.getMaxZ()});
                 }
                 case ROUTE -> {
                     Route found = null;
                     for (Route r : sim.routes) if (r.getId() == id) { found = r; break; }
                     if (found == null || found.getRoutePlatforms().isEmpty()) return null;
+                    double[] prev = null;
                     for (var rp : found.getRoutePlatforms()) {
                         if (rp.platform == null) return null;
                         var mid = rp.platform.getMidPosition();
-                        out.add(new int[] {(int) mid.getX(), (int) mid.getZ()});
+                        double[] cur = {mid.getX(), mid.getZ()};
+                        segments.add(new double[] {cur[0], cur[1], cur[0], cur[1]});   // a stop alone still counts when it is the only one
+                        if (prev != null) segments.add(new double[] {prev[0], prev[1], cur[0], cur[1]});
+                        prev = cur;
                     }
                 }
                 case RAIL -> {
                     org.mtr.core.data.Rail rail = null;
                     for (var e : sim.railIdMap.entrySet()) if (railKey(e.getKey()) == id) { rail = e.getValue(); break; }
                     if (rail == null) return null;
-                    var ends = new org.mtr.libraries.it.unimi.dsi.fastutil.objects.ObjectArraySet<org.mtr.core.data.Position>();
-                    rail.writePositions(ends);
-                    for (var p : ends) out.add(new int[] {(int) p.getX(), (int) p.getZ()});
+                    double length = rail.railMath.getLength();
+                    int pieces = (int) Math.max(1, Math.min(100_000, Math.ceil(length)));
+                    var last = rail.railMath.getPosition(0, false);
+                    for (int i = 1; i <= pieces; i++) {
+                        var next = rail.railMath.getPosition(length * i / pieces, false);
+                        segments.add(new double[] {last.x, last.z, next.x, next.z});
+                        last = next;
+                    }
                 }
             }
-            return out.isEmpty() ? null : out;
+            var g = new ClaimGeometry.Geometry(boxes, segments);
+            return g.isEmpty() ? null : g;
         });
     }
 

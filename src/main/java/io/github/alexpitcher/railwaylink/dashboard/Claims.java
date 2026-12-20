@@ -38,11 +38,16 @@ public final class Claims {
         return new Claims(io.github.alexpitcher.railwaylink.network.DashboardNet.viewerOf(p, null, false));
     }
 
+    /** The same, judged in the dimension the asset is in. The player may have moved on by the time a deferred check runs; their current dimension is not the asset's. */
+    public static Claims forPlayer(net.minecraft.server.level.ServerPlayer p, String assetDimension) {
+        return new Claims(io.github.alexpitcher.railwaylink.network.DashboardNet.viewerOf(p, null, false).inDimension(assetDimension));
+    }
+
     /** Null when the viewer may claim {@code ref}, else why not. The company check is the caller's. */
     public String refusal(AssetRef ref) {
         if (ServerState.operators().ownerOf(ref).isPresent()) return "Someone already owns that.";
         if (v.powerful() || !borderlink) return null;
-        var points = MtrNetwork.geometry(ref.kind(), ref.dimension(), ref.mtrId()).orElse(null);
-        return ClaimGeometry.refusal(points, ref.kind() == AssetRef.Kind.ROUTE, known, rects, v.countries());
+        var geometry = MtrNetwork.claimGeometry(ref.kind(), ref.dimension(), ref.mtrId()).orElse(null);
+        return ClaimGeometry.refusal(geometry, known, rects, v.countries());
     }
 }
