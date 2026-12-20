@@ -122,8 +122,9 @@ public final class DashboardScreen extends Screen {
 
     /** A small filled triangle, as BorderLink draws its expanders: pointing down when open, right when closed. */
     private static void drawArrow(GuiGraphics g, int x, int y, boolean down, int rgb) {
-        if (down) { for (int i = 0; i < 4; i++) g.fill(x + i, y + 2 + i, x + 8 - i, y + 3 + i, rgb); }
-        else { for (int i = 0; i < 4; i++) g.fill(x + 2 + i, y + i, x + 3 + i, y + 8 - i, rgb); }
+        // both are 7 px across their long side and centred on the same point (x + 4, y + 4), so opening a menu or a tree row swaps one for the other without it jumping or changing size
+        if (down) { for (int i = 0; i < 4; i++) g.fill(x + i, y + 2 + i, x + 7 - i, y + 3 + i, rgb); }
+        else { for (int i = 0; i < 4; i++) g.fill(x + 2 + i, y + 1 + i, x + 3 + i, y + 8 - i, rgb); }
     }
     private String ellipsis(String t, int w) { return font.width(t) <= w ? t : font.plainSubstrByWidth(t, Math.max(0, w - font.width("...")), false) + "..."; }
 
@@ -147,7 +148,6 @@ public final class DashboardScreen extends Screen {
         for (Row r : insp.rows) for (Button b : r.buttons) if (b.getMessage().getString().startsWith(labelStart) && b.visible) return mouseClicked(b.getX() + b.getWidth() / 2.0, b.getY() + b.getHeight() / 2.0, 0);
         return false;
     }
-    public JsonObject showcaseLiveSnapshot() { return snap; }
     public void showcaseClear() { selKind = ""; selId = ""; insp.scroll = 0; rebuild(); }
     public void showcaseLayers(boolean open) { layersOpen = open; rebuild(); }
     /** Showcase: on narrow screens the map and the details are alternate views; show the map (the Layers menu lives there). */
@@ -173,6 +173,13 @@ public final class DashboardScreen extends Screen {
         }
         return false;
     }
+    /** Showcase: the tree's search box, its visible rows and its scroll range, for the large-network checks (#92). */
+    public JsonObject showcaseLiveSnapshot() { return snap; }
+    public void showcaseSearch(String q) { search.setValue(q); rebuild(); }
+    public String showcaseSearchText() { return search == null ? "" : search.getValue(); }
+    public java.util.List<String> showcaseListRows() { var out = new ArrayList<String>(); for (Row r : list.rows) out.add(r.text.trim()); return out; }
+    public int showcaseListScrollMax() { return Math.max(0, list.rows.size() * ROW - list.h); }
+    public int showcaseListScroll(int px) { list.scroll = px; list.clamp(); return list.scroll; }
     public boolean showcaseDetailsShown() { return showDetails; }
     public boolean showcaseLayersOpen() { return layersOpen; }
     public boolean showcaseClickMapCentre() { return mouseClicked(view.viewX() + view.viewWidth() * 0.6, view.viewY() + view.viewHeight() * 0.8, 0); }
@@ -181,10 +188,17 @@ public final class DashboardScreen extends Screen {
     public String showcaseSelection() { return selKind + ":" + selId; }
     public void showcaseMapView(boolean map) { showDetails = !map; rebuild(); }
     public void showcaseTab(String t) { tab = t; insp.scroll = 0; rebuild(); }
+    /** Showcase (#148): the bottom edge of the country selector, or -1 when it is not shown, and the top edge of the company list. */
+    public int showcaseSelectorBottom() { for (var w : children()) if (w instanceof Button b && b.getMessage().getString().startsWith("Country:")) return b.getY() + b.getHeight(); return -1; }
+    public int showcaseListTop() { return list.y; }
     public void showcaseCountry(String c) { countryScope = c; list.scroll = 0; rebuild(); }
     public void showcaseOpenCompanyForm() { minecraft.setScreen(new CompanyForm(this, null)); }
 
-    public void update(JsonObject reply) {
+    private boolean frozen;   // showcase only: ignore the server's replies so a staged snapshot is not replaced under a test
+    public void showcaseFreeze(boolean on) { frozen = on; }
+    public void showcaseUpdate(JsonObject reply) { applyReply(reply); }
+    public void update(JsonObject reply) { if (!frozen) applyReply(reply); }
+    private void applyReply(JsonObject reply) {
         if (reply.has("error")) { message = Jx.str(reply, "error"); messageOk = false; }
         if (reply.has("snapshot")) snap = reply.getAsJsonObject("snapshot");
         if (selKind.isEmpty() && snap.has("scope")) { selKind = "operator"; selId = Jx.str(snap, "scope"); curOperator = selId; }
@@ -233,10 +247,13 @@ public final class DashboardScreen extends Screen {
         int sideW = Math.max(110, Math.min(180, width * 28 / 100));
         int rightW = wide ? Math.max(150, Math.min(220, width * 26 / 100)) : 0;
         search = new EditBox(font, MARGIN, TOP, sideW, 18, Component.literal("Search"));
-        search.setHint(Component.literal(sideW < 150 ? "Search" : "Search companies, depots, stations").withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
+        String hint = "Search companies, depots, stations";
+        if (font.width(hint) > sideW - 12) hint = "Search companies, stations";
+        if (font.width(hint) > sideW - 12) hint = "Search";
+        search.setHint(Component.literal(hint).withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
         search.setResponder(t -> { list.scroll = 0; rebuild(); });
-        int selector = scopes().size() > 1 ? 22 : 0;
-        list.x = MARGIN + 2; list.y = TOP + 24 + selector; list.w = sideW - 6; list.h = height - BOTTOM - 6 - list.y - 24;
+        list.x = MARGIN + 2; list.w = sideW - 6;
+        placeList();
         mapX = MARGIN + sideW + MARGIN;
         mapW = (wide ? width - MARGIN - rightW - MARGIN : width - MARGIN) - mapX;
         mapY = TOP; mapH = height - BOTTOM - 6 - TOP;
@@ -272,7 +289,15 @@ public final class DashboardScreen extends Screen {
     private Row add(Pane p, String text, int colour) { Row r = new Row(text, colour, -1, null, false, false); p.rows.add(r); return r; }
     private Row head(Pane p, String text) { Row r = new Row(text.toUpperCase(Locale.ROOT), Palette.TEXT_DIM, -1, null, false, true); p.rows.add(r); return r; }
 
+    /** The list starts below the country selector when there is one. The selector appears when a refresh brings a second country, long after init(), so this runs on every rebuild. */
+    private void placeList() {
+        int selector = scopes().size() > 1 ? 22 : 0;
+        list.y = TOP + 24 + selector;
+        list.h = Math.max(ROW, height - BOTTOM - 6 - list.y - 24);
+    }
+
     private void rebuild() {
+        placeList();
         clearWidgets();
         list.rows.clear(); insp.rows.clear();
         addRenderableWidget(search);
@@ -286,17 +311,19 @@ public final class DashboardScreen extends Screen {
         }; addRenderableWidget(tog); }
         boolean showMap = wide || !showDetails, tight = mapW < 270;
         int uw = font.width("Unassigned") + 12, cw = 26;
+        int lw = font.width("Layers") + 8 + 8 + 7 + 8;   // 8 px before the label, 8 between label and arrow, the 7 px arrow, 8 after: as wide as its content needs
+        int ux = mapX + 4 + lw + 4;
         int bx = mapX + Math.max(40, mapW) - 20;
         if (showMap) addRenderableWidget(Button.builder(Component.literal("+"), b -> view.zoomAt(mapX + mapW / 2.0, mapY + mapH / 2.0, 1.5)).bounds(bx, mapY + 4, 16, 16).tooltip(Tooltip.create(Component.literal("Zoom in"))).build());
         if (showMap) addRenderableWidget(Button.builder(Component.literal("-"), b -> view.zoomAt(mapX + mapW / 2.0, mapY + mapH / 2.0, 1 / 1.5)).bounds(bx, mapY + 22, 16, 16).tooltip(Tooltip.create(Component.literal("Zoom out"))).build());
         if (showMap) addRenderableWidget(Button.builder(Component.literal("Me"), b -> centreMe()).bounds(bx - cw - 4, mapY + 4, cw, 16).tooltip(Tooltip.create(Component.literal("Centre the map on you"))).build());
-        if (showMap) addRenderableWidget(Button.builder(Component.literal("Unassigned").withStyle(unassignedOnly ? net.minecraft.ChatFormatting.YELLOW : net.minecraft.ChatFormatting.WHITE), b -> { unassignedOnly = !unassignedOnly; rebuild(); }).bounds(mapX + 82, mapY + 4, uw, 16).tooltip(Tooltip.create(Component.literal("Show only depots and stations nobody owns yet"))).build());
-        if (showMap) addRenderableWidget(Button.builder(Component.literal("Fit"), b -> fit()).bounds(mapX + 86 + uw, mapY + 4, 30, 16).tooltip(Tooltip.create(Component.literal("Zoom to show every depot and station"))).build());
+        if (showMap) addRenderableWidget(Button.builder(Component.literal("Unassigned").withStyle(unassignedOnly ? net.minecraft.ChatFormatting.YELLOW : net.minecraft.ChatFormatting.WHITE), b -> { unassignedOnly = !unassignedOnly; rebuild(); }).bounds(ux, mapY + 4, uw, 16).tooltip(Tooltip.create(Component.literal("Show only depots and stations nobody owns yet"))).build());
+        if (showMap) addRenderableWidget(Button.builder(Component.literal("Fit"), b -> fit()).bounds(ux + uw + 4, mapY + 4, 30, 16).tooltip(Tooltip.create(Component.literal("Zoom to show every depot and station"))).build());
         if (showMap) {
-            var layersBtn = new Button(mapX + 4, mapY + 4, 74, 16, Component.literal("Layers"), b -> { layersOpen = !layersOpen; rebuild(); }, java.util.function.Supplier::get) {
+            var layersBtn = new Button(mapX + 4, mapY + 4, lw, 16, Component.literal("Layers"), b -> { layersOpen = !layersOpen; rebuild(); }, java.util.function.Supplier::get) {
                 // label left-aligned with padding, disclosure triangle right-aligned with its own gap: the two never touch
                 @Override protected void renderScrollingString(GuiGraphics g, net.minecraft.client.gui.Font f, int inset, int colour) { g.drawString(f, getMessage(), getX() + 8, getY() + (getHeight() - 8) / 2, colour); }
-                @Override public void renderWidget(GuiGraphics g, int mx, int my, float pt) { super.renderWidget(g, mx, my, pt); drawArrow(g, getX() + getWidth() - 16, getY() + 5, layersOpen, 0xFFFFFFFF); }
+                @Override public void renderWidget(GuiGraphics g, int mx, int my, float pt) { super.renderWidget(g, mx, my, pt); drawArrow(g, getX() + getWidth() - 15, getY() + (getHeight() - 8) / 2, layersOpen, 0xFFFFFFFF); }
             };
             layersBtn.setTooltip(Tooltip.create(Component.literal("Choose what the map shows")));
             addRenderableWidget(layersBtn);
