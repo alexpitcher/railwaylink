@@ -104,6 +104,17 @@ public final class ShowcaseHarness {
         Screenshot.grab(mc().gameDirectory, name + ".png", mc().getMainRenderTarget(), c -> {});
     }
 
+    /** #148: the country selector arrives with a refresh (a second country appearing), after the screen's first layout. The list must still start below it. */
+    private static void checkSelectorClearOfList() {
+        var sc = screen();
+        if (sc == null) { failure = "selector layout: the dashboard is not open"; return; }
+        int bottom = sc.showcaseSelectorBottom();
+        if (bottom < 0) { failure = "selector layout: the country selector did not appear after two countries were set"; return; }
+        int top = sc.showcaseListTop();
+        if (top < bottom) failure = "selector layout: the company list starts at y=" + top + ", inside the country selector (bottom edge y=" + bottom + ")";
+        else LOG.info("selector layout: selector bottom {} <= list top {}", bottom, top);
+    }
+
     /**
      * #132: drive the real asset selection and refresh path of the open dashboard over every asset in the live snapshot (each kind,
      * assigned and unassigned), then over damaged copies of it: no rectangle, wrong-typed or null fields, a stale selection after a
@@ -276,6 +287,7 @@ public final class ShowcaseHarness {
             reg.setCountry("showcase", "blue-line", "uk", 0); reg.setCountry("showcase", "red-line", "fr", 0);
         }));
         job(120, () -> {});
+        job(2, ShowcaseHarness::checkSelectorClearOfList);
         shoot("08_country_selector");
         job(2, () -> screen().showcaseExpandAll());
         job(20, () -> {});
