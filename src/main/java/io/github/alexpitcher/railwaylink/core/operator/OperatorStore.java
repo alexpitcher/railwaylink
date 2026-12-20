@@ -137,6 +137,7 @@ public final class OperatorStore {
             }
             for (var a : o.getAsJsonArray("assets")) {
                 JsonObject j = a.getAsJsonObject();
+                if (j.get("kind").getAsString().equals("RAIL")) continue;   // track is shared infrastructure now; ownership saved by an older version is dropped
                 op.assets.add(new AssetRef(AssetRef.Kind.valueOf(j.get("kind").getAsString()), j.get("dimension").getAsString(), j.get("mtrId").getAsLong()));
             }
             reg.restore(op);
@@ -150,6 +151,7 @@ public final class OperatorStore {
         List<Agreement> agreements = new ArrayList<>();
         if (root.has("agreements")) for (var el : root.getAsJsonArray("agreements")) {
             JsonObject j = el.getAsJsonObject();
+            if (j.has("agreementKind") && j.get("agreementKind").getAsString().equals("TRACK_ACCESS")) continue;   // no longer a thing: nobody owns track
             agreements.add(new Agreement(j.get("id").getAsString(), j.has("agreementKind") ? Agreement.Kind.valueOf(j.get("agreementKind").getAsString()) : Agreement.Kind.HOLD, j.get("grantor").getAsString(), j.get("grantee").getAsString(),
                     new AssetRef(AssetRef.Kind.valueOf(j.get("kind").getAsString()), j.get("dimension").getAsString(), j.get("mtrId").getAsLong()),
                     j.get("expires").getAsLong(), j.get("revoked").getAsBoolean(), j.get("created").getAsLong()));
@@ -158,6 +160,7 @@ public final class OperatorStore {
         List<AccessRequest> rq = new ArrayList<>();
         if (root.has("requests")) for (var el : root.getAsJsonArray("requests")) {
             JsonObject j = el.getAsJsonObject();
+            if (j.get("agreementKind").getAsString().equals("TRACK_ACCESS")) continue;
             rq.add(new AccessRequest(j.get("id").getAsString(), Agreement.Kind.valueOf(j.get("agreementKind").getAsString()), j.get("requester").getAsString(), j.get("owner").getAsString(),
                     new AssetRef(AssetRef.Kind.valueOf(j.get("kind").getAsString()), j.get("dimension").getAsString(), j.get("mtrId").getAsLong()), j.get("hours").getAsInt(), j.get("created").getAsLong()));
         }

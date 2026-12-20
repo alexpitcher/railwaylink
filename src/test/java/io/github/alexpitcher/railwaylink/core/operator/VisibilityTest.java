@@ -46,8 +46,8 @@ class VisibilityTest {
 
     @Test void anAgreementNoticeReachesBothParties() {
         var st = new AssetRef(AssetRef.Kind.STATION, DIM, 5);
-        reg.assign("c", "b", st, 0);
-        var granted = reg.grantTrackAccess("c", "a", "b", DIM, 0, 0);
+        reg.assign("c", "a", st, 0);
+        var granted = reg.grantPlatformAccess("c", "a", "b", st, 0, 0);
         String id = reg.agreements().get(0).id();
         var notice = ev("a", DIM, "agreement:" + id); // names the grantor only
         assertTrue(Visibility.event(reg, notice, Set.of("b"), DIM), "the grantee is a party too");
@@ -55,7 +55,9 @@ class VisibilityTest {
     }
 
     @Test void agreementsAreFilteredByPartyAndDimension() {
-        reg.grantTrackAccess("c", "a", "b", DIM, 0, 0);
+        var st = new AssetRef(AssetRef.Kind.STATION, DIM, 6);
+        reg.assign("c", "a", st, 0);
+        reg.grantPlatformAccess("c", "a", "b", st, 0, 0);
         var a = reg.agreements().get(0);
         assertTrue(Visibility.agreement(a, Set.of("b"), DIM));
         assertFalse(Visibility.agreement(a, Set.of("c"), DIM));

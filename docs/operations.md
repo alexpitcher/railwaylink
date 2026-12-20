@@ -43,14 +43,12 @@ server was down, is dropped and audited as `missed` rather than run late. Eviden
 permissions, ownership change, restart round trip) and the GameTest `scheduledDepotOperationsRunWhenDueAndRespectOwnership` (refusal,
 not-yet-due, cancel, real MTR clear when due).
 
-## Hold, release, cancel and track access: one decision
-When MTR's scheduler asks which departure to start, RailwayLink answers once, in this order: cancellation, hold, then track access for whatever
-would start (the due departure, or a released one). A released departure that lacks track access when it would start **keeps its release** and
-nothing starts (no event); it starts when access returns. **Cancellation wins**: cancelling a hold that has not fallen due drops the hold
+## Hold, release and cancel: one decision
+When MTR's scheduler asks which departure to start, RailwayLink answers once, in this order: cancellation, then hold. **Cancellation wins**: cancelling a hold that has not fallen due drops the hold
 and cancels the occurrence; cancelling a departure that is already held or released drops the hold, leaves the vehicle parked and queues nothing
 for the next day. Holding a released departure again returns it to held (same occurrence, not the next cycle).
 
-Passenger predictions: a held or released-not-started departure, and any departure of a depot that cannot run for lack of track access, is
+Passenger predictions: a held or released-not-started departure is
 removed from MTR's arrival predictions rather than shown with a time it will not keep. There is no "service disrupted" text on the board yet.
 
 ## What a hold agreement covers
@@ -81,13 +79,13 @@ vehicle, a vehicle in progress) are not touched. A control with no pin (made bef
 the next departures window and ones left over from an old timetable ("no longer in the timetable"), so a stale control can be found and reinstated.
 
 ## Server lifecycle
-Static state (cancellations, holds, pins, the event journal, agreement notices, track gate cache, deferred native-edit claims, map cache, MTR
+Static state (cancellations, holds, pins, the event journal, agreement notices, deferred native-edit claims, map cache, MTR
 simulator references) is wiped when a server starts and when it stops; only what the new world loads from its own `railwaylink/` folder is put
 back. The registry is replaced at stop. Not verified here: a real singleplayer world switch; covered by a GameTest that proves the wipe, and a unit
 test that proves the books reset completely.
 
 ## Boards say when service is disrupted
-MTR's predictions have held, cancelled and track-blocked departures removed (no time is invented for them). A bound station board therefore
+MTR's predictions have held and cancelled departures removed (no time is invented for them). A bound station board therefore
 shows a first line while anything at that station is affected: `! Services suspended` (a depot running there is blocked for lack of track
 access), `! Trains held`, or `! Cancellations`; it clears by itself when service is restored. It says that service is affected, not by how much.
 

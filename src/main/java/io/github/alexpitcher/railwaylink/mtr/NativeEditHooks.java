@@ -16,7 +16,6 @@ public final class NativeEditHooks {
         if (holder == null || content == null) return false;
         NativeEditGuard.Touched touched = NativeEditGuard.parse(content);
         if (touched.isEmpty()) return false;
-        touched = withRails(touched, MtrNetwork.dimensionId(holder.data.level().dimension().location().toString()));
         ServerPlayer player = holder.data;
         String dim = MtrNetwork.dimensionId(player.level().dimension().location().toString());
         var verdict = NativeEditGuard.decide(ServerState.operators(), player.getUUID(), io.github.alexpitcher.railwaylink.Authority.isAdmin(player), dim, touched,
@@ -26,16 +25,6 @@ public final class NativeEditHooks {
         player.sendSystemMessage(Component.literal("RailwayLink: that edit touches assets of another operator (" + String.join(", ", verdict.owners())
                 + "). Ask an administrator of that operator, or a server admin."));
         return true;
-    }
-
-    /** Resolves the rails a request names (hex ids, position pairs, node positions) to ownership keys. */
-    static NativeEditGuard.Touched withRails(NativeEditGuard.Touched t, String dim) {
-        if (t.railHex().isEmpty() && t.railPairs().isEmpty() && t.nodes().isEmpty()) return t;
-        java.util.Set<Long> keys = new java.util.LinkedHashSet<>();
-        for (String hex : t.railHex()) keys.add(MtrNetwork.railKey(hex));
-        for (long[] pair : t.railPairs()) keys.add(MtrNetwork.railKey(MtrNetwork.railHex(pair)));
-        for (long[] n : t.nodes()) keys.addAll(MtrNetwork.railsAtNode(dim, n[0], n[1], n[2]));
-        return t.withRails(keys);
     }
 
     private record Deferred(String dim, ServerPlayer player, java.util.List<io.github.alexpitcher.railwaylink.core.operator.AssetRef> candidates, int[] left) {}
@@ -53,7 +42,6 @@ public final class NativeEditHooks {
      */
     private static void claimNew(String content, ServerPlayer player, String dim) {
         var carried = AssetClaims.carried(content, dim);
-        for (long[] pair : NativeEditGuard.parse(content).railPairs()) carried.add(new io.github.alexpitcher.railwaylink.core.operator.AssetRef(io.github.alexpitcher.railwaylink.core.operator.AssetRef.Kind.RAIL, dim, MtrNetwork.railKey(MtrNetwork.railHex(pair))));
         var fresh = new java.util.ArrayList<io.github.alexpitcher.railwaylink.core.operator.AssetRef>();
         for (var a : carried) if (!MtrNetwork.exists(a)) fresh.add(a); // exists() answers true while MTR cannot be asked, so those are never claimed
         synchronized (NativeEditHooks.class) { DEFERRED.add(new Deferred(dim, player, fresh, new int[] {CHECKS})); }

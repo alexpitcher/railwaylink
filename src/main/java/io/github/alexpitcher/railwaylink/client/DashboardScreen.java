@@ -546,7 +546,6 @@ public final class DashboardScreen extends Screen {
                 branch(gk, titles[k], colour, null, false, 1).right((searching() && !nameHit ? hits.size() + "/" : "") + all.size());
                 if (gopen) for (var a : hits) assetRow(kinds[k], a, colour, 2);
             }
-            if (!searching() && o.has("tracks") && ji(o, "tracks") > 0) add(list, "    Track sections", Palette.TEXT_DIM).right(String.valueOf(ji(o, "tracks")));
         }
         if (snap.has("unassigned") && (countryScope.isEmpty() || countryScope.equals("@none"))) {
             var un = snap.getAsJsonObject("unassigned");
@@ -700,7 +699,6 @@ public final class DashboardScreen extends Screen {
         add(insp, "Stations", Palette.TEXT).right(String.valueOf(arr(o, "stations").size()));
         add(insp, "Routes", Palette.TEXT).right(String.valueOf(arr(o, "routes").size()));
         add(insp, "Depots", Palette.TEXT).right(String.valueOf(arr(o, "depots").size()));
-        if (o.has("tracks") && ji(o, "tracks") > 0) add(insp, "Track sections", Palette.TEXT).right(String.valueOf(ji(o, "tracks")));
         add(insp, "Staff", Palette.TEXT).right(String.valueOf(arr(o, "staff").size()));
         int running = activeServices(o);
         add(insp, "Running now", running > 0 ? Palette.OK : Palette.TEXT_DIM).right(String.valueOf(running));
@@ -743,7 +741,7 @@ public final class DashboardScreen extends Screen {
         if (in.size() > 0) head(insp, "Asking you");
         for (JsonElement e : in) {
             var q = e.getAsJsonObject();
-            note(s(q, "who") + " asks for " + (s(q, "kind").equals("track") ? "track access over your rails" : "access to " + s(q, "what")) + (ji(q, "hours") == 0 ? "." : " for " + ji(q, "hours") / 24 + " days."), Palette.TEXT);
+            note(s(q, "who") + " asks for " + ("access to " + s(q, "what")) + (ji(q, "hours") == 0 ? "." : " for " + ji(q, "hours") / 24 + " days."), Palette.TEXT);
             if (manage) {
                 Row r = add(insp, "", 0);
                 tip(btn(r, "Approve", 52, b -> { var a = req("access_approve"); a.addProperty("id", s(q, "id")); send(a); }), "Give them this access for the time they asked for");
@@ -755,7 +753,7 @@ public final class DashboardScreen extends Screen {
         if (out.size() > 0) head(insp, "You asked");
         for (JsonElement e : out) {
             var q = e.getAsJsonObject();
-            note("Waiting for " + s(q, "who") + ": " + (s(q, "kind").equals("track") ? "track access" : s(q, "what")), Palette.WARN);
+            note("Waiting for " + s(q, "who") + ": " + s(q, "what"), Palette.WARN);
             if (manage) tip(btn(add(insp, "", 0), "Withdraw", 56, b -> { var a = req("access_withdraw"); a.addProperty("id", s(q, "id")); send(a); }), "Take the request back");
             shown++;
         }
@@ -770,13 +768,12 @@ public final class DashboardScreen extends Screen {
             long left = jl(a, "leftMillis");
             if (state.equals("active") && left >= 0) until = left < 3_600_000L ? ", " + Math.max(1, left / 60_000L) + " min left" : ", " + left / 3_600_000L + " h left";
             int col = state.equals("active") ? (left >= 0 && left < 86_400_000L ? Palette.WARN : Palette.TEXT) : Palette.TEXT_DIM;
-            String sentence = switch (s(a, "kind")) { case "HOLD" -> s(a, "grantor") + " lets " + s(a, "grantee") + "'s staff hold its services at " + s(a, "station"); case "PLATFORM_ACCESS" -> s(a, "grantor") + " lets " + s(a, "grantee") + " use its platforms at " + s(a, "station"); default -> s(a, "grantor") + " lets " + s(a, "grantee") + " run over its track"; };
+            String sentence = switch (s(a, "kind")) { case "HOLD" -> s(a, "grantor") + " lets " + s(a, "grantee") + "'s staff hold its services at " + s(a, "station"); case "PLATFORM_ACCESS" -> s(a, "grantor") + " lets " + s(a, "grantee") + " use its platforms at " + s(a, "station"); default -> s(a, "grantor") + " and " + s(a, "grantee") + ": " + s(a, "kind"); };
             note(sentence, col);
             Row r = add(insp, state + until, col);
             if (Jx.bool(a, "canRevoke") && state.equals("active")) tip(btn(r, "Revoke", 46, b -> { var q = req("agreement_revoke"); q.addProperty("id", s(a, "id")); send(q); }), "End this agreement now");
         }
-        if (shown == 0) note("No access arrangements yet. To use another company's station, select it on the map and press Request access. To run over their track, press Request track access.", Palette.TEXT_DIM);
-        if (manage && !snap.has("scope")) tip(btn(add(insp, "", 0), "Request track access", 130, b -> minecraft.setScreen(new AccessRequestForm(this, o))), "Ask another company to let your services run over its track");
+        if (shown == 0) note("No access arrangements yet. To use another company's station, select it on the map and press Request access.", Palette.TEXT_DIM);
     }
 
     private void assetInspector() {

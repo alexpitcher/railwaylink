@@ -213,15 +213,14 @@ public final class AdminActions {
                 int hours = req.has("hours") ? req.get("hours").getAsInt() : 0;
                 if (hours < 0 || hours > 24 * 365) return result(false, "Hours must be between 0 (until revoked) and 8760.");
                 long expires = hours == 0 ? 0 : now + hours * 3_600_000L;
-                AssetRef station = kind.equals("track") ? null : assetOf(v, "station", str(req, "station"));
-                if (!kind.equals("track") && station == null) return result(false, "Choose a station in this dimension.");
+                AssetRef station = assetOf(v, "station", str(req, "station"));
+                if (station == null) return result(false, "Choose a station in this dimension.");
                 var g = switch (kind) {
                     case "hold" -> reg.grantHold(actor, grantor, grantee, station, expires, now);
                     case "platform" -> reg.grantPlatformAccess(actor, grantor, grantee, station, expires, now);
-                    case "track" -> reg.grantTrackAccess(actor, grantor, grantee, v.dimension(), expires, now);
                     default -> null;
                 };
-                if (g == null) return result(false, "Kind must be hold, platform or track.");
+                if (g == null) return result(false, "Kind must be hold or platform.");
                 return switch (g.result()) {
                     case OK -> result(true, "Agreement " + g.id() + " created" + (hours == 0 ? ", until revoked." : " for " + hours + " hours."));
                     case SAME_OPERATOR -> result(false, "An agreement needs two different companies.");
@@ -244,14 +243,11 @@ public final class AdminActions {
                     var so = reg.ownerOf(station);
                     if (so.isEmpty()) return result(false, "Nobody owns that station, so it is open to everyone.");
                     owner = so.get().id();
-                } else if (kind.equals("track")) {
-                    owner = str(req, "owner");
-                    if (reg.get(owner).isEmpty()) return result(false, "No such company.");
-                } else return result(false, "Kind must be platform or track.");
-                var r = reg.requestAccess(actor, requester, owner, kind.equals("track") ? Agreement.Kind.TRACK_ACCESS : Agreement.Kind.PLATFORM_ACCESS, station, v.dimension(), hours, now);
+                } else return result(false, "Kind must be platform.");
+                var r = reg.requestAccess(actor, requester, owner, Agreement.Kind.PLATFORM_ACCESS, station, v.dimension(), hours, now);
                 String ownerName = reg.get(owner).map(o -> o.name()).orElse(owner);
                 return switch (r.result()) {
-                    case OK -> result(true, "Asked " + ownerName + " for " + (kind.equals("track") ? "track" : "station") + " access. They will see it under Access.");
+                    case OK -> result(true, "Asked " + ownerName + " for station access. They will see it under Access.");
                     case ALREADY_PENDING -> result(false, "You already asked " + ownerName + " for that. It is waiting for their answer.");
                     case ALREADY_ACTIVE -> result(false, "You already have that access.");
                     case SAME_OPERATOR -> result(false, "Your own assets never need access.");
