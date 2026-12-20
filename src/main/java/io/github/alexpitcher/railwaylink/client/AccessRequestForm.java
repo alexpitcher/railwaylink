@@ -31,12 +31,15 @@ final class AccessRequestForm extends Screen {
 
     @Override protected void init() {
         int w = Math.min(260, width - 20), x = (width - w) / 2, y = height / 2 - 40;
+        boolean ownerWasOpen = ownerBtn != null && ownerBtn.isOpen(), hoursWasOpen = hoursBtn != null && hoursBtn.isOpen();   // init() runs again on every resize
         var ownerNames = new java.util.ArrayList<String>();
         for (var o : owners) ownerNames.add(o[1]);
         ownerBtn = addRenderableWidget(new Dropdown(x, y, w, 20, "Ask: ", ownerNames.isEmpty() ? java.util.List.of("no other company") : ownerNames, owner, i -> owner = i));
         var hourNames = new java.util.ArrayList<String>();
         for (int hrs : HOURS) hourNames.add(hrs == 0 ? "until revoked" : hrs / 24 + " days");
         hoursBtn = addRenderableWidget(new Dropdown(x, y + 24, w, 20, "For: ", hourNames, hours, i -> hours = i));
+        if (ownerWasOpen) ownerBtn.setOpen(true);
+        if (hoursWasOpen) hoursBtn.setOpen(true);
         sendBtn = addRenderableWidget(Button.builder(Component.literal("Send request"), b -> submit()).bounds(x, y + 52, w / 2 - 2, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Cancel"), b -> onClose()).bounds(x + w / 2 + 2, y + 52, w / 2 - 2, 20).build());
         refresh();

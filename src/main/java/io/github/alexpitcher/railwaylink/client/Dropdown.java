@@ -35,6 +35,8 @@ final class Dropdown extends Button {
     int selected() { return selected; }
     int size() { return options.size(); }
     void close() { open = false; }
+    /** A screen rebuilds its widgets on every resize; it carries an open list over by reopening the new one. */
+    void setOpen(boolean on) { open = on && !options.isEmpty(); scroll = 0; }
     void setSelected(int i) { selected = Math.max(0, Math.min(i, Math.max(0, options.size() - 1))); refreshLabel(); }
 
     private void refreshLabel() {

@@ -34,10 +34,12 @@ final class CompanyForm extends Screen {
         if (existing == null) name.setResponder(t -> { if (id.getValue().isEmpty() || id.getValue().equals(slug(lastName))) { id.setValue(slug(t)); } lastName = t; });
         loadCountries();
         int by = y + 116 + (countries.isEmpty() ? 0 : 26);
+        boolean countryWasOpen = countryBox != null && countryBox.isOpen();   // init() runs again on every resize
         if (!countries.isEmpty()) {
             var names = new java.util.ArrayList<String>();
             for (var c : countries) names.add(c[1]);
             countryBox = addRenderableWidget(new Dropdown(x, y + 112, w, 20, "BorderLink country: ", names, countryIx, i -> { countryTouched = true; countryIx = i; }));
+            if (countryWasOpen) countryBox.setOpen(true);
         }
         for (int i = 0; i < Operator.PALETTE.length; i++) {
             int c = Operator.PALETTE[i];
