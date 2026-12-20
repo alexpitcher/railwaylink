@@ -50,6 +50,7 @@ public class DashboardGameTests {
             {
                 var view = io.github.alexpitcher.railwaylink.console.RailwayConsole.preview(new DashboardService.Viewer(alice, "c", false, dim, opa), "013");
                 if (!view.getString("authority").equals("Alpha Rail") || view.getList("deps", 10).isEmpty() || view.getList("depots", 10).size() != 1) { h.fail("console should show Alpha's depot and departures: " + view); return; }
+                if (view.getCompound("map").getList("pins", 10).isEmpty()) { h.fail("console map should pin the company assets: " + view); return; }
                 if (view.toString().contains("Station Co")) { h.fail("console leaked another company: " + view); return; }
                 if (!io.github.alexpitcher.railwaylink.console.RailwayConsole.mayUse(alice, false, opa, "") || io.github.alexpitcher.railwaylink.console.RailwayConsole.mayUse(bob, false, opa, "")
                         || !io.github.alexpitcher.railwaylink.console.RailwayConsole.mayUse(bob, true, opa, "") || io.github.alexpitcher.railwaylink.console.RailwayConsole.mayUse(alice, false, opa, "wrong-uid")) { h.fail("console access: staff and server admins only, uid must match"); return; }

@@ -65,7 +65,7 @@ public final class ConsoleSettings {
         boolean ok = edit != null && edit.expires() >= p.level().getGameTime() && edit.pos().equals(req.pos()) && edit.desk().equals(req.instance())
                 && p.level().isLoaded(edit.pos()) && p.level().getBlockEntity(edit.pos()) instanceof ConsoleDesk desk
                 && desk.identity().equals(edit.desk()) && desk.scope().equals(edit.oldScope()) && desk.preset().equals(edit.oldLayout())
-                && mayEdit(p, desk) && req.layout().matches("[0-3]{3}")
+                && mayEdit(p, desk) && req.layout().matches("[0-5]{3}")
                 && ServerState.operators().get(req.scope()).isPresent() && RailwayConsole.mayUse(p, req.scope(), "");
         if (!ok) { p.displayClientMessage(Component.translatable("railwaylink.console.expired"), true); return; }
         var desk = (ConsoleDesk) p.level().getBlockEntity(edit.pos());

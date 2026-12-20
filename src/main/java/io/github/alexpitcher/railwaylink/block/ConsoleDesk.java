@@ -25,7 +25,7 @@ public final class ConsoleDesk extends BlockEntity implements ConsoleProvider.St
     private UUID id = UUID.randomUUID();
     private String scope = "";      // the operator id this desk belongs to, or "" when not set up yet
     private String scopeUid = "";   // the never-reused identity of that operator, so a deleted-and-recreated id is not silently inherited
-    private String preset = "012";
+    private String preset = "045";
     private ConsoleSeat seat;
     private ConsoleProvider session;
 
@@ -67,7 +67,7 @@ public final class ConsoleDesk extends BlockEntity implements ConsoleProvider.St
             scope = tag.getString("Scope");
             scopeUid = tag.getString("ScopeUid");
             String layout = tag.getString("Layout");
-            if (layout.matches("[0-3]{3}")) preset = layout;
+            if (layout.matches("[0-5]{3}")) preset = layout;
         }
     }
 
