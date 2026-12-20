@@ -243,6 +243,78 @@ public final class ShowcaseHarness {
         LOG.info("reply anchoring: '{}'", msg);
     }
 
+    /**
+     * #92: a network far bigger than the two-company fixture. SYNTHETIC: the snapshot is the live one with its first company cloned into 14 companies of 8
+     * stations, 5 routes and 3 depots each, so this proves layout and state handling (rows, scrolling, search, state kept across a refresh), not a real MTR network.
+     */
+    private static com.google.gson.JsonObject syntheticLarge(com.google.gson.JsonObject live) {
+        var snap = live.deepCopy();
+        var ops = snap.getAsJsonArray("operators");
+        var template = ops.get(0).getAsJsonObject();
+        var out = new com.google.gson.JsonArray();
+        for (int c = 0; c < 14; c++) {
+            var o = template.deepCopy();
+            o.addProperty("id", "syn" + c); o.addProperty("name", "Synthetic Co " + c); o.addProperty("colour", 0x303030 + c * 0x0B1722 & 0xFFFFFF);
+            for (var kind : new String[][] {{"stations", "8", "Station"}, {"routes", "5", "Route"}, {"depots", "3", "Depot"}}) {
+                var arr = new com.google.gson.JsonArray();
+                var proto = o.getAsJsonArray(kind[0]).size() > 0 ? o.getAsJsonArray(kind[0]).get(0).getAsJsonObject() : null;
+                if (proto == null) { o.add(kind[0], arr); continue; }
+                for (int i = 0; i < Integer.parseInt(kind[1]); i++) {
+                    var e = proto.deepCopy();
+                    e.addProperty("hex", kind[2].toLowerCase().charAt(0) + "syn" + c + "x" + i);
+                    e.addProperty("name", kind[2] + " " + c + "-" + i);
+                    arr.add(e);
+                }
+                o.add(kind[0], arr);
+            }
+            out.add(o);
+        }
+        snap.add("operators", out);
+        return snap;
+    }
+
+    private static com.google.gson.JsonObject snapReply(com.google.gson.JsonObject snapshot) { var r = new com.google.gson.JsonObject(); r.add("snapshot", snapshot); return r; }
+
+    private static com.google.gson.JsonObject LIVE;
+
+    private static void checkLargeNetwork() {
+        var sc = screen();
+        if (sc == null) { failure = "large network: the dashboard is not open"; return; }
+        try {
+            var live = LIVE != null ? LIVE : sc.showcaseLiveSnapshot().deepCopy();
+            if (!live.has("operators") || live.getAsJsonArray("operators").size() == 0) { failure = "large network: no company to clone"; return; }
+            sc.showcaseUpdate(snapReply(syntheticLarge(live)));
+            sc.showcaseExpandAll();
+            int rows = sc.showcaseListRows().size();
+            if (rows < 150) { failure = "large network: expected a long tree, got " + rows + " rows"; return; }
+            if (sc.showcaseListScrollMax() <= 0) { failure = "large network: " + rows + " rows but nothing to scroll"; return; }
+            if (sc.showcaseListScroll(Integer.MAX_VALUE) != sc.showcaseListScrollMax()) { failure = "large network: scroll is not clamped to the end of the list"; return; }
+            sc.showcaseListScroll(0);
+            // search keeps the hierarchy around the hit and hides everything else
+            sc.showcaseSearch("Station 7-3");
+            var hit = sc.showcaseListRows();
+            if (hit.stream().noneMatch(t -> t.contains("Station 7-3"))) { failure = "large network: search did not find Station 7-3: " + hit; return; }
+            if (hit.stream().noneMatch(t -> t.contains("Synthetic Co 7"))) { failure = "large network: the hit lost its company: " + hit; return; }
+            if (hit.stream().anyMatch(t -> t.contains("Station 3-1") || t.contains("Synthetic Co 2"))) { failure = "large network: search left unrelated rows: " + hit; return; }
+            if (hit.size() > 12) { failure = "large network: a one-station search shows " + hit.size() + " rows"; return; }
+            // a server refresh keeps the search, the expansion and the selection
+            sc.showcaseSelect("station", "ssyn7x3");
+            String sel = sc.showcaseSelection();
+            boolean exp = sc.showcaseCompanyExpanded("syn7");
+            var rowsBefore = sc.showcaseListRows();
+            sc.showcaseUpdate(snapReply(syntheticLarge(live)));
+            if (!sc.showcaseSearchText().equals("Station 7-3")) { failure = "large network: a refresh cleared the search: '" + sc.showcaseSearchText() + "'"; return; }
+            if (!sc.showcaseSelection().equals(sel)) { failure = "large network: a refresh changed the selection to " + sc.showcaseSelection(); return; }
+            if (sc.showcaseCompanyExpanded("syn7") != exp) { failure = "large network: a refresh changed a company's expansion"; return; }
+            var rowsAfter = sc.showcaseListRows();
+            if (!rowsAfter.equals(rowsBefore)) { failure = "large network: a refresh changed the filtered list. before=" + rowsBefore + " after=" + rowsAfter; return; }
+            LOG.info("large network: {} rows, search and refresh ok", rows);
+        } catch (Throwable t) {
+            failure = "large network failed: " + t;
+            LOG.error(failure, t);
+        }
+    }
+
     private static void script() {
         job(60, () -> {
             server(() -> { ADMIN = mc().getSingleplayerServer().getPlayerList().getPlayers().get(0).blockPosition().relative(net.minecraft.core.Direction.EAST, 2); level().setBlockAndUpdate(ADMIN, Content.RAILWAY_ADMIN.get().defaultBlockState()); });
@@ -331,6 +403,16 @@ public final class ShowcaseHarness {
         job(10, () -> {});
         job(2, ShowcaseHarness::checkLayersDismissal);
         job(10, () -> {});
+        job(2, () -> { var sc = screen(); if (sc != null) { LIVE = sc.showcaseLiveSnapshot().deepCopy(); sc.showcaseFreeze(true); sc.showcaseUpdate(snapReply(syntheticLarge(LIVE))); sc.showcaseExpandAll(); } });
+        job(20, () -> {});
+        shoot("08e_large_network_synthetic");
+        job(2, () -> { var sc = screen(); if (sc != null) sc.showcaseSearch("Station 7-3"); });
+        job(20, () -> {});
+        shoot("08f_large_network_search_synthetic");
+        job(2, () -> { var sc = screen(); if (sc != null) sc.showcaseSearch(""); });
+        job(2, ShowcaseHarness::checkLargeNetwork);
+        job(10, () -> {});
+        job(2, () -> { var sc = screen(); if (sc != null) { sc.showcaseSearch(""); sc.showcaseFreeze(false); if (LIVE != null) sc.showcaseUpdate(snapReply(LIVE)); } });
         job(2, () -> { screen().showcaseSelect("operator", "blue-line"); screen().showcaseTab("deals"); });
         job(20, () -> {});
         shoot("08c_company_deals");
