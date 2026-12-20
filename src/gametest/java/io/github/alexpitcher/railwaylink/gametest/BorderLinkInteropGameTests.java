@@ -33,8 +33,13 @@ public class BorderLinkInteropGameTests {
             h.fail("BorderLink's API no longer matches what RailwayLink reads: " + e);
             return;
         }
+<<<<<<< HEAD
         try { io.github.alexpitcher.railwaylink.compat.BorderLinkApprovals.verifyContract(server); }
         catch (ReflectiveOperationException | RuntimeException e) { h.fail("BorderLink's public API no longer matches what RailwayLink reads for approvals: " + e); return; }
+=======
+        try { io.github.alexpitcher.railwaylink.compat.BorderLinkAdvisories.verifyContract(server); }
+        catch (ReflectiveOperationException | RuntimeException e) { h.fail("BorderLink's public API no longer matches what RailwayLink reads for advisories: " + e); return; }
+>>>>>>> origin/main
         dir.all(server);
         dir.borders(server, "minecraft:overworld", 64);
         h.succeed();

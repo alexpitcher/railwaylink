@@ -100,6 +100,36 @@ public enum Lang {
         };
     }
 
+    public String borderClosed(String from, String to) {
+        return switch (this) {
+            case EN -> "Attention please. The border crossing from " + from + " to " + to + " is closed.";
+            case FR -> "Votre attention, s'il vous plaît. Le poste frontière de " + from + " vers " + to + " est fermé.";
+            case DE -> "Achtung bitte. Der Grenzübergang von " + from + " nach " + to + " ist geschlossen.";
+            case ES -> "Atención, por favor. El paso fronterizo de " + from + " a " + to + " está cerrado.";
+            case RU -> "Внимание! Пограничный переход из " + from + " в " + to + " закрыт.";
+        };
+    }
+
+    public String borderMaintenance(String from, String to) {
+        return switch (this) {
+            case EN -> "Attention please. The border crossing from " + from + " to " + to + " is out of service for maintenance.";
+            case FR -> "Votre attention, s'il vous plaît. Le poste frontière de " + from + " vers " + to + " est hors service pour maintenance.";
+            case DE -> "Achtung bitte. Der Grenzübergang von " + from + " nach " + to + " ist wegen Wartungsarbeiten außer Betrieb.";
+            case ES -> "Atención, por favor. El paso fronterizo de " + from + " a " + to + " está fuera de servicio por mantenimiento.";
+            case RU -> "Внимание! Пограничный переход из " + from + " в " + to + " не работает из-за технического обслуживания.";
+        };
+    }
+
+    public String borderReopened(String from, String to) {
+        return switch (this) {
+            case EN -> "The border crossing from " + from + " to " + to + " has reopened.";
+            case FR -> "Le poste frontière de " + from + " vers " + to + " est de nouveau ouvert.";
+            case DE -> "Der Grenzübergang von " + from + " nach " + to + " ist wieder geöffnet.";
+            case ES -> "El paso fronterizo de " + from + " a " + to + " ha vuelto a abrirse.";
+            case RU -> "Пограничный переход из " + from + " в " + to + " снова открыт.";
+        };
+    }
+
     String terminatesHere() {
         return switch (this) {
             case EN -> "This train terminates here.";
