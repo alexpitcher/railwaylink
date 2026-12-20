@@ -142,6 +142,9 @@ public final class DashboardScreen extends Screen {
     /** Showcase: on narrow screens the map and the details are alternate views; show the map (the Layers menu lives there). */
     public void showcaseMapView(boolean map) { showDetails = !map; rebuild(); }
     public void showcaseTab(String t) { tab = t; insp.scroll = 0; rebuild(); }
+    /** Showcase (#148): the bottom edge of the country selector, or -1 when it is not shown, and the top edge of the company list. */
+    public int showcaseSelectorBottom() { for (var w : children()) if (w instanceof Button b && b.getMessage().getString().startsWith("Country:")) return b.getY() + b.getHeight(); return -1; }
+    public int showcaseListTop() { return list.y; }
     public void showcaseCountry(String c) { countryScope = c; list.scroll = 0; rebuild(); }
     public void showcaseOpenCompanyForm() { minecraft.setScreen(new CompanyForm(this, null)); }
 
@@ -196,8 +199,8 @@ public final class DashboardScreen extends Screen {
         search = new EditBox(font, MARGIN, TOP, sideW, 18, Component.literal("Search"));
         search.setHint(Component.literal(sideW < 150 ? "Search" : "Search companies, depots, stations").withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
         search.setResponder(t -> { list.scroll = 0; rebuild(); });
-        int selector = scopes().size() > 1 ? 22 : 0;
-        list.x = MARGIN + 2; list.y = TOP + 24 + selector; list.w = sideW - 6; list.h = height - BOTTOM - 6 - list.y - 24;
+        list.x = MARGIN + 2; list.w = sideW - 6;
+        placeList();
         mapX = MARGIN + sideW + MARGIN;
         mapW = (wide ? width - MARGIN - rightW - MARGIN : width - MARGIN) - mapX;
         mapY = TOP; mapH = height - BOTTOM - 6 - TOP;
@@ -232,6 +235,13 @@ public final class DashboardScreen extends Screen {
 
     private Row add(Pane p, String text, int colour) { Row r = new Row(text, colour, -1, null, false, false); p.rows.add(r); return r; }
     private Row head(Pane p, String text) { Row r = new Row(text.toUpperCase(Locale.ROOT), Palette.TEXT_DIM, -1, null, false, true); p.rows.add(r); return r; }
+
+    /** The list starts below the country selector when there is one. The selector appears when a refresh brings a second country, long after init(), so this runs on every rebuild. */
+    private void placeList() {
+        int selector = scopes().size() > 1 ? 22 : 0;
+        list.y = TOP + 24 + selector;
+        list.h = Math.max(ROW, height - BOTTOM - 6 - list.y - 24);
+    }
 
     private void rebuild() {
         clearWidgets();
