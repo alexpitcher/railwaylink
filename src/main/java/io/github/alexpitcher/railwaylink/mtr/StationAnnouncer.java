@@ -37,9 +37,7 @@ public final class StationAnnouncer {
     }
 
     /** The name of the company that owns this station, or null if nobody does. */
-    static io.github.alexpitcher.railwaylink.core.announce.Lang stationLang(String dim, long stationId) {
-        return io.github.alexpitcher.railwaylink.core.announce.Lang.of(io.github.alexpitcher.railwaylink.ServerState.operators().languageOf(new io.github.alexpitcher.railwaylink.core.operator.AssetRef(io.github.alexpitcher.railwaylink.core.operator.AssetRef.Kind.STATION, dim, stationId)));
-    }
+    static io.github.alexpitcher.railwaylink.core.announce.Lang stationLang(String dim, long stationId) { return StationLanguage.of(dim, stationId).lang(); }
 
     private static String stationOperator(String dim, long stationId) {
         return io.github.alexpitcher.railwaylink.ServerState.operators().ownerOf(new io.github.alexpitcher.railwaylink.core.operator.AssetRef(io.github.alexpitcher.railwaylink.core.operator.AssetRef.Kind.STATION, dim, stationId))

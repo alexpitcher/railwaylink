@@ -7,7 +7,7 @@ import java.util.Locale;
  * nothing is added that the service data does not support.
  */
 public enum Lang {
-    EN("en", "English"), FR("fr", "Français"), DE("de", "Deutsch"), ES("es", "Español");
+    EN("en", "English"), FR("fr", "Français"), DE("de", "Deutsch"), ES("es", "Español"), RU("ru", "Русский");
 
     private final String code, label;
     Lang(String code, String label) { this.code = code; this.label = label; }
@@ -20,6 +20,12 @@ public enum Lang {
         return EN;
     }
 
+    /** The first of a country's languages (BorderLink lists them in order) that this mod can write announcements in; null when it supports none. */
+    public static Lang firstSupported(java.util.List<String> countryLanguages) {
+        if (countryLanguages != null) for (String c : countryLanguages) for (Lang l : values()) if (l.code.equalsIgnoreCase(c)) return l;
+        return null;
+    }
+
     public Lang next() { return values()[(ordinal() + 1) % values().length]; }
 
     String held(String st) {
@@ -28,6 +34,7 @@ public enum Lang {
             case FR -> "Votre attention, s'il vous plaît. Un train desservant " + st + " est retenu et partira en retard. Nous nous excusons pour ce retard.";
             case DE -> "Achtung bitte. Ein Zug mit Halt in " + st + " wird zurückgehalten und fährt verspätet ab. Wir bitten um Entschuldigung.";
             case ES -> "Atención, por favor. Un tren con parada en " + st + " está retenido y saldrá con retraso. Disculpen las molestias.";
+            case RU -> "Внимание! Поезд с остановкой на станции " + st + " задерживается и отправится с опозданием. Приносим извинения за задержку.";
         };
     }
 
@@ -37,6 +44,7 @@ public enum Lang {
             case FR -> "Un train en retard desservant " + st + " part maintenant" + late + ".";
             case DE -> "Ein verspäteter Zug mit Halt in " + st + " fährt jetzt ab" + late + ".";
             case ES -> "Un tren con retraso con parada en " + st + " sale ahora" + late + ".";
+            case RU -> "Задержанный поезд с остановкой на станции " + st + " отправляется" + late + ".";
         };
     }
 
@@ -46,6 +54,7 @@ public enum Lang {
             case FR -> "Votre attention, s'il vous plaît. Un train desservant " + st + " est supprimé. Nous nous excusons pour la gêne occasionnée.";
             case DE -> "Achtung bitte. Ein Zug mit Halt in " + st + " fällt aus. Wir bitten um Entschuldigung.";
             case ES -> "Atención, por favor. Un tren con parada en " + st + " ha sido cancelado. Disculpen las molestias.";
+            case RU -> "Внимание! Поезд с остановкой на станции " + st + " отменён. Приносим извинения за неудобства.";
         };
     }
 
@@ -55,6 +64,7 @@ public enum Lang {
             case FR -> "Votre attention, s'il vous plaît. Un train desservant " + st + " ne peut pas partir pour le moment.";
             case DE -> "Achtung bitte. Ein Zug mit Halt in " + st + " kann derzeit nicht abfahren.";
             case ES -> "Atención, por favor. Un tren con parada en " + st + " no puede salir por el momento.";
+            case RU -> "Внимание! Поезд с остановкой на станции " + st + " пока не может отправиться.";
         };
     }
 
@@ -64,6 +74,7 @@ public enum Lang {
             case FR -> ", avec moins d'une minute de retard";
             case DE -> ", weniger als eine Minute verspätet";
             case ES -> ", con menos de un minuto de retraso";
+            case RU -> ", с опозданием менее минуты";
         };
     }
 
@@ -73,6 +84,7 @@ public enum Lang {
             case FR -> ", avec environ " + m + (m == 1 ? " minute" : " minutes") + " de retard";
             case DE -> ", etwa " + m + (m == 1 ? " Minute" : " Minuten") + " verspätet";
             case ES -> ", con unos " + m + (m == 1 ? " minuto" : " minutos") + " de retraso";
+            case RU -> ", с опозданием около " + m + " мин.";
         };
     }
 
@@ -84,6 +96,7 @@ public enum Lang {
             case FR -> "Le train " + (r ? route + " " : "") + (d ? "vers " + dest + " " : "") + "arrive" + (p ? " voie " + platform : "") + ".";
             case DE -> "Der Zug " + (r ? route + " " : "") + (d ? "nach " + dest + " " : "") + "fährt ein" + (p ? " auf Gleis " + platform : "") + ".";
             case ES -> "El tren " + (r ? route + " " : "") + (d ? "a " + dest + " " : "") + "está llegando" + (p ? " a la vía " + platform : "") + ".";
+            case RU -> "Поезд " + (r ? route + " " : "") + (d ? "до станции " + dest + " " : "") + "прибывает" + (p ? " на путь " + platform : "") + ".";
         };
     }
 
@@ -93,6 +106,7 @@ public enum Lang {
             case FR -> "Ce train termine son parcours ici.";
             case DE -> "Dieser Zug endet hier.";
             case ES -> "Este tren termina aquí.";
+            case RU -> "Этот поезд дальше не идёт.";
         };
     }
 }

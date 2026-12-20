@@ -14,7 +14,7 @@ public final class RouteCountries {
     public static final int STEP = 32, MAX_SAMPLES = 512;
 
     public record Rect(String country, int minX, int minZ, int maxX, int maxZ) {
-        boolean contains(int x, int z) { return x >= minX && x <= maxX && z >= minZ && z <= maxZ; }
+        public boolean contains(int x, int z) { return x >= minX && x <= maxX && z >= minZ && z <= maxZ; }
     }
 
     public enum Kind { DOMESTIC, INTERNATIONAL, UNKNOWN }

@@ -36,6 +36,15 @@ class LangTest {
         assertEquals(Lang.EN, l);
     }
 
+    @Test void aCountrysLanguageListPicksTheFirstOneSupportedAndNeverGuesses() {
+        assertEquals(Lang.RU, Lang.firstSupported(List.of("ru")));
+        assertEquals(Lang.FR, Lang.firstSupported(List.of("xx", "fr", "de")), "the country's own order, skipping unsupported");
+        assertNull(Lang.firstSupported(List.of("ja")), "no supported language: the caller falls back to English, not a guess");
+        assertNull(Lang.firstSupported(List.of()));
+        assertNull(Lang.firstSupported(null));
+        assertEquals(Lang.EN, Lang.firstSupported(List.of("EN")), "codes compare ignoring case");
+    }
+
     @Test void arrivalCallsAreWordedInTheStationsLanguage() {
         var a = new Arrival("", "Red", "Beta", "2", 20, true, false, 10, 1, 1, 1);
         assertEquals(List.of("Der Zug Red nach Beta fährt ein auf Gleis 2."), ArrivalAnnouncements.due(List.of(a), new HashSet<>(), Lang.DE));

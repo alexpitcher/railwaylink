@@ -16,7 +16,9 @@ import net.minecraft.server.level.ServerPlayer;
  * BorderLink data. Call on the server thread.
  */
 public final class BorderLinkCountries {
-    public record Country(String id, String name, int colour) {}
+    public record Country(String id, String name, int colour, List<String> languages) {
+        public Country(String id, String name, int colour) { this(id, name, colour, List.of()); }
+    }
 
     /** One rectangle of a country's territory in a Minecraft dimension id such as minecraft:overworld. */
     public record Border(String country, int minX, int minZ, int maxX, int maxZ) {}
@@ -34,6 +36,15 @@ public final class BorderLinkCountries {
         default Territory territory(MinecraftServer server, String minecraftDimension) { return new Territory(true, borders(server, minecraftDimension, Integer.MAX_VALUE)); }
         /** Countries this player may administer in BorderLink (all of them for a BorderLink administrator). */
         Set<String> administeredBy(ServerPlayer player);
+    }
+
+    /** The language codes BorderLink gives a country, in its order; none when this BorderLink does not say (never guessed). */
+    private static List<String> languagesOf(Object country) {
+        try {
+            var out = new ArrayList<String>();
+            for (Object l : (List<?>) country.getClass().getMethod("languages").invoke(country)) out.add(String.valueOf(l).toLowerCase(java.util.Locale.ROOT));
+            return List.copyOf(out);
+        } catch (ReflectiveOperationException | RuntimeException e) { return List.of(); }
     }
 
     private static volatile Directory directory = new Reflective();
@@ -94,7 +105,7 @@ public final class BorderLinkCountries {
                 Map<?, ?> countries = (Map<?, ?>) defs.getClass().getMethod("countries").invoke(defs);
                 List<Country> out = new ArrayList<>();
                 for (Object c : countries.values()) {
-                    out.add(new Country((String) c.getClass().getMethod("id").invoke(c), (String) c.getClass().getMethod("displayName").invoke(c), (Integer) c.getClass().getMethod("colour").invoke(c)));
+                    out.add(new Country((String) c.getClass().getMethod("id").invoke(c), (String) c.getClass().getMethod("displayName").invoke(c), (Integer) c.getClass().getMethod("colour").invoke(c), languagesOf(c)));
                 }
                 out.sort((a, b) -> a.name().compareToIgnoreCase(b.name()));
                 return out;
