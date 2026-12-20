@@ -400,6 +400,8 @@ public final class ShowcaseHarness {
         LOG.info("departure actions: {} rows match their state", rows.size());
     }
 
+    private static boolean adminViewWas;
+
     private static void script() {
         job(60, () -> {
             server(() -> { ADMIN = mc().getSingleplayerServer().getPlayerList().getPlayers().get(0).blockPosition().relative(net.minecraft.core.Direction.EAST, 2); level().setBlockAndUpdate(ADMIN, Content.RAILWAY_ADMIN.get().defaultBlockState()); });
@@ -421,6 +423,18 @@ public final class ShowcaseHarness {
         job(2, () -> act("{\"type\":\"operator_create\",\"id\":\"red-line\",\"name\":\"Red Express\",\"colour\":" + 0xE5484D + "}"));
         job(60, () -> {});
         shoot("03_companies_created");
+        // Without BorderLink there are no countries: no selector is drawn, even for a server admin with Admin view on (who used to get "Country: All")
+        job(2, () -> { var sc = screen(); if (sc != null) adminViewWas = sc.showcaseAdminView(true); });
+        job(40, () -> {});
+        job(2, () -> {
+            var sc = screen();
+            if (sc == null) { failure = "country selector: the dashboard is not open"; return; }
+            if (sc.showcaseCountrySelectorShown()) failure = "country selector: shown with BorderLink absent (Admin view on)";
+            else if (!sc.showcaseCountryScope().isEmpty()) failure = "country selector: a country scope is active with BorderLink absent: " + sc.showcaseCountryScope();
+        });
+        shoot("03b_no_country_selector_without_borderlink");
+        job(2, () -> { var sc = screen(); if (sc != null) sc.showcaseAdminView(adminViewWas); });
+        job(40, () -> {});
         job(2, () -> server(() -> {
             var reg = io.github.alexpitcher.railwaylink.ServerState.operators();
             String dim = fixture.sim.dimension;
