@@ -321,8 +321,12 @@ public final class DashboardScreen extends Screen {
             shown++;
             boolean open = expanded.contains(opKey) || searching();
             Row r = new Row((open ? "v " : "> ") + name, Palette.TEXT, colour, () -> { boolean was = expanded.contains(opKey); selectOperator(id, false); if (was) expanded.remove(opKey); else expanded.add(opKey); rebuild(); }, selKind.equals("operator") && selId.equals(id), false);
-            { int n = 0; for (var gg : groups) n += gg.size(); r.right(String.valueOf(n)); }
             list.rows.add(r);
+            {
+                int ns = groups[0].size(), nr = groups[1].size(), nd = groups[2].size();
+                String sub = "    " + ns + (ns == 1 ? " station, " : " stations, ") + nr + (nr == 1 ? " route, " : " routes, ") + nd + (nd == 1 ? " depot" : " depots") + (o.has("countryName") ? "  |  " + s(o, "countryName") : "");
+                list.rows.add(new Row(sub, Palette.TEXT_DIM, -1, r.click, r.selected, false));
+            }
             if (!open) continue;
             String[] kinds = {"station", "route", "depot"}, titles = {"Stations", "Routes", "Depots"};
             for (int k = 0; k < 3; k++) {
@@ -748,8 +752,8 @@ public final class DashboardScreen extends Screen {
         }
         // BorderLink-style frame furniture: axis labels on the grid, a scale bar, the world position under the cursor, and a hover read-out
         if (showGrid && mapW > 160) {
-            for (long x = x0; x <= x1; x += step) { int sx = (int) view.toScreenX(x); if (sx > mapX + 30 && sx < mapX + mapW - 30) g.drawString(font, String.valueOf(x), sx + 2, mapY + 14, Palette.TEXT_DIM, false); }
-            for (long z = z0; z <= z1; z += step) { int sy = (int) view.toScreenY(z); if (sy > mapY + 30 && sy < mapY + mapH - 12) g.drawString(font, String.valueOf(z), mapX + 3, sy - 10, Palette.TEXT_DIM, false); }
+            for (long x = x0; x <= x1; x += step) { int sx = (int) view.toScreenX(x); if (sx > mapX + 40 && sx < mapX + mapW - 30) g.drawString(font, String.valueOf(x), sx + 2, mapY + 24, Palette.TEXT_DIM, false); }
+            for (long z = z0; z <= z1; z += step) { int sy = (int) view.toScreenY(z); if (sy > mapY + 36 && sy < mapY + mapH - 24) g.drawString(font, String.valueOf(z), mapX + 3, sy - 10, Palette.TEXT_DIM, false); }
         }
         boolean over = mx >= mapX && mx < mapX + mapW && my >= mapY && my < mapY + mapH;
         if (over) {
@@ -760,8 +764,8 @@ public final class DashboardScreen extends Screen {
         }
         if (mapW > 200) {
             long bar = view.gridStep(64); int bw = (int) Math.max(8, view.toScreenX(bar) - view.toScreenX(0));
-            int bx = mapX + mapW - 92 - bw - 12, by = mapY + mapH - 18;
-            if (bx > mapX + 140) {
+            int bx = mapX + 8, by = mapY + mapH - 12;
+            if (bw < mapW - 120) {
                 g.fill(bx, by + 6, bx + bw, by + 8, Palette.TEXT); g.fill(bx, by + 2, bx + 1, by + 8, Palette.TEXT); g.fill(bx + bw - 1, by + 2, bx + bw, by + 8, Palette.TEXT);
                 g.drawString(font, bar + " m", bx, by - 8, Palette.TEXT, false);
             }
@@ -853,7 +857,7 @@ public final class DashboardScreen extends Screen {
     @Override public void render(GuiGraphics g, int mx, int my, float pt) {
         renderBackground(g);
         g.fill(0, 0, width, height, 0xC0101418);
-        g.drawString(font, title, width / 2 - font.width(title) / 2, 8, Palette.TEXT);
+        g.drawString(font, title, MARGIN + 5, 8, Palette.TEXT);
         if (wide || !showDetails) drawMap(g, mx, my);
         list.draw(g, mx, my);
         if (wide || showDetails) insp.draw(g, mx, my);
