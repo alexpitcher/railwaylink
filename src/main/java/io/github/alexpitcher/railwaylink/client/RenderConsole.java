@@ -399,7 +399,7 @@ public final class RenderConsole implements BlockEntityRenderer<ConsoleDesk> {
         float z = 0;
         for (Rect r : page.rects) {
             DisplayPlane.rect(vc, m, r.x, r.y, r.x + r.w, r.y + r.h, z, r.color, LIGHT);
-            z += .0004F;
+            z = Math.min(z + .0004F, .055F);   // later rectangles draw over earlier ones at equal depth; a busy screen (a map) must never climb above the text plane at .06
         }
         for (Text line : page.text) text(m, buffers, line);
     }
