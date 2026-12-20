@@ -230,7 +230,7 @@ public final class DashboardScreen extends Screen {
             Row r = insp.rows.get(i), nx = insp.rows.get(i + 1);
             if (!r.text.startsWith("Siding ") || !nx.text.isEmpty() || nx.buttons.isEmpty()) continue;
             var names = new ArrayList<String>(); for (Button b : nx.buttons) names.add(b.getMessage().getString());
-            out.add(r.text.substring(r.text.lastIndexOf("  ") + 2).trim() + ": " + String.join(", ", names));
+            out.add((r.text.contains("  ") ? r.text.substring(r.text.lastIndexOf("  ") + 2).trim() : "scheduled") + ": " + String.join(", ", names));   // the default state is not spelled out
         }
         return out;
     }
@@ -1124,7 +1124,7 @@ public final class DashboardScreen extends Screen {
         for (JsonElement e : arr(d, "services")) {
             var sv = e.getAsJsonObject();
             String st = s(sv, "state");
-            add(insp, "Siding " + ji(sv, "siding") + " #" + ji(sv, "index") + "  " + st, st.equals("cancelled") ? Palette.BAD : st.startsWith("hold") ? Palette.WARN : Palette.TEXT).right("in " + seconds(jl(sv, "inSeconds")));
+            add(insp, "Siding " + ji(sv, "siding") + " #" + ji(sv, "index") + (st.equals("scheduled") ? "" : "  " + st), st.equals("cancelled") ? Palette.BAD : st.startsWith("hold") ? Palette.WARN : Palette.TEXT).right("in " + seconds(jl(sv, "inSeconds")));
             Row r = add(insp, "", 0);
             // only what can apply to this departure now: a scheduled one can be held or cancelled, a held one released or cancelled, a cancelled one reinstated
             if (st.equals("cancelled")) { if (!visiting) tip(btn(r, "Reinstate", 54, b -> service(d, "reinstate", sv)), "Put this departure back on the timetable"); }
