@@ -174,6 +174,21 @@ public final class MtrNetwork {
         }).orElse(List.of());
     }
 
+    /** A running vehicle's own route (MTR says which), whether it stands at a platform with its doors open, and what to call it. */
+    public record RunningVehicle(long depotId, long sidingId, long vehicleId, long routeId, boolean atPlatformDoorsOpen, long departureIndex) {}
+
+    public static List<RunningVehicle> runningVehicles(String dimension) {
+        return query(dimension, sim -> {
+            List<RunningVehicle> out = new ArrayList<>();
+            for (Depot d : sim.depots) for (Siding s : d.savedRails) for (var v : DataAccess.vehiclesOf(s)) {
+                if (!v.getIsOnRoute()) continue;
+                var x = v.vehicleExtraData;
+                out.add(new RunningVehicle(d.getId(), s.getId(), v.getId(), x.getThisRouteId(), !v.isMoving() && x.getThisPlatformId() != 0 && x.getDoorMultiplier() != 0, v.getDepartureIndex()));
+            }
+            return out;
+        }).orElse(List.of());
+    }
+
     /** One depot with the routes it runs and its sidings: what decides which route a departure of it can be. */
     public record DepotRoutes(long depotId, List<Long> routeIds, List<Long> sidingIds) {}
 

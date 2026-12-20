@@ -133,4 +133,44 @@ public class CountryApprovalGameTests {
             }
         });
     }
+
+    @GameTest(template = "empty", batch = "country-approvals-halt", timeoutTicks = 800_000)
+    public static void aRunningServiceIsStoppedOnlyAtAPlatformWhenItsApprovalIsMissing(GameTestHelper h) {
+        var server = h.getLevel().getServer();
+        AdminActions.SERVER.set(() -> server);
+        TwoOperatorFixture.build(h, f -> {
+            var fake = new FakeApprovals();
+            String dim = f.sim.dimension;
+            var stops = MtrNetwork.routeStops(dim, f.alphaRoute.getId(), 64);
+            int[] first = stops.get(0), last = stops.get(stops.size() - 1);
+            int mx = (first[0] + last[0]) / 2, mz = (first[1] + last[1]) / 2;
+            BorderLinkCountries.directory(new BorderLinkCountries.Directory() {
+                public boolean available() { return true; }
+                public List<BorderLinkCountries.Country> all(MinecraftServer s) { return List.of(new BorderLinkCountries.Country("uk", "United Kingdom", 1), new BorderLinkCountries.Country("fr", "France", 2)); }
+                public Set<String> administeredBy(ServerPlayer p) { return Set.of(); }
+                @Override public List<BorderLinkCountries.Border> borders(MinecraftServer s, String d, int limit) {
+                    return List.of(new BorderLinkCountries.Border("uk", Math.min(first[0], mx) - 4, Math.min(first[1], mz) - 4, Math.max(first[0], mx) + 4, Math.max(first[1], mz) + 4),
+                            new BorderLinkCountries.Border("fr", Math.min(last[0], mx) - 4, Math.min(last[1], mz) - 4, Math.max(last[0], mx) + 4, Math.max(last[1], mz) + 4));
+                }
+            });
+            BorderLinkApprovals.source(fake);
+            // nothing approved: deploy puts trains on the line; one is removed only once it stands at a platform with its doors open
+            long did = -1;
+            for (var d : f.sim.depots) if (d.getName().equals(f.alphaDepot)) did = d.getId();
+            var admin = server.createCommandSourceStack();
+            try { server.getCommands().getDispatcher().execute("railwaylink depot deploy \"" + f.alphaDepot + "\"", admin); }
+            catch (com.mojang.brigadier.exceptions.CommandSyntaxException e) { h.fail("deploy refused: " + e.getMessage()); return; }
+            final long depotId = did;
+            io.github.alexpitcher.railwaylink.mtr.BorderEnforcement.refresh(server);
+            h.succeedWhen(() -> {
+                io.github.alexpitcher.railwaylink.mtr.BorderEnforcement.refresh(server);
+                int before = (int) MtrNetwork.runningVehicles(dim).stream().filter(v -> v.depotId() == depotId).count();
+                int atPlatform = (int) MtrNetwork.runningVehicles(dim).stream().filter(v -> v.depotId() == depotId && v.atPlatformDoorsOpen()).count();
+                int removed = io.github.alexpitcher.railwaylink.mtr.BorderEnforcement.haltAtStations(server);
+                if (before == 0) throw new net.minecraft.gametest.framework.GameTestAssertException("no running vehicle yet");
+                if (atPlatform == 0 && removed == 0) throw new net.minecraft.gametest.framework.GameTestAssertException("no vehicle is standing at a platform yet");
+                if (removed == 0) throw new net.minecraft.gametest.framework.GameTestAssertException("a vehicle at a platform has not been removed yet");
+            });
+        });
+    }
 }

@@ -20,13 +20,14 @@ import net.minecraftforge.fml.common.Mod;
 public final class BorderEnforcement {
     private static volatile Set<String> blockedSidings = Set.of();    // "dimension:sidingId", read from MTR's simulator thread
     private static volatile Set<String> blockedRoutes = Set.of();     // "dimension:routeId": international, uncleared, and enforceable
+    private static volatile Set<String> unclearedRoutes = Set.of();  // "dimension:routeId": international and not cleared, wherever it runs from
     private static volatile Set<String> unenforceable = Set.of();     // "dimension:routeId": international, uncleared, but run from a depot with several routes
 
     private static final Set<String> KNOWN = new HashSet<>();     // "dimension:routeId" of international routes asked about, to notice one that has been deleted
 
     private BorderEnforcement() {}
 
-    public static void reset() { blockedSidings = Set.of(); blockedRoutes = Set.of(); unenforceable = Set.of(); KNOWN.clear(); }
+    public static void reset() { blockedSidings = Set.of(); blockedRoutes = Set.of(); unenforceable = Set.of(); unclearedRoutes = Set.of(); KNOWN.clear(); }
 
     /** Whether this siding's departures are being held back for want of a country's approval. Cheap and safe from the simulator thread. */
     public static boolean blocked(String dim, long sidingId) { var b = blockedSidings; return !b.isEmpty() && b.contains(dim + ":" + sidingId); }
@@ -39,30 +40,50 @@ public final class BorderEnforcement {
     public static void onTick(TickEvent.ServerTickEvent t) {
         if (t.phase != TickEvent.Phase.END || t.getServer() == null || t.getServer().getTickCount() % 40 != 23) return;
         refresh(t.getServer());
+        haltAtStations(t.getServer());
     }
 
     /** Re-reads which routes are international and uncleared. Public for the GameTest. */
     public static void refresh(net.minecraft.server.MinecraftServer server) {
         var src = BorderLinkApprovals.source();
         if (!NoticeDelivery.ENFORCE_APPROVALS.get() || !src.available()) { reset(); return; }
-        Set<String> sidings = new HashSet<>(), routes = new HashSet<>(), notEnforceable = new HashSet<>();
+        Set<String> sidings = new HashSet<>(), routes = new HashSet<>(), notEnforceable = new HashSet<>(), uncleared = new HashSet<>();
         for (String dim : MtrNetwork.dimensions()) {
             forgetDeleted(server, src, dim);
             var scope = new RouteScope(dim);
             var cache = new java.util.HashMap<Long, Boolean>();   // route -> international and not cleared
             for (var d : MtrNetwork.depotRoutes(dim)) {
                 for (long routeId : d.routeIds()) {
-                    boolean uncleared = cache.computeIfAbsent(routeId, r -> {
+                    boolean isUncleared = cache.computeIfAbsent(routeId, r -> {
                         var required = scope.requiredCountries(r);
                         return required != null && !src.cleared(server, RouteScope.serviceId(dim, r), required);
                     });
-                    if (!uncleared) continue;
+                    if (!isUncleared) continue;
+                    uncleared.add(dim + ":" + routeId);
                     if (d.routeIds().size() == 1) { for (long s : d.sidingIds()) sidings.add(dim + ":" + s); routes.add(dim + ":" + routeId); }
                     else notEnforceable.add(dim + ":" + routeId);
                 }
             }
         }
-        blockedSidings = Set.copyOf(sidings); blockedRoutes = Set.copyOf(routes); unenforceable = Set.copyOf(notEnforceable);
+        blockedSidings = Set.copyOf(sidings); blockedRoutes = Set.copyOf(routes); unclearedRoutes = Set.copyOf(uncleared); unenforceable = Set.copyOf(notEnforceable);
+    }
+
+    /**
+     * ADR 0016: a country that withdraws (or never gave) its approval may stop a running service, but only where passengers can get off, never between
+     * stations. A running vehicle is removed only while it stands at a platform with its doors open, and only when its own route (which MTR reports for
+     * each vehicle, even from a many-route depot) is international and not cleared. Public for the GameTest.
+     */
+    public static int haltAtStations(net.minecraft.server.MinecraftServer server) {
+        var routes = unclearedRoutes;
+        if (routes.isEmpty()) return 0;
+        int[] removed = {0};
+        for (String dim : MtrNetwork.dimensions()) {
+            for (var v : MtrNetwork.runningVehicles(dim)) {
+                if (!v.atPlatformDoorsOpen() || !routes.contains(dim + ":" + v.routeId())) continue;
+                MtrNetwork.withdrawVehicleById(dim, v.depotId(), v.sidingId(), v.vehicleId(), "BorderLink approvals", n -> removed[0] += n);
+            }
+        }
+        return removed[0];
     }
 
     /** A route that was international and has since been deleted: its approvals are no longer anyone's, so BorderLink is told to drop them. Only when routes can be read at all. */
