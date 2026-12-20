@@ -96,10 +96,39 @@ public final class OperatorRegistry {
         return Result.OK;
     }
 
+    /** An agreement that ended because the station it names stopped belonging to its owner (not because anyone revoked it or it ran out). */
+    public record EndedGrant(Agreement agreement, String reason) {}
+
+    private final List<EndedGrant> ended = new ArrayList<>();
+
+    /** The agreements ended by a change of station ownership since the last call, once, so staff of both companies can be told. */
+    public synchronized List<EndedGrant> drainEnded() { var out = List.copyOf(ended); ended.clear(); return out; }
+
+    /**
+     * A station that stops belonging to its owner (unassigned, deleted in MTR) takes every permission given about it with it: a platform or hold
+     * agreement naming it is revoked (kept in the list as history, and in the audit trail) and a pending request for it is cancelled. Whoever
+     * owns the station next, including the same company again, needs a fresh agreement. Agreements about other stations are untouched.
+     */
+    private void retireStationAccess(String actor, AssetRef asset, String reason, long now) {
+        if (asset.kind() != AssetRef.Kind.STATION) return;
+        for (int i = 0; i < agreements.size(); i++) {
+            Agreement a = agreements.get(i);
+            if (a.revoked() || !a.station().equals(asset)) continue;
+            agreements.set(i, a.withRevoked());
+            ended.add(new EndedGrant(a, reason));
+            record(now, actor, "revoke", a.id() + " (" + reason + ")");
+        }
+        for (AccessRequest q : List.copyOf(requests)) {
+            if (!q.target().equals(asset)) continue;
+            requests.remove(q);
+            record(now, actor, "cancel-request", q.id() + " (" + reason + ")");
+        }
+    }
+
     /** An asset MTR no longer has stops being owned, so a later asset that reuses its id (rails are keyed by their end points) starts unowned. */
     public synchronized boolean forget(String actor, AssetRef asset, long now) {
         boolean any = false;
-        for (Operator o : operators.values()) if (o.assets.remove(asset)) { any = true; record(now, actor, "forget", o.id() + " " + asset + " no longer exists"); }
+        for (Operator o : operators.values()) if (o.assets.remove(asset)) { any = true; record(now, actor, "forget", o.id() + " " + asset + " no longer exists"); retireStationAccess(actor, asset, "the station no longer exists", now); }
         return any;
     }
 
@@ -115,6 +144,7 @@ public final class OperatorRegistry {
         if (op == null) return Result.UNKNOWN_OPERATOR;
         if (!op.assets.remove(asset)) return Result.NOT_ASSIGNED;
         record(now, actor, "unassign", id + " " + asset);
+        retireStationAccess(actor, asset, "the station is no longer " + id + "'s", now);
         return Result.OK;
     }
 
