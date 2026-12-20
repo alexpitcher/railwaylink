@@ -1144,6 +1144,10 @@ public final class DashboardScreen extends Screen {
         Row r = add(insp, "Language:", Palette.TEXT_DIM);
         if (Jx.bool(sj, "canSetLanguage")) tip(btn(r, lang.label(), 80, b -> { var q = req("station_language"); q.addProperty("a", selId); q.addProperty("lang", lang.next().code()); send(q); }), "The language of this station's text announcements. Press to change.");
         else add(insp, "  " + lang.label(), Palette.TEXT);
+        if (Jx.bool(sj, "canSetLanguage") && s(sj, "languageFrom").equals("set") && sj.has("countryLanguage"))
+            tip(btn(add(insp, "", 0), "Follow country", 100, b -> { var q = req("station_language"); q.addProperty("a", selId); q.addProperty("lang", "auto"); send(q); }), "Use the language of the country this station is in (from BorderLink)");
+        String from = s(sj, "languageFrom");
+        if (from.equals("country")) note("Follows the language of the country this station is in. Press to set one.", Palette.TEXT_DIM);
     }
 
     private void stationConnections(JsonObject a, boolean owned) {

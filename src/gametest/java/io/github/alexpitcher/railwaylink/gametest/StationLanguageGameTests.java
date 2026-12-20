@@ -54,6 +54,10 @@ public class StationLanguageGameTests {
             if (seen != null && seen.get("canSetLanguage").getAsBoolean()) { h.fail("a stranger is not offered the control"); return; }
             var back = act(vBoss, fr.replace("\"fr\"", "\"en\""));
             if (!back.get("ok").getAsBoolean() || !reg.languageOf(ref).equals("en")) { h.fail("English again: " + back); return; }
+            if (!reg.hasLanguage(ref) || !stationOf(DashboardService.snapshot(vBoss), mine, f.stationA).get("languageFrom").getAsString().equals("set")) { h.fail("English chosen on purpose is a choice, not the default"); return; }
+            if (act(vStranger, fr.replace("\"fr\"", "\"auto\"")).get("ok").getAsBoolean()) { h.fail("a stranger cannot hand the station back to its country"); return; }
+            if (!act(vBoss, fr.replace("\"fr\"", "\"ru\"")).get("ok").getAsBoolean() || !reg.languageOf(ref).equals("ru")) { h.fail("Russian is available"); return; }
+            if (!act(vBoss, fr.replace("\"fr\"", "\"auto\"")).get("ok").getAsBoolean() || reg.hasLanguage(ref) || !stationOf(DashboardService.snapshot(vBoss), mine, f.stationA).get("languageFrom").getAsString().equals("default")) { h.fail("following the country again clears the choice (no BorderLink here, so the default)"); return; }
             h.succeed();
         });
     }

@@ -249,6 +249,10 @@ public final class AdminActions {
                 AssetRef st = assetOf(v, "station", str(req, "a"));
                 if (st == null) return result(false, "Choose a station in this dimension.");
                 String code = str(req, "lang");
+                if (code.equals("auto")) {
+                    boolean ok = reg.setLanguage(actor, v.id(), v.powerful(), st, null, now);
+                    return result(ok, ok ? "This station's announcements now follow its country's language." : "Only an administrator of the company that owns this station (or a server admin) can set its language.");
+                }
                 var lang = io.github.alexpitcher.railwaylink.core.announce.Lang.of(code);
                 if (!lang.code().equals(code)) return result(false, "That language is not available.");
                 boolean ok = reg.setLanguage(actor, v.id(), v.powerful(), st, lang.code(), now);

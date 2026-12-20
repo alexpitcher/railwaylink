@@ -365,6 +365,9 @@ public final class OperatorRegistry {
     /** The language code chosen for a station's announcements; "en" when none was ever set. */
     public synchronized String languageOf(AssetRef station) { return languages.getOrDefault(station, "en"); }
 
+    /** Whether anyone chose this station's language (otherwise it follows its country, or English). */
+    public synchronized boolean hasLanguage(AssetRef station) { return languages.containsKey(station); }
+
     public synchronized boolean canSetLanguage(java.util.UUID player, boolean serverAdmin, AssetRef station) {
         return station.kind() == AssetRef.Kind.STATION && (serverAdmin || canManageAsset(player, station));
     }
@@ -372,8 +375,8 @@ public final class OperatorRegistry {
     /** Sets the language of a station's announcements. Only a server administrator or an administrator of the company that owns the station may. */
     public synchronized boolean setLanguage(String actor, java.util.UUID player, boolean serverAdmin, AssetRef station, String code, long now) {
         if (!canSetLanguage(player, serverAdmin, station)) { record(now, actor, "denied", "announcement language " + station); return false; }
-        if (code == null || code.equals("en")) languages.remove(station); else languages.put(station, code);
-        record(now, actor, "language", station + " " + (code == null ? "en" : code));
+        if (code == null) languages.remove(station); else languages.put(station, code);   // null: follow the country again; "en" is a real choice
+        record(now, actor, "language", station + " " + (code == null ? "follows its country" : code));
         return true;
     }
 
