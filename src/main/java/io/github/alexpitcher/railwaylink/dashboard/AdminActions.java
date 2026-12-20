@@ -5,6 +5,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import io.github.alexpitcher.railwaylink.ServerState;
 import io.github.alexpitcher.railwaylink.core.operator.AssetRef;
+import io.github.alexpitcher.railwaylink.core.operator.OperatorRegistry;
 import io.github.alexpitcher.railwaylink.core.operator.OperatorRegistry.Result;
 import io.github.alexpitcher.railwaylink.core.operator.Role;
 import io.github.alexpitcher.railwaylink.mtr.MtrNetwork;
@@ -243,6 +244,27 @@ public final class AdminActions {
                 String tail = left == 0 ? "" : " Skipped " + left + ": " + skipped.entrySet().stream().limit(3).map(e -> e.getKey() + (e.getValue() > 1 ? " (" + e.getValue() + ")" : "")).collect(java.util.stream.Collectors.joining("; ")) + ".";
                 boolean preview = req.has("dryRun") && req.get("dryRun").getAsBoolean();
                 return result(taken > 0, taken == 0 ? "Nothing unclaimed to take." + tail : (preview ? "This claims " : "Claimed ") + taken + " item" + (taken == 1 ? "" : "s") + " for " + op.get().name() + "." + tail);
+            }
+            case "interchange_add" -> {
+                AssetRef a = assetOf(v, "station", str(req, "a")), b = assetOf(v, "station", str(req, "b"));
+                if (a == null || b == null) return result(false, "Choose two stations in this dimension.");
+                int seconds = req.has("seconds") ? req.get("seconds").getAsInt() : 60;
+                var r = reg.addInterchange(actor, v.id(), v.powerful(), a, b, seconds, now);
+                return result(r == OperatorRegistry.InterchangeResult.OK, switch (r) {
+                    case OK -> "Walking link added.";
+                    case DENIED -> "Only an administrator of a company that owns one of those stations (or a server admin) can link them.";
+                    case DUPLICATE -> "Those stations are already linked; remove the link first to change the walking time.";
+                    case BAD_WALK_TIME -> "Walking time must be " + OperatorRegistry.MIN_WALK_SECONDS + " to " + OperatorRegistry.MAX_WALK_SECONDS + " seconds.";
+                    default -> "A link joins two different stations in the same dimension.";
+                });
+            }
+            case "interchange_remove" -> {
+                var r = reg.removeInterchangeById(actor, v.id(), v.powerful(), str(req, "id"), now);
+                return result(r == OperatorRegistry.InterchangeResult.OK, switch (r) {
+                    case OK -> "Walking link removed.";
+                    case DENIED -> "Only an administrator of a company that owns one of its stations (or a server admin) can remove that link.";
+                    default -> "No such link.";
+                });
             }
             case "agreement_grant" -> {
                 String grantor = str(req, "grantor"), grantee = str(req, "grantee"), kind = str(req, "kind");

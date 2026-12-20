@@ -21,13 +21,25 @@ BorderLink, the web portal). Nothing downstream should invent its own cancellati
 | `DEPOT_GENERATED` | only REQUESTED: MTR generates in the background; read its status from `depots` |
 
 Each event: `sequence`, `time`, `type`, `status`, `dimension`, `subject` (`depot:<hex id>` / `station:<hex id>`), optional `sidingId`,
-`departureIndex`, `operator` (owner at the time), `actor`, `detail`. `ServiceEvent.toJson()` is the stable JSON form (`schema: 1`).
+`departureIndex`, `operator` (owner at the time), `actor`, `detail`, and, for a CONFIRMED `DEPARTURE_RELEASED`, `delayMillis`: how long after its
+scheduled time the vehicle actually started, measured on MTR's own clock (absent when it cannot be told; never estimated). `delayMillis` is an
+additive field: `ServiceEvent.toJson()` is the stable JSON form and stays `schema: 1`; consumers that do not know the field ignore it.
+Station announcements use it ("about 3 minutes late") only when present, and are signed with the owning company's name when the station has one.
 
 ## Using it from another mod
 - Subscribe on `MinecraftForge.EVENT_BUS` to `io.github.alexpitcher.railwaylink.api.RailwayServiceEvent` (server thread, once per event).
 - Or poll `RailwayLinkApi.recentEvents(n)` (`RailwayLinkApi.VERSION == 1`).
 - In game: `/railwaylink events [count]`.
 The journal keeps the last 256 events in memory; it is not persisted.
+
+## PIDS and passenger displays (JCM and others)
+There is no separate PIDS adapter and no second store of cancellations. RailwayLink applies holds and cancellations *inside* MTR's own arrival
+iteration (`SidingHooks.iterateArrivals` replaces MTR's call), so anything that asks MTR for predictions (MTR's own boards, a station board of
+this mod, or a PIDS mod reading MTR's arrivals) already gets a held or cancelled departure left out, with no invented time. Held or cancelled
+departures at a station also raise a one-line notice on RailwayLink's own boards (`Disruption`). A PIDS that wants to say *why* or *how late* can
+subscribe to `RailwayServiceEvent` (above).
+Verified: the hold and cancel GameTests assert MTR's real predictions omit the affected departure. Not verified: any specific third-party PIDS
+(no JCM build is available here); the claim for those is by construction, not by test.
 
 ## Evidence
 `EventLogTest` (ordering, delivery once, bound, JSON shape) and the existing cancel and hold GameTests, which now also assert that real

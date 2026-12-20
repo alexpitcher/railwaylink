@@ -16,7 +16,7 @@ public final class EventLog {
     private long sequence;
 
     public synchronized ServiceEvent publish(ServiceEvent e, long now) {
-        ServiceEvent n = new ServiceEvent(++sequence, now, e.type(), e.status(), e.dimension(), e.subject(), e.sidingId(), e.departureIndex(), e.operator(), e.actor(), e.detail());
+        ServiceEvent n = new ServiceEvent(++sequence, now, e.type(), e.status(), e.dimension(), e.subject(), e.sidingId(), e.departureIndex(), e.operator(), e.actor(), e.detail(), e.delayMillis());
         recent.addLast(n);
         while (recent.size() > CAPACITY) recent.removeFirst();
         undelivered.addLast(n);

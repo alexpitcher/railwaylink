@@ -223,6 +223,7 @@ public final class DashboardService {
             var c = Cancellations.book().stateOf(key);
             var h = Holds.book().stateOf(key);
             s.addProperty("state", c != null ? "cancelled" : h != null ? "hold-" + h.name().toLowerCase(Locale.ROOT) : "scheduled");
+            if (c != null) s.addProperty("confirmed", c == CancellationBook.State.IN_PROGRESS);   // PENDING is only requested: it takes effect when the departure falls due
             services.add(s);
         }
         j.add("services", services);
@@ -285,6 +286,21 @@ public final class DashboardService {
         JsonArray ps = new JsonArray();
         for (var p : MtrNetwork.platformsOf(v.dimension(), s.ref().mtrId(), 40)) { JsonObject pj = new JsonObject(); pj.addProperty("name", p.name()); JsonArray rs = new JsonArray(); p.routes().forEach(rs::add); pj.add("routes", rs); JsonArray rh = new JsonArray(); p.routeHexes().forEach(rh::add); pj.add("routeHexes", rh); ps.add(pj); }
         j.add("platforms", ps);
+        // walking links to other stations, with whether this viewer may remove each
+        JsonArray links = new JsonArray();
+        var regs = ServerState.operators();
+        var all = MtrNetwork.stations(v.dimension());
+        for (var ic : regs.interchangesOf(s.ref())) {
+            var other = ic.other(s.ref());
+            var o = all.stream().filter(x -> x.ref().equals(other)).findFirst();
+            if (o.isEmpty()) continue;   // the station is gone from MTR; the link is left to the owner to delete by id
+            JsonObject lj = new JsonObject();
+            lj.addProperty("id", ic.id()); lj.addProperty("hex", o.get().hexId());
+            lj.addProperty("name", o.get().name()); lj.addProperty("seconds", ic.walkSeconds());
+            lj.addProperty("canRemove", regs.canManageInterchange(v.id(), v.powerful(), ic));
+            links.add(lj);
+        }
+        j.add("connections", links);
         return j;
     }
 
@@ -298,13 +314,43 @@ public final class DashboardService {
                 case "depot" -> depotOp(v, req);
                 case "schedule_cancel" -> scheduleCancel(v, req);
                 case "dwell" -> dwell(v, req);
+                case "connections" -> connections(v, req);
                 case "withdraw" -> withdraw(v, req);
-                case "announce", "operator_create", "operator_edit", "operator_delete", "member_set", "member_remove", "member_leave", "agreement_grant", "agreement_revoke", "access_request", "access_approve", "access_decline", "access_withdraw", "asset_assign", "asset_unassign", "asset_adopt", "asset_adopt_all" -> AdminActions.act(v, type, req);
+                case "announce", "operator_create", "operator_edit", "operator_delete", "member_set", "member_remove", "member_leave", "agreement_grant", "agreement_revoke", "access_request", "access_approve", "access_decline", "access_withdraw", "asset_assign", "asset_unassign", "asset_adopt", "asset_adopt_all", "interchange_add", "interchange_remove" -> AdminActions.act(v, type, req);
                 default -> result(false, "Unknown action " + type);
             };
         } catch (RuntimeException e) {
             return result(false, "Malformed request");
         }
+    }
+
+    /** The onward services a passenger arriving at this station can catch at its linked stations, from MTR's own predictions (nothing is estimated). */
+    private static JsonObject connections(Viewer v, JsonObject req) {
+        String hex = req.get("station").getAsString();
+        var stations = MtrNetwork.stations(v.dimension());
+        var station = stations.stream().filter(x -> x.hexId().equalsIgnoreCase(hex)).findFirst();
+        if (station.isEmpty()) return result(false, "No such station in this dimension.");
+        var reg = ServerState.operators();
+        var links = reg.interchangesOf(station.get().ref());
+        JsonArray lines = new JsonArray();
+        if (!links.isEmpty()) {
+            var wanted = new java.util.LinkedHashSet<Long>();
+            wanted.add(station.get().ref().mtrId());
+            for (var link : links) wanted.add(link.other(station.get().ref()).mtrId());
+            var board = MtrNetwork.arrivalsFor(v.dimension(), wanted, 12);   // one pass: every time shares one basis
+            var arrivals = board.getOrDefault(station.get().ref().mtrId(), java.util.List.of());
+            for (var link : links) {
+                var other = link.other(station.get().ref());
+                String otherName = stations.stream().filter(x -> x.ref().equals(other)).map(MtrNetwork.StationInfo::name).findFirst().orElse(null);
+                if (otherName == null) continue;
+                for (var k : io.github.alexpitcher.railwaylink.core.interchange.Connections.plan(arrivals, otherName, link.walkSeconds(), board.getOrDefault(other.mtrId(), java.util.List.of())))
+                    lines.add(k.from().routeName() + " (in " + k.from().arrivalSeconds() + " s), walk " + k.walkSeconds() + " s to " + otherName + ", then " + k.change().routeName() + " to " + k.change().destination() + " in " + k.change().secondsAway() + " s (wait " + k.waitSeconds() + " s)");
+            }
+        }
+        JsonObject j = result(true, links.isEmpty() ? "That station has no walking links." : lines.size() == 0 ? "No catchable connections right now." : lines.size() + " catchable connection" + (lines.size() == 1 ? "" : "s") + ".");
+        j.addProperty("station", station.get().hexId());
+        j.add("connections", lines);
+        return j;
     }
 
     private static JsonObject result(boolean ok, String message) {

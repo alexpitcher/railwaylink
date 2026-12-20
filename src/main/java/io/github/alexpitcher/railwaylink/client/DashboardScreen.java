@@ -161,6 +161,8 @@ public final class DashboardScreen extends Screen {
     // Hooks for the dev screenshot harness: they only do what a click would (select a row, open the form).
     JsonObject snapshot() { return snap; }
     boolean snapshotAdmin() { return admin(); }
+    /** Showcase: pick an asset the way a click in the list or on the map does (unlike showcaseSelect, this runs the selection logic, e.g. choosing the other end of a walking link). */
+    public void showcasePick(String kind, String id) { selectAsset(kind, id); }
     public void showcaseSelect(String kind, String id) { selKind = kind; selId = id; if (kind.equals("operator")) curOperator = id; insp.scroll = 0; if (!wide) showDetails = true; rebuild(); }
     public void showcaseExpandAll() { for (JsonElement e : arr(snap, "operators")) { String id = s(e.getAsJsonObject(), "id"); expanded.add("op:" + id); for (String k : new String[]{"station", "route", "depot"}) expanded.add("grp:" + id + ":" + k); } rebuild(); }
     /** Presses the inspector's Assign button for the selected asset, the same call the button makes. */
@@ -226,7 +228,11 @@ public final class DashboardScreen extends Screen {
     }
 
     public boolean showcaseClickInspectorButton(String labelStart) {
-        for (Row r : insp.rows) for (Button b : r.buttons) if (b.getMessage().getString().startsWith(labelStart) && b.visible) return mouseClicked(b.getX() + b.getWidth() / 2.0, b.getY() + b.getHeight() / 2.0, 0);
+        for (int i = 0; i < insp.rows.size(); i++) for (Button b : insp.rows.get(i).buttons) if (b.getMessage().getString().startsWith(labelStart)) {
+            insp.scroll = Math.max(0, i * ROW - insp.h + 2 * ROW);   // as a person would scroll the column until the button is on screen
+            insp.place();
+            if (b.visible) return mouseClicked(b.getX() + b.getWidth() / 2.0, b.getY() + b.getHeight() / 2.0, 0);
+        }
         return false;
     }
 
@@ -353,6 +359,11 @@ public final class DashboardScreen extends Screen {
         if (reply.has("result")) {
             String text = Jx.str(reply.getAsJsonObject("result"), "message");
             String target = reply.has("rid") ? pendingTargets.remove(Jx.str(reply, "rid")) : null;
+            if (reply.getAsJsonObject("result").has("connections")) {
+                var plan = new java.util.ArrayList<String>();
+                for (JsonElement ce : reply.getAsJsonObject("result").getAsJsonArray("connections")) plan.add(ce.getAsString());
+                connectionPlans.put(Jx.str(reply.getAsJsonObject("result"), "station"), plan);
+            }
             JsonObject realRequest = reply.has("rid") ? previews.remove(Jx.str(reply, "rid")) : null;
             if (realRequest != null && Jx.bool(reply.getAsJsonObject("result"), "ok")) {
                 // the server says what the claim would do; the player decides with that in front of them
@@ -777,7 +788,19 @@ public final class DashboardScreen extends Screen {
     private static boolean hasBox(JsonObject a) { return Jx.hasBox(a); }
 
     private static void grow(double[] b, JsonObject a) { b[0] = Math.min(b[0], ji(a, "minX")); b[1] = Math.min(b[1], ji(a, "minZ")); b[2] = Math.max(b[2], ji(a, "maxX")); b[3] = Math.max(b[3], ji(a, "maxZ")); }
+    private final java.util.Map<String, java.util.List<String>> connectionPlans = new java.util.HashMap<>();   // station hex -> the catchable connections the server last reported
+    private String linkFrom = "";      // a station waiting to be linked: the next station the player selects is the other end
+    private int linkSeconds = 60;
+    private static final int[] WALK_CHOICES = {30, 60, 120, 180, 300, 600};
+
     private void selectAsset(String kind, String hex) {
+        if (!linkFrom.isEmpty() && kind.equals("station") && !hex.equals(linkFrom)) {
+            // the player chose the other end of a walking link: ask the server, then stay on the station they started from
+            var q = req("interchange_add"); q.addProperty("a", linkFrom); q.addProperty("b", hex); q.addProperty("seconds", linkSeconds);
+            String from = linkFrom; linkFrom = "";
+            send(q);
+            kind = "station"; hex = from;
+        } else if (!linkFrom.isEmpty() && !kind.equals("station")) linkFrom = "";
         if (messageOk && !(kind.equals(selKind) && hex.equals(selId))) message = "";   // a success belongs to what it was about
         selKind = kind; selId = hex; insp.scroll = 0; if (!wide) showDetails = true;
         var a = asset(kind, hex);
@@ -1105,7 +1128,38 @@ public final class DashboardScreen extends Screen {
                 }
             }
         }
+        if (selKind.equals("station")) stationConnections(a, owned);
         if (selKind.equals("depot")) { var d = depotJson(selId); if (d != null) depotServices(d); }
+    }
+
+    /** Walking links between this station and others (#11): who can remove each, and the way to add one. */
+    private void stationConnections(JsonObject a, boolean owned) {
+        JsonObject sj = stationJson(selId);
+        if (sj == null || !sj.has("connections")) return;
+        boolean mine = owned && operator(s(a, "owner")) != null && Jx.bool(operator(s(a, "owner")), "canManage");
+        head(insp, "Connections");
+        var links = arr(sj, "connections");
+        if (links.size() == 0) note("No walking links to other stations.", Palette.TEXT_DIM);
+        for (JsonElement e : links) {
+            var l = e.getAsJsonObject();
+            for (String ln : wrapLines("Walk to " + s(l, "name") + ": " + seconds(jl(l, "seconds")), insp.w - 8, "  ")) add(insp, ln, Palette.TEXT);
+            if (Jx.bool(l, "canRemove")) { String id = s(l, "id"); tip(btn(add(insp, "", 0), "Remove", 54, b -> { var q = req("interchange_remove"); q.addProperty("id", id); send(q); }), "Remove this walking link"); }
+        }
+        if (links.size() > 0) {
+            tip(btn(add(insp, "", 0), "Check onward trains", Math.min(insp.w - 6, 150), b -> { var q = req("connections"); q.addProperty("station", selId); send(q); }), "Which connections can be caught from here right now, from MTR's predictions");
+            var plan = connectionPlans.get(selId);
+            if (plan != null) {
+                if (plan.isEmpty()) note("No catchable connections right now.", Palette.TEXT_DIM);
+                for (String line : plan) for (String ln : wrapLines(line, insp.w - 8, "  ")) add(insp, ln, Palette.TEXT);
+            }
+        }
+        if (!(mine || admin())) return;
+        Row wr = add(insp, "Walk time:", Palette.TEXT_DIM);
+        tip(btn(wr, seconds(linkSeconds), 54, b -> { int i = 0; for (int k = 0; k < WALK_CHOICES.length; k++) if (WALK_CHOICES[k] == linkSeconds) i = k; linkSeconds = WALK_CHOICES[(i + 1) % WALK_CHOICES.length]; rebuild(); }), "How long passengers need to walk between the two stations (click to change)");
+        if (linkFrom.equals(selId)) {
+            note("Now select the other station, on the map or in the list.", Palette.WARN);
+            tip(btn(add(insp, "", 0), "Cancel", 54, b -> { linkFrom = ""; rebuild(); }), "Do not link");
+        } else tip(btn(add(insp, "", 0), "Link to another station...", Math.min(insp.w - 6, 170), b -> { linkFrom = selId; rebuild(); }), "Then select the other station to join it to this one");
     }
 
     private void assign(String type, JsonObject company) { var q = req(type); q.addProperty("operator", s(company, "id")); q.addProperty("kind", selKind); q.addProperty("hex", selId); send(q); }
@@ -1170,7 +1224,15 @@ public final class DashboardScreen extends Screen {
         for (JsonElement e : arr(d, "services")) {
             var sv = e.getAsJsonObject();
             String st = s(sv, "state");
-            add(insp, "Siding " + ji(sv, "siding") + " #" + ji(sv, "index") + (st.equals("scheduled") ? "" : "  " + st), st.equals("cancelled") ? Palette.BAD : st.startsWith("hold") ? Palette.WARN : Palette.TEXT).right("in " + seconds(jl(sv, "inSeconds")));
+            // what has been asked of MTR is told apart from what MTR has done: a request takes effect when the departure falls due
+            String shown = switch (st) {
+                case "cancelled" -> sv.has("confirmed") && !Jx.bool(sv, "confirmed") ? "cancel requested" : "cancelled";
+                case "hold-pending" -> "hold requested";
+                case "hold-held" -> "held";
+                case "hold-released" -> "release requested";
+                default -> st;
+            };
+            add(insp, "Siding " + ji(sv, "siding") + " #" + ji(sv, "index") + (st.equals("scheduled") ? "" : "  " + shown), st.equals("cancelled") ? Palette.BAD : st.startsWith("hold") ? Palette.WARN : Palette.TEXT).right("in " + seconds(jl(sv, "inSeconds")));
             Row r = add(insp, "", 0);
             // only what can apply to this departure now: a scheduled one can be held or cancelled, a held one released or cancelled, a cancelled one reinstated
             if (st.equals("cancelled")) { if (!visiting) tip(btn(r, "Reinstate", 54, b -> service(d, "reinstate", sv)), "Put this departure back on the timetable"); }
