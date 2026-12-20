@@ -181,6 +181,20 @@ public final class DashboardScreen extends Screen {
 
     /** Showcase: the labels of the buttons in the inspector, in order, and a real mouse click on the first whose label starts with the given text. */
     public List<String> showcaseInspectorTexts() { var out = new ArrayList<String>(); for (Row r : insp.rows) if (r.text != null) out.add(r.text); return out; }
+    public void showcaseUnassignedOnly(boolean on) { unassignedOnly = on; rebuild(); }
+    /** Showcase: how many owned or taken assets can be hit by a click at their centre right now (with the Unassigned filter on, none should). */
+    public int showcaseClickableOwnedAssets() {
+        int n = 0;
+        if (!snap.has("map")) return 0;
+        for (JsonElement e : arr(snap.getAsJsonObject("map"), "assets")) {
+            var a = e.getAsJsonObject();
+            if (!hasBox(a) || !(a.has("owner") || a.has("taken"))) continue;
+            double cx = view.toScreenX((ji(a, "minX") + ji(a, "maxX")) / 2.0), cy = view.toScreenY((ji(a, "minZ") + ji(a, "maxZ")) / 2.0);
+            var hit = assetAt(cx, cy);
+            if (hit != null && (hit.has("owner") || hit.has("taken"))) n++;
+        }
+        return n;
+    }
     public List<String> showcaseInspectorButtons() { var out = new ArrayList<String>(); for (Row r : insp.rows) for (Button b : r.buttons) out.add(b.getMessage().getString()); return out; }
     public boolean showcaseClickInspectorButton(String labelStart) {
         for (Row r : insp.rows) for (Button b : r.buttons) if (b.getMessage().getString().startsWith(labelStart) && b.visible) return mouseClicked(b.getX() + b.getWidth() / 2.0, b.getY() + b.getHeight() / 2.0, 0);
@@ -259,6 +273,12 @@ public final class DashboardScreen extends Screen {
     public boolean showcaseClickMapCentre() { return mouseClicked(view.viewX() + view.viewWidth() * 0.6, view.viewY() + view.viewHeight() * 0.8, 0); }
     public boolean showcasePanning() { return panning; }
     public boolean showcaseCompanyExpanded(String operatorId) { return expanded.contains("op:" + operatorId); }
+    /** Showcase: true when nothing is selected or the selection is visible under the current country scope. */
+    public boolean showcaseSelectionInScope() {
+        if (selKind.isEmpty() || selKind.equals("audit")) return true;
+        if (selKind.equals("operator")) { var o = operator(selId); return o != null && inScope(o); }
+        var a = asset(selKind, selId); return a != null && assetInScope(a);
+    }
     public String showcaseSelection() { return selKind + ":" + selId; }
     public void showcaseMapView(boolean map) { showDetails = !map; rebuild(); }
     public void showcaseTab(String t) { tab = t; insp.scroll = 0; rebuild(); }
@@ -272,7 +292,7 @@ public final class DashboardScreen extends Screen {
     /** Showcase (#148): the bottom edge of the country selector, or -1 when it is not shown, and the top edge of the company list. */
     public int showcaseSelectorBottom() { for (var w : children()) if (w instanceof Button b && b.getMessage().getString().startsWith("Country:")) return b.getY() + b.getHeight(); return -1; }
     public int showcaseListTop() { return list.y; }
-    public void showcaseCountry(String c) { countryScope = c; list.scroll = 0; rebuild(); }
+    public void showcaseCountry(String c) { countryScope = c; reconcileSelection(); list.scroll = 0; rebuild(); }
     /** Showcase (#126): the company form's country dropdown, driven from outside the package. The form is whatever screen is open. */
     public static final class FormProbe {
         private final CompanyForm f;
@@ -435,7 +455,7 @@ public final class DashboardScreen extends Screen {
             var names = new ArrayList<String>(); int cur = 0;
             for (int i = 0; i < sc.size(); i++) { names.add(sc.get(i)[1]); if (sc.get(i)[0].equals(countryScope)) cur = i; }
             if (countryBox != null && countryBox.isOpen()) countryOpen = true;
-            countryBox = new Dropdown(MARGIN, TOP + 22, list.w + 4, 18, "Country: ", names, cur, i -> { countryScope = sc.get(i)[0]; countryOpen = false; list.scroll = 0; rebuild(); });
+            countryBox = new Dropdown(MARGIN, TOP + 22, list.w + 4, 18, "Country: ", names, cur, i -> { countryScope = sc.get(i)[0]; countryOpen = false; reconcileSelection(); list.scroll = 0; rebuild(); });
             countryBox.setTooltip(Tooltip.create(Component.literal("Only countries you may administer are offered. Your own companies are always under My companies.")));
             addRenderableWidget(countryBox);
             if (countryOpen) countryBox.setOpen(true);
@@ -499,6 +519,15 @@ public final class DashboardScreen extends Screen {
 
     private boolean searching() { return search != null && !search.getValue().trim().isEmpty(); }
 
+    /** After the country scope changes, drop a selection the new scope hides, so the inspector, the list and the map never disagree about what is selected. */
+    public void reconcileSelection() {
+        if (selKind.isEmpty() || selKind.equals("audit")) return;
+        boolean visible;
+        if (selKind.equals("operator")) { var o = operator(selId); visible = o != null && inScope(o); }
+        else { var a = asset(selKind, selId); visible = a != null && assetInScope(a); }
+        if (!visible) { selKind = ""; selId = ""; insp.scroll = 0; }
+    }
+
     private boolean inScope(JsonObject o) {
         return switch (countryScope) {
             case "" -> true;
@@ -510,6 +539,13 @@ public final class DashboardScreen extends Screen {
     }
 
     /** The country scope narrows the map as it does the list: foreign companies and, under a country, unowned assets are not drawn. */
+    /** The one rule for what the map shows: drawing, clicking, labelling and Fit all use it, so what you can click is what you can see. */
+    private boolean assetShown(JsonObject a) {
+        if (!hasBox(a)) return false;
+        if (unassignedOnly && (a.has("owner") || a.has("taken"))) return false;
+        return assetInScope(a);
+    }
+
     private boolean assetInScope(JsonObject a) {
         if (countryScope.isEmpty()) return true;
         if (!a.has("owner")) return countryScope.equals("@none");
@@ -1115,7 +1151,7 @@ public final class DashboardScreen extends Screen {
         double[] b = {Double.MAX_VALUE, Double.MAX_VALUE, -Double.MAX_VALUE, -Double.MAX_VALUE};
         if (snap.has("map")) for (JsonElement e : arr(snap.getAsJsonObject("map"), "assets")) {
             var a = e.getAsJsonObject();
-            if (!hasBox(a)) continue;
+            if (!assetShown(a)) continue;
             b[0] = Math.min(b[0], ji(a, "minX")); b[1] = Math.min(b[1], ji(a, "minZ")); b[2] = Math.max(b[2], ji(a, "maxX")); b[3] = Math.max(b[3], ji(a, "maxZ"));
         }
         if (b[0] > b[2]) { centreMe(); view.setScale(1); return; }
@@ -1153,7 +1189,7 @@ public final class DashboardScreen extends Screen {
             // the selected asset's label is placed first, so every other label yields to it
             for (JsonElement e : arr(map, "assets")) {
                 var a = e.getAsJsonObject();
-                if (!hasBox(a) || !s(a, "kind").equals(selKind) || !s(a, "hex").equals(selId) || !assetInScope(a)) continue;
+                if (!assetShown(a) || !s(a, "kind").equals(selKind) || !s(a, "hex").equals(selId)) continue;
                 int ax0 = (int) view.toScreenX(ji(a, "minX")), ay0 = (int) view.toScreenY(ji(a, "minZ"));
                 int lw = font.width(ellipsis(nm(s(a, "name")), 120)) + 4, lx = Math.max(mapX + 2, Math.min(ax0, mapX + mapW - lw - 2));
                 placed.add(new int[] {lx, ay0 - 11, lw});
@@ -1161,8 +1197,7 @@ public final class DashboardScreen extends Screen {
             for (JsonElement e : arr(map, "assets")) {
                 var a = e.getAsJsonObject();
                 boolean owned = a.has("owner");
-                if (unassignedOnly && (owned || a.has("taken"))) continue;
-                if (!hasBox(a) || !assetInScope(a)) continue;
+                if (!assetShown(a)) continue;
                 int col = owned ? Palette.opaque(ji(a, "colour")) : Palette.UNOWNED;
                 int ax0 = (int) view.toScreenX(ji(a, "minX")), ay0 = (int) view.toScreenY(ji(a, "minZ"));
                 int ax1 = Math.max(ax0 + 6, (int) view.toScreenX(ji(a, "maxX") + 1)), ay1 = Math.max(ay0 + 6, (int) view.toScreenY(ji(a, "maxZ") + 1));
@@ -1245,7 +1280,7 @@ public final class DashboardScreen extends Screen {
         if (!snap.has("map")) return null;
         for (JsonElement e : arr(snap.getAsJsonObject("map"), "assets")) {
             var a = e.getAsJsonObject();
-            if (!hasBox(a) || !assetInScope(a)) continue;
+            if (!assetShown(a)) continue;
             int ax0 = (int) view.toScreenX(ji(a, "minX")), ay0 = (int) view.toScreenY(ji(a, "minZ"));
             int ax1 = Math.max(ax0 + 6, (int) view.toScreenX(ji(a, "maxX") + 1)), ay1 = Math.max(ay0 + 6, (int) view.toScreenY(ji(a, "maxZ") + 1));
             if (sx >= ax0 - 2 && sx <= ax1 + 2 && sy >= ay0 - 2 && sy <= ay1 + 2) return a;

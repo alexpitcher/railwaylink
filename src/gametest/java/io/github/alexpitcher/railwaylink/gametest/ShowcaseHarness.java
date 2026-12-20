@@ -232,6 +232,19 @@ public final class ShowcaseHarness {
     }
 
     /** #176: a station owned by another of the viewer's own companies can be asked for, by name; the request reaches the server, and nothing is granted by it. */
+    /** #93: the Unassigned filter and the click hit-test use one rule: with it on, nothing owned can be clicked. */
+    private static void checkUnassignedFilterHidesWhatItHides() {
+        var sc = screen();
+        if (sc == null) { failure = "unassigned filter: the dashboard is not open"; return; }
+        int before = sc.showcaseClickableOwnedAssets();
+        sc.showcaseUnassignedOnly(true);
+        int during = sc.showcaseClickableOwnedAssets();
+        sc.showcaseUnassignedOnly(false);
+        if (before == 0) failure = "unassigned filter: the showcase world has no clickable owned asset to test with";
+        else if (during != 0) failure = "unassigned filter: " + during + " owned assets are still clickable while the filter hides them";
+        else LOG.info("unassigned filter: {} owned assets clickable normally, {} with the filter on", before, during);
+    }
+
     private static void checkRequestAccessBetweenOwnCompanies() {
         var sc = screen();
         if (sc == null) { failure = "request access: the dashboard is not open"; return; }
@@ -545,6 +558,7 @@ public final class ShowcaseHarness {
             screen().showcaseSelect("station", beta.getHexId());
         });
         job(20, () -> {});
+        job(2, ShowcaseHarness::checkUnassignedFilterHidesWhatItHides);
         job(2, ShowcaseHarness::checkRequestAccessBetweenOwnCompanies);
         until(10, ShowcaseHarness::accessRequestedByBlueLine);
         job(40, () -> {});
@@ -633,6 +647,8 @@ public final class ShowcaseHarness {
             int fr = screen().showcaseVisibleLines();
             if (lineCountAll > 0 && fr >= lineCountAll) failure = "route lines: under the France scope the map still draws " + fr + " of " + lineCountAll + " track lines, including routes that are not French";
             else LOG.info("route lines: {} track lines drawn for all, {} under France", lineCountAll, fr);
+            if (!screen().showcaseSelectionInScope()) failure = "country scope: the selection '" + screen().showcaseSelection() + "' is still selected although France hides it";
+            else LOG.info("country scope: selection after France is '{}'", screen().showcaseSelection());
         });
         shoot("09_country_filtered");
         job(2, () -> mc().setScreen(null));
