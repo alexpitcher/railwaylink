@@ -166,6 +166,13 @@ public final class DashboardScreen extends Screen {
         }
         return false;
     }
+    /** Showcase: the tree's search box, its visible rows and its scroll range, for the large-network checks (#92). */
+    public JsonObject showcaseLiveSnapshot() { return snap; }
+    public void showcaseSearch(String q) { search.setValue(q); rebuild(); }
+    public String showcaseSearchText() { return search == null ? "" : search.getValue(); }
+    public java.util.List<String> showcaseListRows() { var out = new ArrayList<String>(); for (Row r : list.rows) out.add(r.text.trim()); return out; }
+    public int showcaseListScrollMax() { return Math.max(0, list.rows.size() * ROW - list.h); }
+    public int showcaseListScroll(int px) { list.scroll = px; list.clamp(); return list.scroll; }
     public boolean showcaseDetailsShown() { return showDetails; }
     public boolean showcaseLayersOpen() { return layersOpen; }
     public boolean showcaseClickMapCentre() { return mouseClicked(view.viewX() + view.viewWidth() * 0.6, view.viewY() + view.viewHeight() * 0.8, 0); }
@@ -180,7 +187,11 @@ public final class DashboardScreen extends Screen {
     public void showcaseCountry(String c) { countryScope = c; list.scroll = 0; rebuild(); }
     public void showcaseOpenCompanyForm() { minecraft.setScreen(new CompanyForm(this, null)); }
 
-    public void update(JsonObject reply) {
+    private boolean frozen;   // showcase only: ignore the server's replies so a staged snapshot is not replaced under a test
+    public void showcaseFreeze(boolean on) { frozen = on; }
+    public void showcaseUpdate(JsonObject reply) { applyReply(reply); }
+    public void update(JsonObject reply) { if (!frozen) applyReply(reply); }
+    private void applyReply(JsonObject reply) {
         if (reply.has("error")) { message = Jx.str(reply, "error"); messageOk = false; }
         if (reply.has("snapshot")) snap = reply.getAsJsonObject("snapshot");
         if (selKind.isEmpty() && snap.has("scope")) { selKind = "operator"; selId = Jx.str(snap, "scope"); curOperator = selId; }
