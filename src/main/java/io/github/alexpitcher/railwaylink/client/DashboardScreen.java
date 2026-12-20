@@ -1381,7 +1381,13 @@ public final class DashboardScreen extends Screen {
         if (wide || showDetails) insp.draw(g, mx, my);
         if (!snap.has("operators")) g.drawCenteredString(font, "Loading from the server...", mapX + mapW / 2, mapY + mapH / 2, Palette.TEXT_DIM);
         else if (!Jx.bool(snap, "mtrAvailable")) g.drawCenteredString(font, "MTR has no data for this dimension yet.", mapX + mapW / 2, mapY + 30, Palette.WARN);
-        if (!message.isEmpty()) g.drawString(font, font.plainSubstrByWidth(message, width - 120), MARGIN, height - BOTTOM + 6, messageOk ? Palette.OK : Palette.BAD);
+        if (!message.isEmpty()) {
+            // the footer buttons are on the right; the message may use the room to their left, on two lines if it needs them
+            int edge = width - MARGIN;
+            for (var w : children()) if (w instanceof Button b && b.visible && b.getY() >= height - BOTTOM) edge = Math.min(edge, b.getX());
+            var lines = wrapLines(message, Math.max(60, edge - MARGIN - 10), "");
+            for (int i = 0; i < Math.min(2, lines.size()); i++) g.drawString(font, i == 1 && lines.size() > 2 ? font.plainSubstrByWidth(lines.get(i), Math.max(60, edge - MARGIN - 10) - 8) + "..." : lines.get(i), MARGIN, height - BOTTOM + 2 + i * 10, messageOk ? Palette.OK : Palette.BAD);
+        }
         super.render(g, mx, my, pt);
         if (countryBox != null) countryBox.renderPopup(g, mx, my, height);
     }
