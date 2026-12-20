@@ -46,11 +46,20 @@ public final class ConsoleSetupScreen extends Screen {
         }
         for (int i = 0; i < PAGE && page * PAGE + i < options.size(); i++) {
             Choice choice = options.get(page * PAGE + i);
-            String prefix = choice.key().equals(selected) ? "[x] " : "[ ] ";
-            button(Component.literal(prefix + font.plainSubstrByWidth(choice.name(), w - 34)), x, y + 74 + i * 22, w, () -> { selected = choice.key(); rebuildWidgets(); });
+            final boolean chosen = choice.key().equals(selected);
+            addRenderableWidget(new Button(x, y + 74 + i * 22, w, 20, Component.literal(font.plainSubstrByWidth(choice.name(), w - 34)), b -> { selected = choice.key(); rebuildWidgets(); }, java.util.function.Supplier::get) {
+                @Override public void renderWidget(GuiGraphics g, int mx, int my, float pt) { super.renderWidget(g, mx, my, pt); Icons.radio(g, getX() + 6, getY() + 6, chosen); }
+            });
         }
-        button(Component.literal("<"), x, y + 163, 24, () -> { page--; rebuildWidgets(); }).active = page > 0;
-        button(Component.literal(">"), x + w - 24, y + 163, 24, () -> { page++; rebuildWidgets(); }).active = (page + 1) * PAGE < options.size();
+        for (int dir : new int[] {-1, 1}) {
+            boolean can = dir < 0 ? page > 0 : (page + 1) * PAGE < options.size();
+            var pager = new Button(dir < 0 ? x : x + w - 24, y + 163, 24, 20, Component.literal(dir < 0 ? "Previous page" : "Next page"), b -> { page += dir; rebuildWidgets(); }, java.util.function.Supplier::get) {
+                @Override protected void renderScrollingString(GuiGraphics g, net.minecraft.client.gui.Font f, int inset, int colour) {}
+                @Override public void renderWidget(GuiGraphics g, int mx, int my, float pt) { super.renderWidget(g, mx, my, pt); Icons.chevron(g, getX() + 10, getY() + 5, dir, active ? 0xFFFFFFFF : 0xFF707070); }
+            };
+            pager.active = can;
+            addRenderableWidget(pager);
+        }
         button(Component.translatable("gui.cancel"), x, y + 192, w / 2 - 2, this::onClose);
         button(Component.translatable("gui.done"), x + w / 2 + 2, y + 192, w / 2 - 2, () -> {
             DashboardNet.CHANNEL.sendToServer(new DashboardNet.ConsoleSetup(BlockPos.of(source.getLong("pos")), source.getUUID("desk"), String.valueOf(layout), selected));
