@@ -212,6 +212,13 @@ public final class DashboardScreen extends Screen {
         }
         return n;
     }
+    /** Showcase: presses the list pane's button whose label starts as given (the list is scrolled to the top first, as a person would). */
+    public boolean showcaseClickListButton(String labelStart) {
+        list.scroll = 0; list.place();
+        for (Row r : list.rows) for (Button b : r.buttons) if (b.getMessage().getString().startsWith(labelStart) && b.visible) return mouseClicked(b.getX() + b.getWidth() / 2.0, b.getY() + b.getHeight() / 2.0, 0);
+        return false;
+    }
+
     public List<String> showcaseInspectorButtons() { var out = new ArrayList<String>(); for (Row r : insp.rows) for (Button b : r.buttons) out.add(b.getMessage().getString()); return out; }
     /** Showcase: a real click on the LAST visible inspector button whose label starts so (the buttons for several companies repeat a label; the last is the second company's). */
     public boolean showcaseClickLastInspectorButton(String labelStart) {
@@ -677,6 +684,12 @@ public final class DashboardScreen extends Screen {
         int shown = 0;
         String lastHead = "";
         if (isServerAdmin() && adminView) add(list, "Admin view: all", Palette.WARN);
+        if (isServerAdmin() && snap.has("publicAnnouncements")) {
+            boolean on = Jx.bool(snap, "publicAnnouncements");
+            Row ar = add(list, "", 0);
+            tip(btn(ar, on ? "Public announcements: on" : "Public announcements: off", Math.min(list.w - 6, 150), b -> { var q = req("announce"); q.addProperty("on", !on); send(q); }),
+                    "Tell every player in the dimension about confirmed cancellations, holds and late departures. Staff always get operational notices.");
+        }
         var mineOps = new ArrayList<JsonObject>();
         for (JsonElement e : arr(snap, "operators")) if (mine(e.getAsJsonObject())) mineOps.add(e.getAsJsonObject());
         if (mineOps.size() > 1 && curOperator != null && operator(curOperator) != null && mine(operator(curOperator))) add(list, "Acting as " + s(operator(curOperator), "name"), Palette.TEXT_DIM);

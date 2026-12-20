@@ -51,6 +51,7 @@ public final class DashboardService {
         root.addProperty("schema", SCHEMA);
         root.addProperty("dimension", v.dimension());
         root.addProperty("serverAdmin", v.serverAdmin());
+        if (v.serverAdmin()) root.addProperty("publicAnnouncements", io.github.alexpitcher.railwaylink.mtr.NoticeDelivery.PUBLIC_ANNOUNCEMENTS.get());
         root.addProperty("mtrAvailable", MtrNetwork.isAvailable(v.dimension()));
         boolean administers = v.powerful() && v.scope() == null;
         boolean manages = v.scope() == null && reg.all().stream().anyMatch(o -> reg.canManage(v.id(), false, o.id()));
@@ -315,7 +316,7 @@ public final class DashboardService {
                 case "dwell" -> dwell(v, req);
                 case "connections" -> connections(v, req);
                 case "withdraw" -> withdraw(v, req);
-                case "operator_create", "operator_edit", "operator_delete", "member_set", "member_remove", "member_leave", "agreement_grant", "agreement_revoke", "access_request", "access_approve", "access_decline", "access_withdraw", "asset_assign", "asset_unassign", "asset_adopt", "asset_adopt_all", "interchange_add", "interchange_remove" -> AdminActions.act(v, type, req);
+                case "announce", "operator_create", "operator_edit", "operator_delete", "member_set", "member_remove", "member_leave", "agreement_grant", "agreement_revoke", "access_request", "access_approve", "access_decline", "access_withdraw", "asset_assign", "asset_unassign", "asset_adopt", "asset_adopt_all", "interchange_add", "interchange_remove" -> AdminActions.act(v, type, req);
                 default -> result(false, "Unknown action " + type);
             };
         } catch (RuntimeException e) {

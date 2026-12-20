@@ -190,6 +190,15 @@ public final class AdminActions {
                 return result(r == Result.OK, r == Result.LAST_ADMIN ? "You are the last administrator of " + op.get().name() + ". Give another member administrator rights first, or delete the company."
                         : message(r, "You left " + op.get().name() + "."));
             }
+            case "announce" -> {
+                // the server-wide switch for telling every player about confirmed cancellations, holds and late departures; staff notices are unaffected
+                if (!v.serverAdmin()) return result(false, "Only a server administrator may change public announcements.");
+                boolean on = req.has("on") && req.get("on").getAsBoolean();
+                io.github.alexpitcher.railwaylink.mtr.NoticeDelivery.PUBLIC_ANNOUNCEMENTS.set(on);
+                io.github.alexpitcher.railwaylink.mtr.NoticeDelivery.SPEC.save();
+                reg.log(actor, "announce", on ? "public announcements on" : "public announcements off", now);
+                return result(true, "Public announcements are " + (on ? "on" : "off") + ". Operator staff always get operational notices.");
+            }
             case "asset_assign", "asset_unassign" -> {
                 String id = str(req, "operator");
                 if (reg.get(id).isEmpty()) return result(false, "No such operator.");

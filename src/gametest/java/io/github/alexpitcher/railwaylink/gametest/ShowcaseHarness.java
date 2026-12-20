@@ -290,6 +290,16 @@ public final class ShowcaseHarness {
         if (!sc.showcaseClickInspectorButton("Unassign")) failure = "unassign confirmation: no Unassign button on the selected station: " + sc.showcaseInspectorButtons();
     }
 
+    private static boolean announceWas, announceWasRead;
+    private static void pressTheAnnouncementSwitch() {
+        if (failure != null) return;
+        if (!announceWasRead) { announceWas = io.github.alexpitcher.railwaylink.mtr.NoticeDelivery.PUBLIC_ANNOUNCEMENTS.get(); announceWasRead = true; }
+        var sc = screen();
+        if (sc == null || !sc.showcaseClickListButton("Public announcements")) failure = "announcements: the server administrator's list has no 'Public announcements' switch";
+    }
+    private static boolean announcementSwitchFlipped() { return failure != null || io.github.alexpitcher.railwaylink.mtr.NoticeDelivery.PUBLIC_ANNOUNCEMENTS.get() != announceWas; }
+    private static boolean announcementSwitchRestored() { return failure != null || io.github.alexpitcher.railwaylink.mtr.NoticeDelivery.PUBLIC_ANNOUNCEMENTS.get() == announceWas; }
+
     private static void answerNoToTheConfirmation() {
         if (failure != null) return;
         var s = mc().screen;
@@ -650,6 +660,11 @@ public final class ShowcaseHarness {
         job(40, () -> {});
         job(2, ShowcaseHarness::checkPendingAccessIsShownNotOffered);
         shoot("06_station_inspector");
+        job(2, ShowcaseHarness::pressTheAnnouncementSwitch);
+        until(10, ShowcaseHarness::announcementSwitchFlipped);
+        job(60, () -> {});   // the refresh that carries the new state back to the screen
+        job(2, ShowcaseHarness::pressTheAnnouncementSwitch);
+        until(10, ShowcaseHarness::announcementSwitchRestored);
         job(2, ShowcaseHarness::pressUnassignAndOpenTheConfirmation);
         job(15, ShowcaseHarness::answerNoToTheConfirmation);
         job(2, ShowcaseHarness::pressLinkToAnotherStation);
