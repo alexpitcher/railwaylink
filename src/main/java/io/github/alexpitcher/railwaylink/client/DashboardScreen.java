@@ -94,6 +94,11 @@ public final class DashboardScreen extends Screen {
     private JsonObject snap = new JsonObject();
     private String message = "";
     private boolean messageOk = true;
+    private long messageTick;                       // when the message arrived, for the success auto-clear
+    private int ridSeq;
+    /** What each in-flight action request was about, by request id, so its reply is shown against that target. */
+    private final java.util.Map<String, String> pendingTargets = new java.util.HashMap<>();
+    private static final int SUCCESS_MESSAGE_TICKS = 160;   // 8 s
     private String selKind = "", selId = "", curOperator;   // selKind: operator | depot | station
     private boolean unassignedOnly;
     private int tick;
@@ -123,8 +128,9 @@ public final class DashboardScreen extends Screen {
 
     /** A small filled triangle, as BorderLink draws its expanders: pointing down when open, right when closed. */
     private static void drawArrow(GuiGraphics g, int x, int y, boolean down, int rgb) {
-        if (down) { for (int i = 0; i < 4; i++) g.fill(x + i, y + 2 + i, x + 8 - i, y + 3 + i, rgb); }
-        else { for (int i = 0; i < 4; i++) g.fill(x + 2 + i, y + i, x + 3 + i, y + 8 - i, rgb); }
+        // both are 7 px across their long side and centred on the same point (x + 4, y + 4), so opening a menu or a tree row swaps one for the other without it jumping or changing size
+        if (down) { for (int i = 0; i < 4; i++) g.fill(x + i, y + 2 + i, x + 7 - i, y + 3 + i, rgb); }
+        else { for (int i = 0; i < 4; i++) g.fill(x + 2 + i, y + 1 + i, x + 3 + i, y + 8 - i, rgb); }
     }
     private String ellipsis(String t, int w) { return font.width(t) <= w ? t : font.plainSubstrByWidth(t, Math.max(0, w - font.width("...")), false) + "..."; }
 
@@ -142,9 +148,19 @@ public final class DashboardScreen extends Screen {
     public void showcaseExpandAll() { for (JsonElement e : arr(snap, "operators")) { String id = s(e.getAsJsonObject(), "id"); expanded.add("op:" + id); for (String k : new String[]{"station", "route", "depot"}) expanded.add("grp:" + id + ":" + k); } rebuild(); }
     /** Presses the inspector's Assign button for the selected asset, the same call the button makes. */
     public void showcaseAssign(String operatorId) { var co = operator(operatorId); if (co != null) assign("asset_assign", co); }
+    /** Showcase (feedback): what the status line says now, and a way to feed it a reply as the network would. */
+    public String showcaseMessage() { return message; }
+    public boolean showcaseMessageOk() { return messageOk; }
+    public String showcaseSelectionKey() { return selKind + ":" + selId; }
+    public String showcaseSendTagged(JsonObject o) { send(o); return Jx.str(o, "rid"); }
     public void showcaseClear() { selKind = ""; selId = ""; insp.scroll = 0; rebuild(); }
     public void showcaseLayers(boolean open) { layersOpen = open; rebuild(); }
     /** Showcase: on narrow screens the map and the details are alternate views; show the map (the Layers menu lives there). */
+    /** Showcase: the real map/list click path for an asset. */
+    public void showcaseClickAsset(String kind, String hex) { selectAsset(kind, hex); }
+    /** Showcase: the snapshot as last received, so a test can feed back a damaged copy through {@link #update}. */
+    public JsonObject showcaseSnapshot() { return snap; }
+
     /** Showcase: a real mouse click on a company row of the tree, on its triangle or on the rest of the row. Returns false when the row is not visible. */
     public boolean showcaseClickCompanyRow(String operatorId, boolean onTriangle) {
         var o = operator(operatorId);
@@ -162,6 +178,13 @@ public final class DashboardScreen extends Screen {
         }
         return false;
     }
+    /** Showcase: the tree's search box, its visible rows and its scroll range, for the large-network checks (#92). */
+    public JsonObject showcaseLiveSnapshot() { return snap; }
+    public void showcaseSearch(String q) { search.setValue(q); rebuild(); }
+    public String showcaseSearchText() { return search == null ? "" : search.getValue(); }
+    public java.util.List<String> showcaseListRows() { var out = new ArrayList<String>(); for (Row r : list.rows) out.add(r.text.trim()); return out; }
+    public int showcaseListScrollMax() { return Math.max(0, list.rows.size() * ROW - list.h); }
+    public int showcaseListScroll(int px) { list.scroll = px; list.clamp(); return list.scroll; }
     public boolean showcaseDetailsShown() { return showDetails; }
     public boolean showcaseLayersOpen() { return layersOpen; }
     public boolean showcaseClickMapCentre() { return mouseClicked(view.viewX() + view.viewWidth() * 0.6, view.viewY() + view.viewHeight() * 0.8, 0); }
@@ -177,6 +200,9 @@ public final class DashboardScreen extends Screen {
     public boolean showcaseClickCountryItem(int n) { return countryBox != null && countryBox.clickOption(n, height); }
     public String showcaseCountryScope() { return countryScope; }
     public boolean showcaseEscape() { return keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE, 0, 0); }
+    /** Showcase (#148): the bottom edge of the country selector, or -1 when it is not shown, and the top edge of the company list. */
+    public int showcaseSelectorBottom() { for (var w : children()) if (w instanceof Button b && b.getMessage().getString().startsWith("Country:")) return b.getY() + b.getHeight(); return -1; }
+    public int showcaseListTop() { return list.y; }
     public void showcaseCountry(String c) { countryScope = c; list.scroll = 0; rebuild(); }
     /** Showcase (#126): the company form's country dropdown, driven from outside the package. The form is whatever screen is open. */
     public static final class FormProbe {
@@ -193,31 +219,54 @@ public final class DashboardScreen extends Screen {
     }
     public void showcaseOpenCompanyForm() { minecraft.setScreen(new CompanyForm(this, null)); }
 
-    public void update(JsonObject reply) {
-        if (reply.has("error")) { message = reply.get("error").getAsString(); messageOk = false; }
+    private boolean frozen;   // showcase only: ignore the server's replies so a staged snapshot is not replaced under a test
+    public void showcaseFreeze(boolean on) { frozen = on; }
+    public void showcaseUpdate(JsonObject reply) { applyReply(reply); }
+    public void update(JsonObject reply) { if (!frozen) applyReply(reply); }
+    private void applyReply(JsonObject reply) {
+        if (reply.has("error")) { message = Jx.str(reply, "error"); messageOk = false; messageTick = tick; if (reply.has("rid")) pendingTargets.remove(Jx.str(reply, "rid")); }
         if (reply.has("snapshot")) snap = reply.getAsJsonObject("snapshot");
-        if (selKind.isEmpty() && snap.has("scope")) { selKind = "operator"; selId = snap.get("scope").getAsString(); curOperator = selId; }
-        if (reply.has("result")) { message = reply.getAsJsonObject("result").get("message").getAsString(); messageOk = reply.getAsJsonObject("result").get("ok").getAsBoolean(); }
+        if (selKind.isEmpty() && snap.has("scope")) { selKind = "operator"; selId = Jx.str(snap, "scope"); curOperator = selId; }
+        if (reply.has("result")) {
+            String text = Jx.str(reply.getAsJsonObject("result"), "message");
+            String target = reply.has("rid") ? pendingTargets.remove(Jx.str(reply, "rid")) : null;
+            // a reply about something that is no longer selected says what it was about, instead of reading as if it concerned the current selection
+            if (target != null && !target.isEmpty() && !target.startsWith(selKind + ":" + selId + "|")) text = target.substring(target.indexOf('|') + 1) + ": " + text;
+            message = text; messageOk = Jx.bool(reply.getAsJsonObject("result"), "ok"); messageTick = tick;
+        }
         if (!autoExpanded && snap.has("operators")) { autoExpanded = true; var os = arr(snap, "operators"); if (os.size() <= 3) for (JsonElement e : os) expanded.add("op:" + s(e.getAsJsonObject(), "id")); }
         if (initialised) rebuild();
     }
 
-    void send(JsonObject o) { o.addProperty("adminView", adminView); DashboardNet.CHANNEL.sendToServer(new DashboardNet.Msg(pos, o.toString())); }
+    void send(JsonObject o) {
+        o.addProperty("adminView", adminView);
+        if (!"refresh".equals(Jx.str(o, "type"))) {
+            // remember what this action is about; the reply may arrive after the player has selected something else
+            String rid = String.valueOf(++ridSeq);
+            var t = o.has("hex") ? asset(Jx.str(o, "kind").isEmpty() ? selKind : Jx.str(o, "kind"), Jx.str(o, "hex")) : asset(selKind, selId);
+            String name = t != null && t.has("name") ? Jx.str(t, "name") : "";
+            pendingTargets.put(rid, selKind + ":" + selId + "|" + name);
+            o.addProperty("rid", rid);
+            if (pendingTargets.size() > 64) pendingTargets.keySet().remove(pendingTargets.keySet().iterator().next());
+            if (!messageOk) { message = ""; }   // an error stays until the next action is tried
+        }
+        DashboardNet.CHANNEL.sendToServer(new DashboardNet.Msg(pos, o.toString()));
+    }
     private JsonObject req(String type) { JsonObject o = new JsonObject(); o.addProperty("type", type); return o; }
 
     // ---- snapshot access ------------------------------------------------------------------------------------------------------------------
 
-    private boolean admin() { return snap.has("canAdminister") && snap.get("canAdminister").getAsBoolean(); }
-    private boolean canFound() { return snap.has("canCreate") && snap.get("canCreate").getAsBoolean(); }
-    private boolean canClaim() { return snap.has("canClaim") && snap.get("canClaim").getAsBoolean(); }
-    private boolean isServerAdmin() { return snap.has("serverAdmin") && snap.get("serverAdmin").getAsBoolean(); }
+    private boolean admin() { return snap.has("canAdminister") && Jx.bool(snap, "canAdminister"); }
+    private boolean canFound() { return snap.has("canCreate") && Jx.bool(snap, "canCreate"); }
+    private boolean canClaim() { return snap.has("canClaim") && Jx.bool(snap, "canClaim"); }
+    private boolean isServerAdmin() { return snap.has("serverAdmin") && Jx.bool(snap, "serverAdmin"); }
     /** A server admin sees only their own companies until they ask for every one; remembered between visits. */
     private static boolean adminView = AdminViewPref.load();
     private JsonArray arr(JsonObject o, String k) { return o != null && o.has(k) ? o.getAsJsonArray(k) : new JsonArray(); }
-    private JsonObject operator(String id) { for (JsonElement e : arr(snap, "operators")) if (e.getAsJsonObject().get("id").getAsString().equals(id)) return e.getAsJsonObject(); return null; }
+    private JsonObject operator(String id) { for (JsonElement e : arr(snap, "operators")) if (Jx.str(e.getAsJsonObject(), "id").equals(id)) return e.getAsJsonObject(); return null; }
     private JsonObject asset(String kind, String hex) {
         if (kind.equals("route")) { for (JsonElement e : arr(snap.has("map") ? snap.getAsJsonObject("map") : null, "routes")) if (s(e.getAsJsonObject(), "hex").equals(hex)) return e.getAsJsonObject(); return null; }
-        for (JsonElement e : arr(snap.has("map") ? snap.getAsJsonObject("map") : null, "assets")) { var a = e.getAsJsonObject(); if (a.get("kind").getAsString().equals(kind) && a.get("hex").getAsString().equals(hex)) return a; } return null; }
+        for (JsonElement e : arr(snap.has("map") ? snap.getAsJsonObject("map") : null, "assets")) { var a = e.getAsJsonObject(); if (Jx.str(a, "kind").equals(kind) && Jx.str(a, "hex").equals(hex)) return a; } return null; }
     private JsonObject stationJson(String hex) {
         for (JsonElement oe : arr(snap, "operators")) for (JsonElement e : arr(oe.getAsJsonObject(), "stations")) if (s(e.getAsJsonObject(), "hex").equals(hex)) return e.getAsJsonObject();
         var un = snap.has("unassigned") ? snap.getAsJsonObject("unassigned") : new JsonObject();
@@ -226,12 +275,12 @@ public final class DashboardScreen extends Screen {
     }
 
     private JsonObject depotJson(String hex) {
-        for (JsonElement o : arr(snap, "operators")) for (JsonElement d : arr(o.getAsJsonObject(), "depots")) if (d.getAsJsonObject().get("hex").getAsString().equals(hex)) return d.getAsJsonObject();
-        for (JsonElement d : arr(snap, "visiting")) if (d.getAsJsonObject().get("hex").getAsString().equals(hex)) return d.getAsJsonObject();
+        for (JsonElement o : arr(snap, "operators")) for (JsonElement d : arr(o.getAsJsonObject(), "depots")) if (Jx.str(d.getAsJsonObject(), "hex").equals(hex)) return d.getAsJsonObject();
+        for (JsonElement d : arr(snap, "visiting")) if (Jx.str(d.getAsJsonObject(), "hex").equals(hex)) return d.getAsJsonObject();
         return null;
     }
     private static String nm(String raw) { return MtrNames.first(raw); }
-    private static String s(JsonObject o, String k) { return o.has(k) ? o.get(k).getAsString() : ""; }
+    private static String s(JsonObject o, String k) { return Jx.str(o, k); }
     private boolean matches(String name) { String q = search == null ? "" : search.getValue().trim().toLowerCase(Locale.ROOT); return q.isEmpty() || name.toLowerCase(Locale.ROOT).contains(q); }
 
     // ---- layout ---------------------------------------------------------------------------------------------------------------------------
@@ -242,10 +291,13 @@ public final class DashboardScreen extends Screen {
         int sideW = Math.max(110, Math.min(180, width * 28 / 100));
         int rightW = wide ? Math.max(150, Math.min(220, width * 26 / 100)) : 0;
         search = new EditBox(font, MARGIN, TOP, sideW, 18, Component.literal("Search"));
-        search.setHint(Component.literal(sideW < 150 ? "Search" : "Search companies, depots, stations").withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
+        String hint = "Search companies, depots, stations";
+        if (font.width(hint) > sideW - 12) hint = "Search companies, stations";
+        if (font.width(hint) > sideW - 12) hint = "Search";
+        search.setHint(Component.literal(hint).withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
         search.setResponder(t -> { list.scroll = 0; rebuild(); });
-        int selector = scopes().size() > 1 ? 22 : 0;
-        list.x = MARGIN + 2; list.y = TOP + 24 + selector; list.w = sideW - 6; list.h = height - BOTTOM - 6 - list.y - 24;
+        list.x = MARGIN + 2; list.w = sideW - 6;
+        placeList();
         mapX = MARGIN + sideW + MARGIN;
         mapW = (wide ? width - MARGIN - rightW - MARGIN : width - MARGIN) - mapX;
         mapY = TOP; mapH = height - BOTTOM - 6 - TOP;
@@ -258,6 +310,7 @@ public final class DashboardScreen extends Screen {
 
     @Override public void tick() {
         if (++tick % REFRESH_TICKS == 0) send(req("refresh"));
+        if (messageOk && !message.isEmpty() && tick - messageTick > SUCCESS_MESSAGE_TICKS) message = "";
         if (showTerrain && snap.has("dimension") && (wide || !showDetails)) terrain.tick(view, s(snap, "dimension"));
     }
 
@@ -281,7 +334,15 @@ public final class DashboardScreen extends Screen {
     private Row add(Pane p, String text, int colour) { Row r = new Row(text, colour, -1, null, false, false); p.rows.add(r); return r; }
     private Row head(Pane p, String text) { Row r = new Row(text.toUpperCase(Locale.ROOT), Palette.TEXT_DIM, -1, null, false, true); p.rows.add(r); return r; }
 
+    /** The list starts below the country selector when there is one. The selector appears when a refresh brings a second country, long after init(), so this runs on every rebuild. */
+    private void placeList() {
+        int selector = scopes().size() > 1 ? 22 : 0;
+        list.y = TOP + 24 + selector;
+        list.h = Math.max(ROW, height - BOTTOM - 6 - list.y - 24);
+    }
+
     private void rebuild() {
+        placeList();
         clearWidgets();
         list.rows.clear(); insp.rows.clear();
         addRenderableWidget(search);
@@ -304,17 +365,19 @@ public final class DashboardScreen extends Screen {
         }; addRenderableWidget(tog); }
         boolean showMap = wide || !showDetails, tight = mapW < 270;
         int uw = font.width("Unassigned") + 12, cw = 26;
+        int lw = font.width("Layers") + 8 + 8 + 7 + 8;   // 8 px before the label, 8 between label and arrow, the 7 px arrow, 8 after: as wide as its content needs
+        int ux = mapX + 4 + lw + 4;
         int bx = mapX + Math.max(40, mapW) - 20;
         if (showMap) addRenderableWidget(Button.builder(Component.literal("+"), b -> view.zoomAt(mapX + mapW / 2.0, mapY + mapH / 2.0, 1.5)).bounds(bx, mapY + 4, 16, 16).tooltip(Tooltip.create(Component.literal("Zoom in"))).build());
         if (showMap) addRenderableWidget(Button.builder(Component.literal("-"), b -> view.zoomAt(mapX + mapW / 2.0, mapY + mapH / 2.0, 1 / 1.5)).bounds(bx, mapY + 22, 16, 16).tooltip(Tooltip.create(Component.literal("Zoom out"))).build());
         if (showMap) addRenderableWidget(Button.builder(Component.literal("Me"), b -> centreMe()).bounds(bx - cw - 4, mapY + 4, cw, 16).tooltip(Tooltip.create(Component.literal("Centre the map on you"))).build());
-        if (showMap) addRenderableWidget(Button.builder(Component.literal("Unassigned").withStyle(unassignedOnly ? net.minecraft.ChatFormatting.YELLOW : net.minecraft.ChatFormatting.WHITE), b -> { unassignedOnly = !unassignedOnly; rebuild(); }).bounds(mapX + 82, mapY + 4, uw, 16).tooltip(Tooltip.create(Component.literal("Show only depots and stations nobody owns yet"))).build());
-        if (showMap) addRenderableWidget(Button.builder(Component.literal("Fit"), b -> fit()).bounds(mapX + 86 + uw, mapY + 4, 30, 16).tooltip(Tooltip.create(Component.literal("Zoom to show every depot and station"))).build());
+        if (showMap) addRenderableWidget(Button.builder(Component.literal("Unassigned").withStyle(unassignedOnly ? net.minecraft.ChatFormatting.YELLOW : net.minecraft.ChatFormatting.WHITE), b -> { unassignedOnly = !unassignedOnly; rebuild(); }).bounds(ux, mapY + 4, uw, 16).tooltip(Tooltip.create(Component.literal("Show only depots and stations nobody owns yet"))).build());
+        if (showMap) addRenderableWidget(Button.builder(Component.literal("Fit"), b -> fit()).bounds(ux + uw + 4, mapY + 4, 30, 16).tooltip(Tooltip.create(Component.literal("Zoom to show every depot and station"))).build());
         if (showMap) {
-            var layersBtn = new Button(mapX + 4, mapY + 4, 74, 16, Component.literal("Layers"), b -> { layersOpen = !layersOpen; countryOpen = false; if (countryBox != null) countryBox.close(); rebuild(); }, java.util.function.Supplier::get) {
+            var layersBtn = new Button(mapX + 4, mapY + 4, lw, 16, Component.literal("Layers"), b -> { layersOpen = !layersOpen; countryOpen = false; if (countryBox != null) countryBox.close(); rebuild(); }, java.util.function.Supplier::get) {
                 // label left-aligned with padding, disclosure triangle right-aligned with its own gap: the two never touch
                 @Override protected void renderScrollingString(GuiGraphics g, net.minecraft.client.gui.Font f, int inset, int colour) { g.drawString(f, getMessage(), getX() + 8, getY() + (getHeight() - 8) / 2, colour); }
-                @Override public void renderWidget(GuiGraphics g, int mx, int my, float pt) { super.renderWidget(g, mx, my, pt); drawArrow(g, getX() + getWidth() - 16, getY() + 5, layersOpen, 0xFFFFFFFF); }
+                @Override public void renderWidget(GuiGraphics g, int mx, int my, float pt) { super.renderWidget(g, mx, my, pt); drawArrow(g, getX() + getWidth() - 15, getY() + (getHeight() - 8) / 2, layersOpen, 0xFFFFFFFF); }
             };
             layersBtn.setTooltip(Tooltip.create(Component.literal("Choose what the map shows")));
             addRenderableWidget(layersBtn);
@@ -381,7 +444,7 @@ public final class DashboardScreen extends Screen {
 
     private boolean hasInternational(JsonObject o) { for (JsonElement r : arr(o, "routes")) if (s(r.getAsJsonObject(), "scope").equals("international")) return true; return false; }
 
-    private boolean bl() { return snap.has("borderlink") && snap.getAsJsonObject("borderlink").get("available").getAsBoolean(); }
+    private boolean bl() { return snap.has("borderlink") && Jx.bool(snap.getAsJsonObject("borderlink"), "available"); }
 
     /** Scope choices: everything, my own companies, each country the viewer may see, and standalone ones. Only offered when it would change anything. */
     private List<String[]> scopes() {
@@ -510,6 +573,7 @@ public final class DashboardScreen extends Screen {
 
     private static void grow(double[] b, JsonObject a) { b[0] = Math.min(b[0], ji(a, "minX")); b[1] = Math.min(b[1], ji(a, "minZ")); b[2] = Math.max(b[2], ji(a, "maxX")); b[3] = Math.max(b[3], ji(a, "maxZ")); }
     private void selectAsset(String kind, String hex) {
+        if (messageOk && !(kind.equals(selKind) && hex.equals(selId))) message = "";   // a success belongs to what it was about
         selKind = kind; selId = hex; insp.scroll = 0; if (!wide) showDetails = true;
         var a = asset(kind, hex);
         if (a != null && a.has("owner")) curOperator = s(a, "owner");
@@ -532,7 +596,7 @@ public final class DashboardScreen extends Screen {
             var o = e.getAsJsonObject();
             st += arr(o, "stations").size(); rt += arr(o, "routes").size(); dp += arr(o, "depots").size();
             running += activeServices(o);
-            if (o.get("canManage").getAsBoolean()) waiting += arr(o, "requestsIn").size();
+            if (Jx.bool(o, "canManage")) waiting += arr(o, "requestsIn").size();
         }
         add(insp, "Companies", Palette.TEXT).right(String.valueOf(arr(snap, "operators").size()));
         add(insp, "Stations", Palette.TEXT).right(String.valueOf(st));
@@ -591,7 +655,7 @@ public final class DashboardScreen extends Screen {
 
     private void operatorInspector(JsonObject o) {
         String id = s(o, "id");
-        boolean manage = o.get("canManage").getAsBoolean();
+        boolean manage = Jx.bool(o, "canManage");
         insp.rows.add(new Row(s(o, "name"), Palette.TEXT, ji(o, "colour"), null, false, false));
         add(insp, "    " + s(o, "id") + (o.has("countryName") ? "  |  " + s(o, "countryName") : ""), Palette.TEXT_DIM);
         tabs();
@@ -630,7 +694,7 @@ public final class DashboardScreen extends Screen {
             if (arr(o, keys[k]).size() == 0) add(insp, "None.", Palette.TEXT_DIM);
             for (JsonElement e : arr(o, keys[k])) { var a = e.getAsJsonObject(); final String kind = kinds[k], hex = s(a, "hex"); insp.rows.add(new Row(s(a, "name"), Palette.TEXT, ji(o, "colour"), () -> selectAsset(kind, hex), false, false)); }
         }
-        if (canClaim() && o.get("canManage").getAsBoolean()) {
+        if (canClaim() && Jx.bool(o, "canManage")) {
             note("Select a grey item to claim it, or take everything.", Palette.TEXT_DIM);
             tip(btn(add(insp, "", 0), "Claim everything unclaimed", Math.min(insp.w - 6, 170), b -> { var q = req("asset_adopt_all"); q.addProperty("operator", s(o, "id")); send(q); }), "Take every depot, station and route nobody owns yet in this dimension");
         }
@@ -681,7 +745,7 @@ public final class DashboardScreen extends Screen {
             String sentence = switch (s(a, "kind")) { case "HOLD" -> s(a, "grantor") + " lets " + s(a, "grantee") + "'s staff hold its services at " + s(a, "station"); case "PLATFORM_ACCESS" -> s(a, "grantor") + " lets " + s(a, "grantee") + " use its platforms at " + s(a, "station"); default -> s(a, "grantor") + " lets " + s(a, "grantee") + " run over its track"; };
             note(sentence, col);
             Row r = add(insp, state + until, col);
-            if (a.get("canRevoke").getAsBoolean() && state.equals("active")) tip(btn(r, "Revoke", 46, b -> { var q = req("agreement_revoke"); q.addProperty("id", s(a, "id")); send(q); }), "End this agreement now");
+            if (Jx.bool(a, "canRevoke") && state.equals("active")) tip(btn(r, "Revoke", 46, b -> { var q = req("agreement_revoke"); q.addProperty("id", s(a, "id")); send(q); }), "End this agreement now");
         }
         if (shown == 0) note("No access arrangements yet. To use another company's station, select it on the map and press Request access. To run over their track, press Request track access.", Palette.TEXT_DIM);
         if (manage && !snap.has("scope")) tip(btn(add(insp, "", 0), "Request track access", 130, b -> minecraft.setScreen(new AccessRequestForm(this, o))), "Ask another company to let your services run over its track");
@@ -698,29 +762,29 @@ public final class DashboardScreen extends Screen {
         else note("Unassigned: no company owns it yet.", Palette.WARN);
         if (taken && selKind.equals("station") && curOperator != null) {
             var rco = operator(curOperator);
-            if (rco != null && mine(rco) && rco.get("canManage").getAsBoolean())
+            if (rco != null && mine(rco) && Jx.bool(rco, "canManage"))
                 tip(btn(add(insp, "", 0), "Request access", 100, b -> { var q = req("access_request"); q.addProperty("kind", "platform"); q.addProperty("requester", s(rco, "id")); q.addProperty("station", selId); q.addProperty("hours", 720); send(q); }),
                         "Ask the owner to let " + s(rco, "name") + "'s trains stop here for 30 days. Nothing changes until they approve.");
         }
         if (selKind.equals("route") && a.has("stops")) {
             head(insp, "Calls at " + arr(a, "stops").size());
             int shown = 0;
-            for (JsonElement st : arr(a, "stops")) { if (shown++ >= 12) { add(insp, "...", Palette.TEXT_DIM); break; } add(insp, (shown == 1 ? "From " : "  ") + nm(st.getAsString()), Palette.TEXT); }
+            for (JsonElement st : arr(a, "stops")) { if (shown++ >= 12) { add(insp, "...", Palette.TEXT_DIM); break; } add(insp, (shown == 1 ? "From " : "  ") + nm(Jx.text(st)), Palette.TEXT); }
         }
         if (selKind.equals("route") && a.has("scope")) {
             String sc = s(a, "scope"); StringBuilder cs = new StringBuilder();
-            for (JsonElement c : arr(a, "countries")) cs.append(cs.length() == 0 ? "" : " > ").append(c.getAsString());
+            for (JsonElement c : arr(a, "countries")) cs.append(cs.length() == 0 ? "" : " > ").append(Jx.text(c));
             if (sc.equals("international")) note("International: " + cs, Palette.TEXT); else if (sc.equals("domestic")) note("Domestic: " + cs, Palette.TEXT_DIM);
         }
         if (canClaim()) {
             if (!owned && !taken) {
-                var co0 = curOperator == null ? null : operator(curOperator); var co = co0 != null && co0.get("canManage").getAsBoolean() ? co0 : null;
+                var co0 = curOperator == null ? null : operator(curOperator); var co = co0 != null && Jx.bool(co0, "canManage") ? co0 : null;
                 if (co != null) tip(btn(add(insp, "", 0), "Claim", 60, b -> assign("asset_assign", co)), "Make this part of " + s(co, "name")).active = true;
                 if (co != null && selKind.equals("route")) tip(btn(add(insp, "", 0), "Claim with depots and stations", Math.min(insp.w - 6, 170), b -> { var q = req("asset_adopt"); q.addProperty("operator", s(co, "id")); q.addProperty("hex", selId); send(q); }), "Also takes the unassigned depots that run this route and the stations it stops at");
-                else { add(insp, "Claim it for:", Palette.TEXT_DIM); for (JsonElement oe : arr(snap, "operators")) { var oo = oe.getAsJsonObject(); if (!oo.get("canManage").getAsBoolean()) continue; btn(add(insp, "", 0), s(oo, "name"), Math.min(insp.w - 6, 130), b -> assign("asset_assign", oo)); } }
+                else { add(insp, "Claim it for:", Palette.TEXT_DIM); for (JsonElement oe : arr(snap, "operators")) { var oo = oe.getAsJsonObject(); if (!Jx.bool(oo, "canManage")) continue; btn(add(insp, "", 0), s(oo, "name"), Math.min(insp.w - 6, 130), b -> assign("asset_assign", oo)); } }
             } else if (owned) {
                 var co = operator(s(a, "owner"));
-                if (co != null && co.get("canManage").getAsBoolean()) tip(btn(add(insp, "", 0), "Unassign", 60, b -> assign("asset_unassign", co)), "Take this away from " + s(co, "name") + " (it becomes unassigned)");
+                if (co != null && Jx.bool(co, "canManage")) tip(btn(add(insp, "", 0), "Unassign", 60, b -> assign("asset_unassign", co)), "Take this away from " + s(co, "name") + " (it becomes unassigned)");
             }
         }
         if (selKind.equals("station")) {
@@ -731,13 +795,13 @@ public final class DashboardScreen extends Screen {
                 for (JsonElement pe : arr(sj, "platforms")) {
                     var pj = pe.getAsJsonObject();
                     var rs = new StringBuilder();
-                    for (JsonElement r : arr(pj, "routes")) rs.append(rs.length() == 0 ? "" : ", ").append(nm(r.getAsString()));
+                    for (JsonElement r : arr(pj, "routes")) rs.append(rs.length() == 0 ? "" : ", ").append(nm(Jx.text(r)));
                     note("Platform " + s(pj, "name") + (rs.length() == 0 ? ": no routes" : ": " + rs), Palette.TEXT);
                 }
                 // who actually runs trains here: the owners of the routes that call at this station (others shown as 'another company')
                 var runners = new java.util.TreeSet<String>(); boolean unowned = false;
                 var calling = new java.util.HashSet<String>();
-                for (JsonElement pe : arr(sj, "platforms")) for (JsonElement r : arr(pe.getAsJsonObject(), "routes")) calling.add(r.getAsString());
+                for (JsonElement pe : arr(sj, "platforms")) for (JsonElement r : arr(pe.getAsJsonObject(), "routes")) calling.add(Jx.text(r));
                 for (JsonElement re : arr(snap.has("map") ? snap.getAsJsonObject("map") : null, "routes")) {
                     var rj = re.getAsJsonObject();
                     if (!calling.contains(s(rj, "name"))) continue;
@@ -764,7 +828,7 @@ public final class DashboardScreen extends Screen {
         }
         if (selKind.equals("station")) {
             JsonObject sj = stationJson(selId);
-            boolean mine = owned && operator(s(a, "owner")) != null && operator(s(a, "owner")).get("canManage").getAsBoolean();
+            boolean mine = owned && operator(s(a, "owner")) != null && Jx.bool(operator(s(a, "owner")), "canManage");
             if (sj != null && sj.has("dwellSeconds") && ji(sj, "dwellSeconds") >= 0 && (mine || admin())) {
                 int cur = ji(sj, "dwellSeconds");
                 head(insp, "Dwell time");
@@ -832,10 +896,15 @@ public final class DashboardScreen extends Screen {
         if (!visiting) {
             head(insp, "Trains");
             if (arr(d, "trains").size() == 0) add(insp, "No trains.", Palette.TEXT_DIM);
+            var parkedPerSiding = new java.util.HashMap<Integer, Integer>();
+            for (JsonElement e : arr(d, "trains")) { var pt = e.getAsJsonObject(); if (s(pt, "state").equals("parked")) parkedPerSiding.merge(ji(pt, "siding"), 1, Integer::sum); }
+            var seenParked = new java.util.HashMap<Integer, Integer>();
             for (JsonElement e : arr(d, "trains")) {
                 var t = e.getAsJsonObject();
                 boolean parked = s(t, "state").equals("parked");
-                add(insp, parked ? "Train " + jl(t, "index") + ": parked in the depot" : "Train " + jl(t, "index") + ": " + s(t, "state") + " on " + s(t, "route") + ", " + s(t, "at") + " to " + s(t, "next"), Palette.TEXT);
+                int sd = ji(t, "siding");
+                String name = parked ? TrainLabels.parked(sd, seenParked.merge(sd, 1, Integer::sum), parkedPerSiding.getOrDefault(sd, 1)) : TrainLabels.running(sd, jl(t, "index"));
+                add(insp, parked ? name + ": parked in the depot" : name + ": " + s(t, "state") + " on " + s(t, "route") + ", " + s(t, "at") + " to " + s(t, "next"), Palette.TEXT);
                 if (!parked) {
                     var q = req("withdraw"); q.addProperty("depot", hex); q.addProperty("vid", s(t, "vid")); q.addProperty("siding", ji(t, "siding")); q.addProperty("index", jl(t, "index")); q.addProperty("sid", s(t, "sid")); q.addProperty("dep", jl(t, "dep"));
                     tip(btn(add(insp, "", 0), "Withdraw", 54, b -> send(q)), "Take this train off the line");
@@ -1044,7 +1113,7 @@ public final class DashboardScreen extends Screen {
         list.draw(g, mx, my);
         if (wide || showDetails) insp.draw(g, mx, my);
         if (!snap.has("operators")) g.drawCenteredString(font, "Loading from the server...", mapX + mapW / 2, mapY + mapH / 2, Palette.TEXT_DIM);
-        else if (!snap.get("mtrAvailable").getAsBoolean()) g.drawCenteredString(font, "MTR has no data for this dimension yet.", mapX + mapW / 2, mapY + 30, Palette.WARN);
+        else if (!Jx.bool(snap, "mtrAvailable")) g.drawCenteredString(font, "MTR has no data for this dimension yet.", mapX + mapW / 2, mapY + 30, Palette.WARN);
         else if (arr(snap, "operators").size() == 0 && !emptyDismissed) emptyCard(g);
         if (!message.isEmpty()) g.drawString(font, font.plainSubstrByWidth(message, width - 120), MARGIN, height - BOTTOM + 6, messageOk ? Palette.OK : Palette.BAD);
         super.render(g, mx, my, pt);

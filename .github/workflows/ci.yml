@@ -45,10 +45,39 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # Decides whether the BorderLink interop job is worth its ~10 minutes. It always runs on main. A pull request skips it only when every changed file is one
+  # the interop cannot depend on: docs, unit tests, client-only UI code, the screenshot harness and its workflow. Anything else (server code, the reflection
+  # layer, the pin, build files, this workflow, the GameTests) runs it. A skipped job counts as passing for branch protection.
+  changes:
+    name: Does this change need the BorderLink interop run?
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      interop: ${{ steps.f.outputs.interop }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - id: f
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then echo "interop=true" >> "$GITHUB_OUTPUT"; echo "not a pull request: run it"; exit 0; fi
+          need=false
+          while IFS= read -r f; do
+            [ -z "$f" ] && continue
+            case "$f" in
+              docs/*|*.md|src/test/*) echo "skip-ok  $f" ;;
+              src/main/java/io/github/alexpitcher/railwaylink/client/*) echo "skip-ok  $f" ;;
+              src/gametest/java/io/github/alexpitcher/railwaylink/gametest/ShowcaseHarness.java|.github/workflows/screenshots.yml) echo "skip-ok  $f" ;;
+              *) echo "NEEDS    $f"; need=true ;;
+            esac
+          done < <(git diff --name-only "${{ github.event.pull_request.base.sha }}"...HEAD)
+          echo "interop=$need" >> "$GITHUB_OUTPUT"
+
   # RailwayLink against the real BorderLink: builds BorderLink from the commit pinned in ci/borderlink.sha (public repo, read-only checkout) and runs the
   # same GameTests with it on the classpath. Fails if BorderLink is missing or any accessor RailwayLink reflects on has changed. Bump the pin deliberately.
   interop:
     name: Interop with real BorderLink (pinned commit)
+    needs: changes
+    if: needs.changes.outputs.interop == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:

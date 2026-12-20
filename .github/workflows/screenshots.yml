@@ -33,22 +33,34 @@ jobs:
         run: |
           mkdir -p run/screenshots
           printf "onboardAccessibility:false\nskipMultiplayerWarning:true\ntutorialStep:none\n" > run/options.txt
-          xvfb-run -a -s "-screen 0 1280x720x24" bash -c '
+          xvfb-run -a -s "-screen 0 1920x1080x24" bash -c '
             timeout 1500 ./gradlew runClient -Pshowcase --stacktrace &
             GP=$!
-            for t in 240 480; do
-              sleep $t
-              echo "=== watchdog at ${t}s ==="; ls run/screenshots || true
-              for pid in $(jps -l | grep -i BootstrapLauncher | cut -d" " -f1); do jcmd $pid Thread.print > run/threads-$t-$pid.txt 2>&1 || true; done
-              import -window root run/screenshots/watchdog-$t.png || true
-            done
+            # The watchdog only matters if the client hangs, so it runs beside the client and is stopped the moment the client exits. (It used to sleep
+            # 240 s + 480 s in the foreground before waiting, which held every run for 12 minutes even when the showcase finished in about 4.)
+            (
+              for t in 240 480; do
+                sleep $t
+                echo "=== watchdog at ${t}s ==="; ls run/screenshots || true
+                for pid in $(jps -l | grep -i BootstrapLauncher | cut -d" " -f1); do jcmd $pid Thread.print > run/threads-$t-$pid.txt 2>&1 || true; done
+                import -window root run/screenshots/watchdog-$t.png || true
+              done
+            ) &
+            WD=$!
             wait $GP
+            RC=$?
+            pkill -P $WD 2>/dev/null || true
+            kill $WD 2>/dev/null || true
+            exit $RC
           '
       - name: Show the result marker
         if: always()
         run: |
           ls -la run/screenshots || true
           cat run/screenshots/DONE.txt || true
+      - name: Fail if the in-client checks recorded a failure
+        run: |
+          test -f run/screenshots/DONE.txt && [ "$(cat run/screenshots/DONE.txt)" = "ok" ] || { echo "client checks did not finish ok:"; cat run/screenshots/DONE.txt 2>/dev/null || echo "(no DONE.txt)"; exit 1; }
       - name: Upload screenshots and logs
         if: always()
         uses: actions/upload-artifact@v4

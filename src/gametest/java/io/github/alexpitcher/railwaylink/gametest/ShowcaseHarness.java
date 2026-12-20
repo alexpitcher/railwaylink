@@ -96,6 +96,11 @@ public final class ShowcaseHarness {
     private static void shoot(String name) {
         for (int scale : new int[] {2, 3, 4}) {
             job(2, () -> { mc().options.guiScale().set(scale); mc().resizeDisplay(); });
+            job(2, () -> {
+                // Minecraft clamps the GUI scale to what the window can hold; if the run asked for 4 and got 3 the "scale 4" pictures would be scale 3 again
+                int got = (int) mc().getWindow().getGuiScale();
+                if (got != scale && failure == null) failure = "GUI scale " + scale + " was requested but the window gives " + got + " (window " + mc().getWindow().getWidth() + "x" + mc().getWindow().getHeight() + ")";
+            });
             job(40, () -> grab(name + "_gui" + scale));
         }
     }
@@ -103,6 +108,78 @@ public final class ShowcaseHarness {
     private static void grab(String name) {
         Screenshot.grab(mc().gameDirectory, name + ".png", mc().getMainRenderTarget(), c -> {});
     }
+
+    /** #148: the country selector arrives with a refresh (a second country appearing), after the screen's first layout. The list must still start below it. */
+    private static void checkSelectorClearOfList() {
+        var sc = screen();
+        if (sc == null) { failure = "selector layout: the dashboard is not open"; return; }
+        int bottom = sc.showcaseSelectorBottom();
+        if (bottom < 0) { failure = "selector layout: the country selector did not appear after two countries were set"; return; }
+        int top = sc.showcaseListTop();
+        if (top < bottom) failure = "selector layout: the company list starts at y=" + top + ", inside the country selector (bottom edge y=" + bottom + ")";
+        else LOG.info("selector layout: selector bottom {} <= list top {}", bottom, top);
+    }
+
+    /**
+     * #132: drive the real asset selection and refresh path of the open dashboard over every asset in the live snapshot (each kind,
+     * assigned and unassigned), then over damaged copies of it: no rectangle, wrong-typed or null fields, a stale selection after a
+     * refresh that no longer lists the asset, and a hex the snapshot never had. Any exception is a failure of the whole run.
+     */
+    private static void sweepAssetSelection() {
+        var sc = screen();
+        if (sc == null) { failure = "asset selection sweep: the dashboard is not open"; return; }
+        int clicks = 0;
+        try {
+            com.google.gson.JsonObject good = sc.showcaseSnapshot().deepCopy();
+            var assets = good.has("map") && good.getAsJsonObject("map").has("assets") ? good.getAsJsonObject("map").getAsJsonArray("assets") : new com.google.gson.JsonArray();
+            if (assets.size() == 0) { failure = "asset selection sweep: the snapshot has no map assets to select"; return; }
+            clicks += selectAll(sc, good);
+            for (String damage : new String[] {"nobox", "strings", "nulls", "noowner"}) {
+                com.google.gson.JsonObject bad = good.deepCopy();
+                var damaged = new java.util.ArrayList<com.google.gson.JsonElement>();
+                bad.getAsJsonObject("map").getAsJsonArray("assets").forEach(damaged::add);
+                if (bad.getAsJsonObject("map").has("routes")) bad.getAsJsonObject("map").getAsJsonArray("routes").forEach(damaged::add);
+                for (var e : damaged) {
+                    var a = e.getAsJsonObject();
+                    switch (damage) {
+                        case "nobox" -> { for (String k : new String[] {"minX", "minZ", "maxX", "maxZ"}) a.remove(k); }
+                        case "strings" -> { for (String k : new String[] {"minX", "minZ", "maxX", "maxZ"}) a.addProperty(k, "x"); }
+                        case "nulls" -> { for (String k : new String[] {"minX", "minZ", "maxX", "maxZ", "owner"}) a.add(k, com.google.gson.JsonNull.INSTANCE); }
+                        default -> { a.remove("owner"); }
+                    }
+                }
+                com.google.gson.JsonObject reply = new com.google.gson.JsonObject(); reply.add("snapshot", bad);
+                sc.update(reply);
+                clicks += selectAll(sc, bad);
+            }
+            // a selection whose asset disappears in the next refresh, then a hex that never existed
+            var first = assets.get(0).getAsJsonObject();
+            sc.update(wrap(good));
+            sc.showcaseClickAsset(first.get("kind").getAsString(), first.get("hex").getAsString()); clicks++;
+            com.google.gson.JsonObject gone = good.deepCopy(); gone.getAsJsonObject("map").add("assets", new com.google.gson.JsonArray()); gone.getAsJsonObject("map").add("routes", new com.google.gson.JsonArray());
+            sc.update(wrap(gone));
+            sc.showcaseClickAsset(first.get("kind").getAsString(), "ffffffffffff"); clicks++;
+            sc.showcaseClickAsset("route", "ffffffffffff"); clicks++;
+            sc.update(wrap(good));
+            LOG.info("asset selection sweep: {} selections, no exception", clicks);
+        } catch (Throwable t) {
+            failure = "asset selection sweep failed after " + clicks + " selections: " + t;
+            LOG.error(failure, t);
+        }
+    }
+
+    /** Selects every asset and every route listed in the snapshot's map, as a click on the map or the list would. */
+    private static int selectAll(DashboardScreen sc, com.google.gson.JsonObject snapshot) {
+        int n = 0;
+        var map = snapshot.getAsJsonObject("map");
+        for (String list : new String[] {"assets", "routes"}) {
+            if (!map.has(list)) continue;
+            for (var e : map.getAsJsonArray(list)) { var a = e.getAsJsonObject(); sc.showcaseClickAsset(a.get("kind").getAsString(), a.get("hex").getAsString()); n++; }
+        }
+        return n;
+    }
+
+    private static com.google.gson.JsonObject wrap(com.google.gson.JsonObject snapshot) { var r = new com.google.gson.JsonObject(); r.add("snapshot", snapshot); return r; }
 
     /** #126: a click on a company's triangle only expands or collapses it; a click on the rest of its row only selects it. Real mouse clicks. */
     private static void checkTreeClickSplit() {
@@ -174,6 +251,110 @@ public final class ShowcaseHarness {
         LOG.info("company form dropdown: ok ({} countries)", n);
     }
 
+    private static int replyWaits;
+
+    /** Workstream 3: an action reply must say what it was about when the player has selected something else by the time it arrives. */
+    private static void sendActionThenChangeSelection() {
+        var sc = screen();
+        if (sc == null) { failure = "reply anchoring: the dashboard is not open"; return; }
+        var q = new com.google.gson.JsonObject();
+        q.addProperty("type", "asset_assign");
+        q.addProperty("operator", "no-such-company");   // the server refuses this with a plain message, which is all this check needs
+        q.addProperty("kind", "route");
+        q.addProperty("hex", fixture.betaRoute.getHexId());
+        sc.showcaseSelect("route", fixture.betaRoute.getHexId());
+        sc.showcaseSendTagged(q);
+        sc.showcaseSelect("operator", "blue-line");   // the player moves on before the reply comes back
+    }
+
+    private static boolean replyArrived() {
+        var sc = screen();
+        if (failure != null || sc == null) return true;
+        if (!sc.showcaseMessage().isEmpty()) return true;
+        if (++replyWaits > 400) { failure = "reply anchoring: no reply to the action arrived"; return true; }
+        return false;
+    }
+
+    private static void checkReplyAnchoredToItsTarget() {
+        var sc = screen();
+        if (failure != null || sc == null) return;
+        String msg = sc.showcaseMessage();
+        if (!msg.endsWith(": No such operator.")) { failure = "reply anchoring: a reply about the route, arriving while another item was selected, did not name the route: '" + msg + "'"; return; }
+        LOG.info("reply anchoring: '{}'", msg);
+    }
+
+    /**
+     * #92: a network far bigger than the two-company fixture. SYNTHETIC: the snapshot is the live one with its first company cloned into 14 companies of 8
+     * stations, 5 routes and 3 depots each, so this proves layout and state handling (rows, scrolling, search, state kept across a refresh), not a real MTR network.
+     */
+    private static com.google.gson.JsonObject syntheticLarge(com.google.gson.JsonObject live) {
+        var snap = live.deepCopy();
+        var ops = snap.getAsJsonArray("operators");
+        var template = ops.get(0).getAsJsonObject();
+        var out = new com.google.gson.JsonArray();
+        for (int c = 0; c < 14; c++) {
+            var o = template.deepCopy();
+            o.addProperty("id", "syn" + c); o.addProperty("name", "Synthetic Co " + c); o.addProperty("colour", 0x303030 + c * 0x0B1722 & 0xFFFFFF);
+            for (var kind : new String[][] {{"stations", "8", "Station"}, {"routes", "5", "Route"}, {"depots", "3", "Depot"}}) {
+                var arr = new com.google.gson.JsonArray();
+                var proto = o.getAsJsonArray(kind[0]).size() > 0 ? o.getAsJsonArray(kind[0]).get(0).getAsJsonObject() : null;
+                if (proto == null) { o.add(kind[0], arr); continue; }
+                for (int i = 0; i < Integer.parseInt(kind[1]); i++) {
+                    var e = proto.deepCopy();
+                    e.addProperty("hex", kind[2].toLowerCase().charAt(0) + "syn" + c + "x" + i);
+                    e.addProperty("name", kind[2] + " " + c + "-" + i);
+                    arr.add(e);
+                }
+                o.add(kind[0], arr);
+            }
+            out.add(o);
+        }
+        snap.add("operators", out);
+        return snap;
+    }
+
+    private static com.google.gson.JsonObject snapReply(com.google.gson.JsonObject snapshot) { var r = new com.google.gson.JsonObject(); r.add("snapshot", snapshot); return r; }
+
+    private static com.google.gson.JsonObject LIVE;
+
+    private static void checkLargeNetwork() {
+        var sc = screen();
+        if (sc == null) { failure = "large network: the dashboard is not open"; return; }
+        try {
+            var live = LIVE != null ? LIVE : sc.showcaseLiveSnapshot().deepCopy();
+            if (!live.has("operators") || live.getAsJsonArray("operators").size() == 0) { failure = "large network: no company to clone"; return; }
+            sc.showcaseUpdate(snapReply(syntheticLarge(live)));
+            sc.showcaseExpandAll();
+            int rows = sc.showcaseListRows().size();
+            if (rows < 150) { failure = "large network: expected a long tree, got " + rows + " rows"; return; }
+            if (sc.showcaseListScrollMax() <= 0) { failure = "large network: " + rows + " rows but nothing to scroll"; return; }
+            if (sc.showcaseListScroll(Integer.MAX_VALUE) != sc.showcaseListScrollMax()) { failure = "large network: scroll is not clamped to the end of the list"; return; }
+            sc.showcaseListScroll(0);
+            // search keeps the hierarchy around the hit and hides everything else
+            sc.showcaseSearch("Station 7-3");
+            var hit = sc.showcaseListRows();
+            if (hit.stream().noneMatch(t -> t.contains("Station 7-3"))) { failure = "large network: search did not find Station 7-3: " + hit; return; }
+            if (hit.stream().noneMatch(t -> t.contains("Synthetic Co 7"))) { failure = "large network: the hit lost its company: " + hit; return; }
+            if (hit.stream().anyMatch(t -> t.contains("Station 3-1") || t.contains("Synthetic Co 2"))) { failure = "large network: search left unrelated rows: " + hit; return; }
+            if (hit.size() > 12) { failure = "large network: a one-station search shows " + hit.size() + " rows"; return; }
+            // a server refresh keeps the search, the expansion and the selection
+            sc.showcaseSelect("station", "ssyn7x3");
+            String sel = sc.showcaseSelection();
+            boolean exp = sc.showcaseCompanyExpanded("syn7");
+            var rowsBefore = sc.showcaseListRows();
+            sc.showcaseUpdate(snapReply(syntheticLarge(live)));
+            if (!sc.showcaseSearchText().equals("Station 7-3")) { failure = "large network: a refresh cleared the search: '" + sc.showcaseSearchText() + "'"; return; }
+            if (!sc.showcaseSelection().equals(sel)) { failure = "large network: a refresh changed the selection to " + sc.showcaseSelection(); return; }
+            if (sc.showcaseCompanyExpanded("syn7") != exp) { failure = "large network: a refresh changed a company's expansion"; return; }
+            var rowsAfter = sc.showcaseListRows();
+            if (!rowsAfter.equals(rowsBefore)) { failure = "large network: a refresh changed the filtered list. before=" + rowsBefore + " after=" + rowsAfter; return; }
+            LOG.info("large network: {} rows, search and refresh ok", rows);
+        } catch (Throwable t) {
+            failure = "large network failed: " + t;
+            LOG.error(failure, t);
+        }
+    }
+
     private static void script() {
         job(60, () -> {
             server(() -> { ADMIN = mc().getSingleplayerServer().getPlayerList().getPlayers().get(0).blockPosition().relative(net.minecraft.core.Direction.EAST, 2); level().setBlockAndUpdate(ADMIN, Content.RAILWAY_ADMIN.get().defaultBlockState()); });
@@ -226,6 +407,11 @@ public final class ShowcaseHarness {
         job(2, () -> screen().showcaseAssign("red-line"));
         job(40, () -> {});
         shoot("06c_route_assigned");
+        job(2, ShowcaseHarness::sendActionThenChangeSelection);
+        until(10, ShowcaseHarness::replyArrived);
+        job(2, ShowcaseHarness::checkReplyAnchoredToItsTarget);
+        job(2, ShowcaseHarness::sweepAssetSelection);
+        job(10, () -> {});
         job(2, () -> { screen().showcaseMapView(true); screen().showcaseLayers(true); });
         job(20, () -> {});
         shoot("06d_layers_menu");
@@ -248,6 +434,7 @@ public final class ShowcaseHarness {
             reg.setCountry("showcase", "blue-line", "uk", 0); reg.setCountry("showcase", "red-line", "fr", 0);
         }));
         job(120, () -> {});
+        job(2, ShowcaseHarness::checkSelectorClearOfList);
         shoot("08_country_selector");
         job(2, () -> screen().showcaseCountryMenu(true));
         job(20, () -> {});
@@ -269,6 +456,16 @@ public final class ShowcaseHarness {
         job(10, () -> {});
         job(2, ShowcaseHarness::checkLayersDismissal);
         job(10, () -> {});
+        job(2, () -> { var sc = screen(); if (sc != null) { LIVE = sc.showcaseLiveSnapshot().deepCopy(); sc.showcaseFreeze(true); sc.showcaseUpdate(snapReply(syntheticLarge(LIVE))); sc.showcaseExpandAll(); } });
+        job(20, () -> {});
+        shoot("08e_large_network_synthetic");
+        job(2, () -> { var sc = screen(); if (sc != null) sc.showcaseSearch("Station 7-3"); });
+        job(20, () -> {});
+        shoot("08f_large_network_search_synthetic");
+        job(2, () -> { var sc = screen(); if (sc != null) sc.showcaseSearch(""); });
+        job(2, ShowcaseHarness::checkLargeNetwork);
+        job(10, () -> {});
+        job(2, () -> { var sc = screen(); if (sc != null) { sc.showcaseSearch(""); sc.showcaseFreeze(false); if (LIVE != null) sc.showcaseUpdate(snapReply(LIVE)); } });
         job(2, () -> { screen().showcaseSelect("operator", "blue-line"); screen().showcaseTab("deals"); });
         job(20, () -> {});
         shoot("08c_company_deals");
