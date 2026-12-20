@@ -641,7 +641,7 @@ public final class DashboardScreen extends Screen {
     private void buildList() {
         int shown = 0;
         String lastHead = "";
-        if (isServerAdmin() && adminView) add(list, "Admin view: every company", Palette.WARN);
+        if (isServerAdmin() && adminView) add(list, "Admin view: all", Palette.WARN);
         var mineOps = new ArrayList<JsonObject>();
         for (JsonElement e : arr(snap, "operators")) if (mine(e.getAsJsonObject())) mineOps.add(e.getAsJsonObject());
         if (mineOps.size() > 1 && curOperator != null && operator(curOperator) != null && mine(operator(curOperator))) add(list, "Acting as " + s(operator(curOperator), "name"), Palette.TEXT_DIM);
