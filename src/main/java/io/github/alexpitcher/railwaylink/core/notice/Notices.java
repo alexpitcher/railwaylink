@@ -7,6 +7,7 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.IntFunction;
 
 /**
  * Who is told about a service event, and what. Only CONFIRMED events produce notices: a request that MTR has not carried out is never
@@ -37,6 +38,50 @@ public final class Notices {
             case DEPARTURE_RELEASED -> "A " + subject + " service is leaving late";
             default -> null;
         };
+    }
+
+    /** One notice for one player, with what the batcher needs to fold a run of them: the grouping key and the "N more" wording. */
+    public record Item(String text, String group, IntFunction<String> more) {}
+
+    private static String operatorTail(ServiceEvent e) {
+        return switch (e.type()) {
+            case DEPARTURE_CANCELLED -> "cancelled";
+            case DEPARTURE_HELD -> "held at the depot";
+            case DEPARTURE_RELEASED -> "released and leaving late";
+            case DEPARTURE_HOLD_WITHDRAWN -> "hold withdrawn (running on time)";
+            case DEPARTURE_BLOCKED -> "did not run: " + e.detail();
+            default -> null;
+        };
+    }
+
+    private static String passengerTail(ServiceEvent e) {
+        return switch (e.type()) {
+            case DEPARTURE_CANCELLED, DEPARTURE_BLOCKED -> "cancelled";
+            case DEPARTURE_HELD -> "held, leaving late";
+            case DEPARTURE_RELEASED -> "leaving late";
+            default -> null;
+        };
+    }
+
+    private static String plural(int n, String one) { return n + " more " + one + (n == 1 ? "" : "s"); }
+
+    /** Like {@link #recipients}, but each line carries its group and summary so a bulk change can be folded (see {@link NoticeBatcher}). */
+    public static Map<UUID, Item> recipientItems(OperatorRegistry reg, ServiceEvent e, String subject, Collection<UUID> online, boolean publicAnnouncements) {
+        Map<UUID, Item> out = new LinkedHashMap<>();
+        String ops = operatorText(e, subject), pax = passengerText(e, subject);
+        if (ops == null) return out;
+        Operator owner = e.operator() == null ? null : reg.get(e.operator()).orElse(null);
+        String opsTail = operatorTail(e), paxTail = passengerTail(e);
+        for (UUID p : online) {
+            if (owner != null && owner.members().containsKey(p)) {
+                String prefix = "[" + owner.name() + "] ";
+                out.put(p, new Item(prefix + ops, "ops|" + owner.id() + "|" + e.type() + "|" + e.subject() + "|" + (e.type() == ServiceEvent.Type.DEPARTURE_BLOCKED ? e.detail() : ""),
+                        n -> prefix + subject + ": " + plural(n, "departure") + " " + opsTail));
+            } else if (publicAnnouncements && pax != null) {
+                out.put(p, new Item(pax, "pax|" + e.type() + "|" + e.subject(), paxTail == null ? null : n -> plural(n, subject + " service") + " " + paxTail));
+            }
+        }
+        return out;
     }
 
     /**
