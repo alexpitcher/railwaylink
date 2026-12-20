@@ -46,7 +46,7 @@ public final class AdminActions {
     private static String refusal(DashboardService.Viewer v, boolean adminOnly, String operator) {
         if (v.scope() != null) return "This workstation is for dispatching. Use a Railway Administration block to manage companies.";
         var reg = ServerState.operators();
-        if (adminOnly ? !v.serverAdmin() : !reg.canManage(v.id(), v.powerful(), operator)) {
+        if (adminOnly ? !v.powerful() : !reg.canManage(v.id(), v.powerful(), operator)) {
             return adminOnly ? "Only a server administrator can do that." : "Only an administrator of " + operator + " can do that.";
         }
         return null;
@@ -76,15 +76,15 @@ public final class AdminActions {
      */
     static boolean mayFound(DashboardService.Viewer v) {
         if (v.id() == null) return false;
-        if (v.serverAdmin()) return true;
+        if (v.powerful()) return true;
         var dir = io.github.alexpitcher.railwaylink.compat.BorderLinkCountries.directory();
         return !dir.available() || !v.countries().isEmpty();
     }
 
     private static String countryRefusal(DashboardService.Viewer v, String country) {
-        if (country.isEmpty()) return v.serverAdmin() ? null : "Only a server administrator can remove a company's country.";
+        if (country.isEmpty()) return v.powerful() ? null : "Only a server administrator can remove a company's country.";
         if (country(country).isEmpty()) return "BorderLink has no country " + country + ".";
-        if (!v.serverAdmin() && !v.countries().contains(country)) return "You do not administer " + country + " in BorderLink.";
+        if (!v.powerful() && !v.countries().contains(country)) return "You do not administer " + country + " in BorderLink.";
         return null;
     }
 
@@ -95,7 +95,7 @@ public final class AdminActions {
         j.addProperty("available", dir.available());
         JsonArray cs = new JsonArray();
         if (dir.available()) for (var c : dir.all(SERVER.get().get())) {
-            if (!v.serverAdmin() && !v.countries().contains(c.id())) continue;
+            if (!v.powerful() && !v.countries().contains(c.id())) continue;
             JsonObject o = new JsonObject(); o.addProperty("id", c.id()); o.addProperty("name", c.name()); o.addProperty("colour", c.colour()); cs.add(o);
         }
         j.add("countries", cs);
@@ -126,7 +126,7 @@ public final class AdminActions {
                 String country = req.has("country") ? str(req, "country") : "";
                 String bad = v.scope() != null ? refusal(v, true, null) : null;
                 if (bad == null && !mayFound(v)) bad = "You can found a company only in a country you administer in BorderLink.";
-                if (bad == null && !v.serverAdmin() && country.isEmpty() && io.github.alexpitcher.railwaylink.compat.BorderLinkCountries.directory().available()) bad = "Choose the BorderLink country this company is founded in.";
+                if (bad == null && !v.powerful() && country.isEmpty() && io.github.alexpitcher.railwaylink.compat.BorderLinkCountries.directory().available()) bad = "Choose the BorderLink country this company is founded in.";
                 if (bad == null && !country.isEmpty()) bad = countryRefusal(v, country);
                 if (bad != null) return result(false, bad);
                 String id = str(req, "id"), name = str(req, "name");

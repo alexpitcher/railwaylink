@@ -139,6 +139,15 @@ public class FoundAndClaimGameTests {
                 if (DashboardService.snapshot(op).getAsJsonArray("operators").size() != 1) { h.fail("an op sees only their own company by default"); return; }
                 if (DashboardService.snapshot(op).get("canAdminister").getAsBoolean()) { h.fail("not in admin view: no blanket admin"); return; }
                 if (ok(act(op, "{\"type\":\"asset_unassign\",\"operator\":\"" + theirs + "\",\"kind\":\"route\",\"hex\":\"" + beta + "\"}"))) { h.fail("an op outside admin view cannot touch someone else's company"); return; }
+                // #125: with Admin view off an op has no global dispatch and sees nothing of other companies' operations, in raw payloads and in the snapshot
+                String betaDepotHex = MtrNetwork.depots(dim).stream().filter(d -> d.name().equals(f.betaDepot)).findFirst().orElseThrow().hexId();
+                if (!ok(act(player, "{\"type\":\"depot\",\"op\":\"generate\",\"depot\":\"" + betaDepotHex + "\"}"))) { h.fail("the depot's own company may operate it"); return; }
+                if (ok(act(op, "{\"type\":\"depot\",\"op\":\"clear\",\"depot\":\"" + betaDepotHex + "\"}"))) { h.fail("an op outside admin view cannot operate another company's depot"); return; }
+                var seenOff = DashboardService.snapshot(op).getAsJsonArray("events");
+                for (var e : seenOff) if (e.getAsJsonObject().has("operator") && e.getAsJsonObject().get("operator").getAsString().equals(theirs)) { h.fail("outside admin view another company's events are not delivered: " + e); return; }
+                boolean seenOn = false;
+                for (var e : DashboardService.snapshot(opAll).getAsJsonArray("events")) if (e.getAsJsonObject().has("operator") && e.getAsJsonObject().get("operator").getAsString().equals(theirs)) seenOn = true;
+                if (!seenOn) { h.fail("in admin view every company's events are visible"); return; }
                 if (DashboardService.snapshot(opAll).getAsJsonArray("operators").size() < 2) { h.fail("admin view lists every company"); return; }
                 if (!ok(act(opAll, "{\"type\":\"asset_unassign\",\"operator\":\"" + theirs + "\",\"kind\":\"route\",\"hex\":\"" + beta + "\"}"))) { h.fail("in admin view the op may act on any company"); return; }
                 boolean labelled = reg.audit().stream().anyMatch(a -> a.actor().contains("(as server admin)"));

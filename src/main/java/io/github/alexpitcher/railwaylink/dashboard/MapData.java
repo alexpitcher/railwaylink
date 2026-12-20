@@ -44,7 +44,7 @@ final class MapData {
             scope.describe(j, r.ref().mtrId());
             { var sn = MtrNetwork.routeStopNames(v.dimension(), r.ref().mtrId(), 40); if (!sn.isEmpty()) { JsonArray sa = new JsonArray(); sn.forEach(sa::add); j.add("stops", sa); } }
             var owner = reg.ownerOf(r.ref());
-            boolean mayKnow = (v.serverAdmin() || owner.map(o -> o.members().containsKey(v.id())).orElse(false)) && (v.scope() == null || owner.map(o -> o.id().equals(v.scope())).orElse(true));
+            boolean mayKnow = (v.powerful() || owner.map(o -> o.members().containsKey(v.id())).orElse(false)) && (v.scope() == null || owner.map(o -> o.id().equals(v.scope())).orElse(true));
             if (owner.isPresent() && mayKnow) { j.addProperty("owner", owner.get().id()); j.addProperty("colour", owner.get().colour()); } else if (owner.isPresent()) j.addProperty("taken", true);
             routes.add(j);
         }
@@ -60,7 +60,7 @@ final class MapData {
         j.addProperty("hex", hex);
         j.addProperty("name", name);
         var owner = reg.ownerOf(ref);
-        boolean mayKnow = (v.serverAdmin() || owner.map(o -> o.members().containsKey(v.id())).orElse(false)) && (v.scope() == null || owner.map(o -> o.id().equals(v.scope())).orElse(true));
+        boolean mayKnow = (v.powerful() || owner.map(o -> o.members().containsKey(v.id())).orElse(false)) && (v.scope() == null || owner.map(o -> o.id().equals(v.scope())).orElse(true));
         if (owner.isPresent() && mayKnow) { j.addProperty("owner", owner.get().id()); j.addProperty("colour", owner.get().colour()); }
         else if (owner.isPresent()) j.addProperty("taken", true); // someone else's: shown neutral, not named
         j.addProperty("minX", b[0]); j.addProperty("minZ", b[1]); j.addProperty("maxX", b[2]); j.addProperty("maxZ", b[3]);
