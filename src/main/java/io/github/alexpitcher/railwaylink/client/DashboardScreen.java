@@ -926,10 +926,10 @@ public final class DashboardScreen extends Screen {
                 // who actually runs trains here: the owners of the routes that call at this station (others shown as 'another company')
                 var runners = new java.util.TreeSet<String>(); boolean unowned = false;
                 var calling = new java.util.HashSet<String>();
-                for (JsonElement pe : arr(sj, "platforms")) for (JsonElement r : arr(pe.getAsJsonObject(), "routes")) calling.add(Jx.text(r));
+                for (JsonElement pe : arr(sj, "platforms")) for (JsonElement r : arr(pe.getAsJsonObject(), "routeHexes")) calling.add(Jx.text(r));
                 for (JsonElement re : arr(snap.has("map") ? snap.getAsJsonObject("map") : null, "routes")) {
                     var rj = re.getAsJsonObject();
-                    if (!calling.contains(s(rj, "name"))) continue;
+                    if (!calling.contains(s(rj, "hex"))) continue;
                     if (rj.has("owner")) { var ro = operator(s(rj, "owner")); runners.add(ro == null ? s(rj, "owner") : s(ro, "name")); }
                     else if (rj.has("taken")) runners.add("Another company"); else unowned = true;
                 }
@@ -944,7 +944,7 @@ public final class DashboardScreen extends Screen {
             int n = 0;
             for (JsonElement e : arr(snap, "agreements")) {
                 var ag = e.getAsJsonObject();
-                if (!s(ag, "station").equals(s(a, "name")) || !s(ag, "state").equals("active")) continue;
+                if (!s(ag, "stationHex").equals(selId) || !s(ag, "state").equals("active")) continue;
                 if (s(ag, "kind").equals("HOLD")) continue;
                 if (n++ == 0) head(insp, "Access in force");
                 add(insp, s(ag, "grantee") + " may use the platforms", Palette.TEXT);

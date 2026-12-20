@@ -133,6 +133,7 @@ public final class DashboardService {
             j.addProperty("grantor", a.grantor());
             j.addProperty("grantee", a.grantee());
             j.addProperty("station", stationName(stations, a.station()));
+            stations.stream().filter(st -> st.ref().equals(a.station())).findFirst().ifPresent(st -> j.addProperty("stationHex", st.hexId()));
             j.addProperty("state", a.revoked() ? "revoked" : a.activeAt(System.currentTimeMillis()) ? "active" : "expired");
             j.addProperty("leftMillis", a.expiresMillis() == 0 ? -1 : Math.max(0, a.expiresMillis() - System.currentTimeMillis()));
             j.addProperty("canRevoke", v.scope() == null && reg.canManage(v.id(), v.powerful(), a.grantor()));
@@ -261,7 +262,7 @@ public final class DashboardService {
         long dwell = MtrNetwork.stationDwellMillis(v.dimension(), s.ref().mtrId());
         j.addProperty("dwellSeconds", dwell < 0 ? -1 : dwell / 1000);
         JsonArray ps = new JsonArray();
-        for (var p : MtrNetwork.platformsOf(v.dimension(), s.ref().mtrId(), 40)) { JsonObject pj = new JsonObject(); pj.addProperty("name", p.name()); JsonArray rs = new JsonArray(); p.routes().forEach(rs::add); pj.add("routes", rs); ps.add(pj); }
+        for (var p : MtrNetwork.platformsOf(v.dimension(), s.ref().mtrId(), 40)) { JsonObject pj = new JsonObject(); pj.addProperty("name", p.name()); JsonArray rs = new JsonArray(); p.routes().forEach(rs::add); pj.add("routes", rs); JsonArray rh = new JsonArray(); p.routeHexes().forEach(rh::add); pj.add("routeHexes", rh); ps.add(pj); }
         j.add("platforms", ps);
         return j;
     }
