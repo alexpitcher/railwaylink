@@ -210,6 +210,13 @@ public final class DashboardScreen extends Screen {
         }
         return n;
     }
+    /** Showcase: presses the list pane's button whose label starts as given (the list is scrolled to the top first, as a person would). */
+    public boolean showcaseClickListButton(String labelStart) {
+        list.scroll = 0; list.place();
+        for (Row r : list.rows) for (Button b : r.buttons) if (b.getMessage().getString().startsWith(labelStart) && b.visible) return mouseClicked(b.getX() + b.getWidth() / 2.0, b.getY() + b.getHeight() / 2.0, 0);
+        return false;
+    }
+
     public List<String> showcaseInspectorButtons() { var out = new ArrayList<String>(); for (Row r : insp.rows) for (Button b : r.buttons) out.add(b.getMessage().getString()); return out; }
     /** Showcase: a real click on the LAST visible inspector button whose label starts so (the buttons for several companies repeat a label; the last is the second company's). */
     public boolean showcaseClickLastInspectorButton(String labelStart) {
