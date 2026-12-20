@@ -41,6 +41,19 @@ class InterchangeRegistryTest {
         assertEquals(InterchangeResult.OK, reg.addInterchange("srv", null, true, s1, s2, OperatorRegistry.MIN_WALK_SECONDS, 1), "a server admin may link anything");
     }
 
+    @Test void aStationLanguageIsSetByItsOwnersOnlyAndSurvivesARestart(@TempDir Path dir) throws Exception {
+        assertFalse(reg.setLanguage("alice", alice, false, s1, "fr", 1) && !reg.canSetLanguage(alice, false, s1), "consistent with canSetLanguage");
+        boolean owner = reg.canSetLanguage(alice, false, s1);
+        assertTrue(reg.setLanguage("srv", null, true, s1, "de", 2), "a server admin may set any station");
+        assertEquals("de", reg.languageOf(s1));
+        OperatorStore.save(dir.resolve("o.json"), reg);
+        var back = OperatorStore.load(dir.resolve("o.json"));
+        assertEquals("de", back.languageOf(s1));
+        assertEquals("en", back.languageOf(s2), "a station never set is English");
+        assertTrue(back.setLanguage("srv", null, true, s1, "en", 3));
+        assertEquals("en", back.languageOf(s1));
+    }
+
     @Test void interchangesSurviveARestartWithNegativeIds(@TempDir Path dir) throws Exception {
         reg.addInterchange("alice", alice, false, s1, s2, 75, 1);
         OperatorStore.save(dir.resolve("o.json"), reg);

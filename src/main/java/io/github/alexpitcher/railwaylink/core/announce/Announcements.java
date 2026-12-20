@@ -15,29 +15,33 @@ public final class Announcements {
     public static String text(ServiceEvent e, String station) { return text(e, station, null); }
 
     /** As above, signed by the company that owns the station when there is one ("Blue Line Rail"): the owner is a recorded fact, never guessed. */
-    public static String text(ServiceEvent e, String station, String stationOperator) {
-        String t = plain(e, station);
+    public static String text(ServiceEvent e, String station, String stationOperator) { return text(e, station, stationOperator, Lang.EN); }
+
+    /** As above, in the language the station's owner has chosen for its announcements. */
+    public static String text(ServiceEvent e, String station, String stationOperator, Lang lang) {
+        String t = plain(e, station, lang);
         return t == null || stationOperator == null || stationOperator.isBlank() ? t : t + " " + stationOperator + ".";
     }
 
-    private static String plain(ServiceEvent e, String station) {
+    private static String plain(ServiceEvent e, String station, Lang lang) {
         if (e.status() != ServiceEvent.Status.CONFIRMED) return null;
         return switch (e.type()) {
-            case DEPARTURE_HELD -> "Attention please. A service calling at " + station + " is being held and will leave late. We apologise for the delay.";
-            case DEPARTURE_RELEASED -> "A delayed service calling at " + station + " is now departing" + lateBy(e) + ".";
-            case DEPARTURE_CANCELLED -> "Attention please. A service calling at " + station + " has been cancelled. We apologise for the inconvenience.";
-            case DEPARTURE_BLOCKED -> "Attention please. A service calling at " + station + " is unable to depart at present.";
+            case DEPARTURE_HELD -> lang.held(station);
+            case DEPARTURE_RELEASED -> lang.released(station, lateBy(e, lang));
+            case DEPARTURE_CANCELLED -> lang.cancelled(station);
+            case DEPARTURE_BLOCKED -> lang.blocked(station);
             default -> null;
         };
     }
 
+    static String lateBy(ServiceEvent e) { return lateBy(e, Lang.EN); }
+
     /** ", about 3 minutes late" from the measured delay; nothing at all when the delay is not known (no length is ever guessed). */
-    static String lateBy(ServiceEvent e) {
+    static String lateBy(ServiceEvent e, Lang lang) {
         long ms = e.delayMillis();
         if (ms < 0) return "";
-        if (ms < 60_000) return ", less than a minute late";
-        long minutes = Math.round(ms / 60_000.0);
-        return ", about " + minutes + (minutes == 1 ? " minute" : " minutes") + " late";
+        if (ms < 60_000) return lang.underAMinute();
+        return lang.minutesLate(Math.round(ms / 60_000.0));
     }
 
     /** Stops the same announcement being repeated at one station when several departures change at once. */

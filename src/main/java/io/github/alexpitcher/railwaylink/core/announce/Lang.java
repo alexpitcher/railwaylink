@@ -1,0 +1,98 @@
+package io.github.alexpitcher.railwaylink.core.announce;
+
+import java.util.Locale;
+
+/**
+ * The language a station's text announcements are written in. Wording only; no voice. Each phrase says exactly what the English one says and no more:
+ * nothing is added that the service data does not support.
+ */
+public enum Lang {
+    EN("en", "English"), FR("fr", "Français"), DE("de", "Deutsch"), ES("es", "Español");
+
+    private final String code, label;
+    Lang(String code, String label) { this.code = code; this.label = label; }
+    public String code() { return code; }
+    public String label() { return label; }
+
+    /** The language for a stored code; English for null, blank or unknown (a station that has never been set). */
+    public static Lang of(String code) {
+        if (code != null) for (Lang l : values()) if (l.code.equals(code.toLowerCase(Locale.ROOT))) return l;
+        return EN;
+    }
+
+    public Lang next() { return values()[(ordinal() + 1) % values().length]; }
+
+    String held(String st) {
+        return switch (this) {
+            case EN -> "Attention please. A service calling at " + st + " is being held and will leave late. We apologise for the delay.";
+            case FR -> "Votre attention, s'il vous plaît. Un train desservant " + st + " est retenu et partira en retard. Nous nous excusons pour ce retard.";
+            case DE -> "Achtung bitte. Ein Zug mit Halt in " + st + " wird zurückgehalten und fährt verspätet ab. Wir bitten um Entschuldigung.";
+            case ES -> "Atención, por favor. Un tren con parada en " + st + " está retenido y saldrá con retraso. Disculpen las molestias.";
+        };
+    }
+
+    String released(String st, String late) {
+        return switch (this) {
+            case EN -> "A delayed service calling at " + st + " is now departing" + late + ".";
+            case FR -> "Un train en retard desservant " + st + " part maintenant" + late + ".";
+            case DE -> "Ein verspäteter Zug mit Halt in " + st + " fährt jetzt ab" + late + ".";
+            case ES -> "Un tren con retraso con parada en " + st + " sale ahora" + late + ".";
+        };
+    }
+
+    String cancelled(String st) {
+        return switch (this) {
+            case EN -> "Attention please. A service calling at " + st + " has been cancelled. We apologise for the inconvenience.";
+            case FR -> "Votre attention, s'il vous plaît. Un train desservant " + st + " est supprimé. Nous nous excusons pour la gêne occasionnée.";
+            case DE -> "Achtung bitte. Ein Zug mit Halt in " + st + " fällt aus. Wir bitten um Entschuldigung.";
+            case ES -> "Atención, por favor. Un tren con parada en " + st + " ha sido cancelado. Disculpen las molestias.";
+        };
+    }
+
+    String blocked(String st) {
+        return switch (this) {
+            case EN -> "Attention please. A service calling at " + st + " is unable to depart at present.";
+            case FR -> "Votre attention, s'il vous plaît. Un train desservant " + st + " ne peut pas partir pour le moment.";
+            case DE -> "Achtung bitte. Ein Zug mit Halt in " + st + " kann derzeit nicht abfahren.";
+            case ES -> "Atención, por favor. Un tren con parada en " + st + " no puede salir por el momento.";
+        };
+    }
+
+    String underAMinute() {
+        return switch (this) {
+            case EN -> ", less than a minute late";
+            case FR -> ", avec moins d'une minute de retard";
+            case DE -> ", weniger als eine Minute verspätet";
+            case ES -> ", con menos de un minuto de retraso";
+        };
+    }
+
+    String minutesLate(long m) {
+        return switch (this) {
+            case EN -> ", about " + m + (m == 1 ? " minute" : " minutes") + " late";
+            case FR -> ", avec environ " + m + (m == 1 ? " minute" : " minutes") + " de retard";
+            case DE -> ", etwa " + m + (m == 1 ? " Minute" : " Minuten") + " verspätet";
+            case ES -> ", con unos " + m + (m == 1 ? " minuto" : " minutos") + " de retraso";
+        };
+    }
+
+    /** "The Red Line service to Beta is arriving at platform 2." */
+    String arriving(String route, String dest, String platform) {
+        boolean r = route != null && !route.isBlank(), d = dest != null && !dest.isBlank(), p = platform != null && !platform.isBlank();
+        return switch (this) {
+            case EN -> "The " + (r ? route + " " : "") + "service" + (d ? " to " + dest : "") + " is arriving" + (p ? " at platform " + platform : "") + ".";
+            case FR -> "Le train " + (r ? route + " " : "") + (d ? "vers " + dest + " " : "") + "arrive" + (p ? " voie " + platform : "") + ".";
+            case DE -> "Der Zug " + (r ? route + " " : "") + (d ? "nach " + dest + " " : "") + "fährt ein" + (p ? " auf Gleis " + platform : "") + ".";
+            case ES -> "El tren " + (r ? route + " " : "") + (d ? "a " + dest + " " : "") + "está llegando" + (p ? " a la vía " + platform : "") + ".";
+        };
+    }
+
+    String terminatesHere() {
+        return switch (this) {
+            case EN -> "This train terminates here.";
+            case FR -> "Ce train termine son parcours ici.";
+            case DE -> "Dieser Zug endet hier.";
+            case ES -> "Este tren termina aquí.";
+        };
+    }
+}

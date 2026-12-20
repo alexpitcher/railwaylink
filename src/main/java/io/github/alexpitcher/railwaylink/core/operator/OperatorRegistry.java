@@ -358,6 +358,28 @@ public final class OperatorRegistry {
         return n;
     }
 
+    // ---- station announcement language ----
+
+    private final java.util.Map<AssetRef, String> languages = new java.util.HashMap<>();
+
+    /** The language code chosen for a station's announcements; "en" when none was ever set. */
+    public synchronized String languageOf(AssetRef station) { return languages.getOrDefault(station, "en"); }
+
+    public synchronized boolean canSetLanguage(java.util.UUID player, boolean serverAdmin, AssetRef station) {
+        return station.kind() == AssetRef.Kind.STATION && (serverAdmin || canManageAsset(player, station));
+    }
+
+    /** Sets the language of a station's announcements. Only a server administrator or an administrator of the company that owns the station may. */
+    public synchronized boolean setLanguage(String actor, java.util.UUID player, boolean serverAdmin, AssetRef station, String code, long now) {
+        if (!canSetLanguage(player, serverAdmin, station)) { record(now, actor, "denied", "announcement language " + station); return false; }
+        if (code == null || code.equals("en")) languages.remove(station); else languages.put(station, code);
+        record(now, actor, "language", station + " " + (code == null ? "en" : code));
+        return true;
+    }
+
+    public synchronized java.util.Map<AssetRef, String> languages() { return java.util.Map.copyOf(languages); }
+    public synchronized void restoreLanguages(java.util.Map<AssetRef, String> saved) { languages.clear(); languages.putAll(saved); }
+
     private boolean canManageAsset(java.util.UUID player, AssetRef asset) {
         return ownerOf(asset).map(o -> { Role r = o.members.get(player); return r != null && r.canManage(); }).orElse(false);
     }
