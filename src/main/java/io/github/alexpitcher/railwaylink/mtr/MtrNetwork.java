@@ -144,7 +144,7 @@ public final class MtrNetwork {
     }).orElse(List.of()); }
 
     /** One platform of a station: its MTR name and the routes (by name) that stop there. */
-    public record PlatformInfo(String name, List<String> routes) {}
+    public record PlatformInfo(String name, List<String> routes, List<String> routeHexes) {}
 
     /** The platforms of a station read from live MTR data, by name, at most {@code limit}. Empty when the station or dimension is unknown. */
     public static List<PlatformInfo> platformsOf(String dimension, long stationId, int limit) {
@@ -153,8 +153,9 @@ public final class MtrNetwork {
             for (var p : sim.platforms) {
                 if (p.area == null || p.area.getId() != stationId) continue;
                 java.util.TreeSet<String> routes = new java.util.TreeSet<>();
-                for (Route r : sim.routes) for (var rp : r.getRoutePlatforms()) if (rp.platform != null && rp.platform.getId() == p.getId()) routes.add(r.getName());
-                out.add(new PlatformInfo(p.getName(), List.copyOf(routes)));
+                java.util.TreeSet<String> hexes = new java.util.TreeSet<>();   // the stable identity; names can repeat and change
+                for (Route r : sim.routes) for (var rp : r.getRoutePlatforms()) if (rp.platform != null && rp.platform.getId() == p.getId()) { routes.add(r.getName()); hexes.add(r.getHexId()); }
+                out.add(new PlatformInfo(p.getName(), List.copyOf(routes), List.copyOf(hexes)));
             }
             out.sort(Comparator.comparing(PlatformInfo::name));
             return out.size() > limit ? out.subList(0, limit) : out;
