@@ -221,7 +221,11 @@ public final class DashboardScreen extends Screen {
     }
 
     public boolean showcaseClickInspectorButton(String labelStart) {
-        for (Row r : insp.rows) for (Button b : r.buttons) if (b.getMessage().getString().startsWith(labelStart) && b.visible) return mouseClicked(b.getX() + b.getWidth() / 2.0, b.getY() + b.getHeight() / 2.0, 0);
+        for (int i = 0; i < insp.rows.size(); i++) for (Button b : insp.rows.get(i).buttons) if (b.getMessage().getString().startsWith(labelStart)) {
+            insp.scroll = Math.max(0, i * ROW - insp.h + 2 * ROW);   // as a person would scroll the column until the button is on screen
+            insp.place();
+            if (b.visible) return mouseClicked(b.getX() + b.getWidth() / 2.0, b.getY() + b.getHeight() / 2.0, 0);
+        }
         return false;
     }
 
