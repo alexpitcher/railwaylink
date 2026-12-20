@@ -185,6 +185,19 @@ public final class DashboardScreen extends Screen {
     public String showcaseCountryScope() { return countryScope; }
     public boolean showcaseEscape() { return keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE, 0, 0); }
     public void showcaseCountry(String c) { countryScope = c; list.scroll = 0; rebuild(); }
+    /** Showcase (#126): the company form's country dropdown, driven from outside the package. The form is whatever screen is open. */
+    public static final class FormProbe {
+        private final CompanyForm f;
+        private FormProbe(CompanyForm f) { this.f = f; }
+        public static FormProbe of(net.minecraft.client.gui.screens.Screen s) { return s instanceof CompanyForm f ? new FormProbe(f) : null; }
+        public boolean hasBox() { return f.showcaseHasCountryBox(); }
+        public void toggle() { f.showcaseToggleCountryBox(); }
+        public boolean open() { return f.showcaseCountryBoxOpen(); }
+        public int size() { return f.showcaseCountryBoxSize(); }
+        public int choice() { return f.showcaseCountryBoxChoice(); }
+        public boolean click(int n) { return f.showcaseClickCountryOption(n); }
+        public boolean escape() { return f.showcaseEscapeKey(); }
+    }
     public void showcaseOpenCompanyForm() { minecraft.setScreen(new CompanyForm(this, null)); }
 
     public void update(JsonObject reply) {

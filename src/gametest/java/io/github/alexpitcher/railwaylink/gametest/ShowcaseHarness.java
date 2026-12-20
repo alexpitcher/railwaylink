@@ -156,6 +156,24 @@ public final class ShowcaseHarness {
         LOG.info("country menu: ok ({} entries)", items);
     }
 
+    /** #126: the company form's country choice is a dropdown: it lists the countries, a real click on one picks it, Escape closes the list without picking. */
+    private static void checkCompanyFormDropdown() {
+        var f = io.github.alexpitcher.railwaylink.client.DashboardScreen.FormProbe.of(mc().screen);
+        if (f == null) { failure = "company form dropdown: the company form is not open"; return; }
+        if (!f.hasBox()) { failure = "company form dropdown: there is no country choice although BorderLink countries exist"; return; }
+        if (!f.open()) { failure = "company form dropdown: it did not open"; return; }
+        int n = f.size(), before = f.choice();
+        if (n < 2) { failure = "company form dropdown: expected several countries, saw " + n; return; }
+        int pick = before == 0 ? 1 : 0;
+        if (!f.click(pick)) { failure = "company form dropdown: entry " + pick + " is not clickable"; return; }
+        if (f.open()) { failure = "company form dropdown: picking an entry did not close the list"; return; }
+        if (f.choice() != pick) { failure = "company form dropdown: picked entry " + pick + " but the choice is " + f.choice(); return; }
+        f.toggle();
+        if (!f.escape() || f.open()) { failure = "company form dropdown: Escape did not close the list"; return; }
+        if (f.choice() != pick) { failure = "company form dropdown: Escape changed the choice"; return; }
+        LOG.info("company form dropdown: ok ({} countries)", n);
+    }
+
     private static void script() {
         job(60, () -> {
             server(() -> { ADMIN = mc().getSingleplayerServer().getPlayerList().getPlayers().get(0).blockPosition().relative(net.minecraft.core.Direction.EAST, 2); level().setBlockAndUpdate(ADMIN, Content.RAILWAY_ADMIN.get().defaultBlockState()); });
@@ -236,6 +254,14 @@ public final class ShowcaseHarness {
         shoot("08a_country_menu");
         job(2, ShowcaseHarness::checkCountryMenu);
         job(10, () -> {});
+        job(2, () -> screen().showcaseOpenCompanyForm());
+        job(10, () -> {});
+        job(2, () -> { var f = io.github.alexpitcher.railwaylink.client.DashboardScreen.FormProbe.of(mc().screen); if (f != null && f.hasBox()) f.toggle(); });
+        job(20, () -> {});
+        shoot("08a2_company_form_country_dropdown");
+        job(2, ShowcaseHarness::checkCompanyFormDropdown);
+        job(10, () -> {});
+        job(2, () -> mc().screen.onClose());
         job(2, () -> screen().showcaseExpandAll());
         job(20, () -> {});
         shoot("08b_tree_expanded");

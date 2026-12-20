@@ -16,7 +16,8 @@ final class AccessRequestForm extends Screen {
     private final JsonObject requester;
     private final List<String[]> owners = new ArrayList<>();
     private int owner, hours = 2;
-    private Button ownerBtn, hoursBtn, sendBtn;
+    private Dropdown ownerBtn, hoursBtn;
+    private Button sendBtn;
 
     AccessRequestForm(DashboardScreen parent, JsonObject requester) {
         super(Component.literal("Request track access for " + requester.get("name").getAsString()));
@@ -30,18 +31,20 @@ final class AccessRequestForm extends Screen {
 
     @Override protected void init() {
         int w = Math.min(260, width - 20), x = (width - w) / 2, y = height / 2 - 40;
-        ownerBtn = addRenderableWidget(Button.builder(Component.empty(), b -> { if (!owners.isEmpty()) { owner = (owner + 1) % owners.size(); refresh(); } }).bounds(x, y, w, 20).build());
-        hoursBtn = addRenderableWidget(Button.builder(Component.empty(), b -> { hours = (hours + 1) % HOURS.length; refresh(); }).bounds(x, y + 24, w, 20).build());
+        var ownerNames = new java.util.ArrayList<String>();
+        for (var o : owners) ownerNames.add(o[1]);
+        ownerBtn = addRenderableWidget(new Dropdown(x, y, w, 20, "Ask: ", ownerNames.isEmpty() ? java.util.List.of("no other company") : ownerNames, owner, i -> owner = i));
+        var hourNames = new java.util.ArrayList<String>();
+        for (int hrs : HOURS) hourNames.add(hrs == 0 ? "until revoked" : hrs / 24 + " days");
+        hoursBtn = addRenderableWidget(new Dropdown(x, y + 24, w, 20, "For: ", hourNames, hours, i -> hours = i));
         sendBtn = addRenderableWidget(Button.builder(Component.literal("Send request"), b -> submit()).bounds(x, y + 52, w / 2 - 2, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Cancel"), b -> onClose()).bounds(x + w / 2 + 2, y + 52, w / 2 - 2, 20).build());
         refresh();
     }
 
-    private void refresh() {
-        ownerBtn.setMessage(Component.literal("Ask: " + (owners.isEmpty() ? "(no other company)" : owners.get(owner)[1])));
-        hoursBtn.setMessage(Component.literal("For: " + (HOURS[hours] == 0 ? "until revoked" : HOURS[hours] / 24 + " days")));
-        sendBtn.active = !owners.isEmpty();
-    }
+    private void refresh() { sendBtn.active = !owners.isEmpty(); }
+
+    private java.util.List<Dropdown> dropdowns() { return java.util.List.of(ownerBtn, hoursBtn); }
 
     private void submit() {
         if (owners.isEmpty()) return;
@@ -64,5 +67,21 @@ final class AccessRequestForm extends Screen {
         g.renderOutline(x - 10, y - 24, w + 20, 108, Palette.PANEL_EDGE);
         g.drawCenteredString(font, font.plainSubstrByWidth(title.getString(), w), width / 2, y - 16, Palette.TEXT);
         super.render(g, mx, my, pt);
+        for (var d : dropdowns()) d.renderPopup(g, mx, my, height);
+    }
+
+    @Override public boolean mouseClicked(double mx, double my, int button) {
+        for (var d : dropdowns()) if (d.popupClick(mx, my, height)) return true;
+        return super.mouseClicked(mx, my, button);
+    }
+
+    @Override public boolean mouseScrolled(double mx, double my, double delta) {
+        for (var d : dropdowns()) if (d.popupScroll(mx, my, delta, height)) return true;
+        return super.mouseScrolled(mx, my, delta);
+    }
+
+    @Override public boolean keyPressed(int key, int scan, int mods) {
+        if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) { boolean any = false; for (var d : dropdowns()) if (d.isOpen()) { d.close(); any = true; } if (any) return true; }
+        return super.keyPressed(key, scan, mods);
     }
 }
