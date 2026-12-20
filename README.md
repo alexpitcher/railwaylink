@@ -13,6 +13,8 @@ Minecraft 1.20.1 / Forge 47.4.28 / Java 17 / MTR 4.0.5 (needed at runtime). Bord
 - **Railway Administration block**: live map deck, and right-click opens the dashboard (scoped to what the viewer may see and do). **Control Room Workstation**: the same dashboard bound to one operator (`workstation bind`), staff only.
 - **Station Departure Board**: a wall panel showing a station's real MTR predictions (`board bind`).
 - **Event stream** (`RailwayServiceEvent`, `docs/api.md`) for other mods; hold and operator state persist across restarts.
+- **Station announcements** from real service data only: confirmed cancellations, holds and late departures (with the measured delay), and "arriving" calls from MTR's own predictions, for players near a bound station board; signed with the owning company. A server administrator can switch public announcements on or off in the dashboard.
+- **Interchanges**: walking links between stations and the onward connections they allow are managed in the dashboard (station inspector); connections come from MTR's predictions.
 
 Docs: [architecture](docs/architecture.md), [operations](docs/operations.md), [station authority](docs/station-authority.md), [track authority](docs/track-authority.md), [native edit authorization](docs/native-edit-authorization.md), [dashboard](docs/dashboard.md), [station board](docs/station-board.md), [interchanges](docs/interchanges.md), [API](docs/api.md).
 
