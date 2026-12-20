@@ -36,6 +36,8 @@ public final class DashboardScreen extends Screen {
         Row check(boolean on) { check = on ? 2 : 1; return this; }
         int arrow, indentPx;   // 1 = collapsed (right triangle), 2 = expanded (down triangle); both drawn, never letters
         Row arrow(int a, int indent) { arrow = a; indentPx = indent; return this; }
+        Runnable toggle;   // clicking the triangle only expands or collapses; clicking the rest of the row only selects
+        Row toggle(Runnable t) { toggle = t; return this; }
         Row right(String t) { right = t; return this; }
         Row(String text, int colour, int swatch, Runnable click, boolean selected, boolean header) { this.text = text; this.colour = colour; this.swatch = swatch; this.click = click; this.selected = selected; this.header = header; }
     }
@@ -57,6 +59,8 @@ public final class DashboardScreen extends Screen {
             }
         }
         boolean contains(double mx, double my) { return mx >= x && mx < x + w + 4 && my >= y && my < y + h; }
+        /** Left edge of a row's disclosure triangle; the drawing and the click test share it so they cannot drift apart. */
+        int arrowX(Row r) { int tx = x + 3; if (r.swatch >= 0) tx += 12; if (r.check > 0) tx += 12; return tx + r.indentPx; }
         void draw(GuiGraphics g, int mx, int my) {
             g.fill(x - 2, y - 2, x + w + 4, y + h + 2, Palette.PANEL);
             g.renderOutline(x - 2, y - 2, w + 6, h + 4, Palette.PANEL_EDGE);
@@ -70,7 +74,7 @@ public final class DashboardScreen extends Screen {
                 int tx = x + 3;
                 if (r.swatch >= 0) { g.fill(tx, ry + 4, tx + 8, ry + 12, Palette.opaque(r.swatch)); tx += 12; }
                 if (r.check > 0) { drawCheckbox(g, tx, ry + 4, r.check == 2); tx += 12; }
-                if (r.arrow > 0) { drawArrow(g, tx + r.indentPx, ry + 4, r.arrow == 2, r.header ? Palette.TEXT_DIM : Palette.TEXT); tx += r.indentPx + 11; }
+                if (r.arrow > 0) { drawArrow(g, arrowX(r), ry + 4, r.arrow == 2, r.header ? Palette.TEXT_DIM : Palette.TEXT); tx += r.indentPx + 11; }
                 int bw = 0; for (Button b : r.buttons) bw += b.getWidth() + 2;
                 int rw = r.right.isEmpty() ? 0 : font.width(r.right) + 6;
                 if (rw > 0) g.drawString(font, r.right, x + w - bw - rw + 3, ry + 4, Palette.TEXT_DIM);
@@ -140,6 +144,23 @@ public final class DashboardScreen extends Screen {
     public void showcaseClear() { selKind = ""; selId = ""; insp.scroll = 0; rebuild(); }
     public void showcaseLayers(boolean open) { layersOpen = open; rebuild(); }
     /** Showcase: on narrow screens the map and the details are alternate views; show the map (the Layers menu lives there). */
+    /** Showcase: a real mouse click on a company row of the tree, on its triangle or on the rest of the row. Returns false when the row is not visible. */
+    public boolean showcaseClickCompanyRow(String operatorId, boolean onTriangle) {
+        var o = operator(operatorId);
+        if (o == null) return false;
+        list.scroll = 0; list.place();
+        for (int i = 0; i < list.rows.size(); i++) {
+            Row r = list.rows.get(i);
+            if (r.arrow == 0 || r.indentPx != 0 || !r.text.equals(s(o, "name"))) continue;
+            double my = list.y + i * ROW + ROW / 2.0 - list.scroll;
+            if (my >= list.y + list.h) return false;
+            double mx = onTriangle ? list.arrowX(r) + 4 : list.x + list.w - 12;
+            return mouseClicked(mx, my, 0);
+        }
+        return false;
+    }
+    public boolean showcaseCompanyExpanded(String operatorId) { return expanded.contains("op:" + operatorId); }
+    public String showcaseSelection() { return selKind + ":" + selId; }
     public void showcaseMapView(boolean map) { showDetails = !map; rebuild(); }
     public void showcaseTab(String t) { tab = t; insp.scroll = 0; rebuild(); }
     public void showcaseCountry(String c) { countryScope = c; list.scroll = 0; rebuild(); }
@@ -349,6 +370,7 @@ public final class DashboardScreen extends Screen {
         boolean open = expanded.contains(key) || searching();
         Row r = new Row(label, Palette.TEXT, swatch, () -> { if (select != null) select.run(); else toggle(key); }, selected, false);
         r.arrow(open ? 2 : 1, depth * 8);
+        if (select != null) r.toggle(() -> toggle(key));
         list.rows.add(r);
         return r;
     }
@@ -377,8 +399,8 @@ public final class DashboardScreen extends Screen {
             if (!h.equals(lastHead)) { head(list, h); lastHead = h; }
             shown++;
             boolean open = expanded.contains(opKey) || searching();
-            Row r = new Row(name, Palette.TEXT, colour, () -> { boolean was = expanded.contains(opKey); selectOperator(id, false); if (was) expanded.remove(opKey); else expanded.add(opKey); rebuild(); }, selKind.equals("operator") && selId.equals(id), false);
-            r.arrow(open ? 2 : 1, 0);
+            Row r = new Row(name, Palette.TEXT, colour, () -> selectOperator(id, false), selKind.equals("operator") && selId.equals(id), false);
+            r.arrow(open ? 2 : 1, 0).toggle(() -> toggle(opKey));
             list.rows.add(r);
             {
                 int ns = groups[0].size(), nr = groups[1].size(), nd = groups[2].size();
@@ -944,7 +966,7 @@ public final class DashboardScreen extends Screen {
     @Override public boolean mouseClicked(double mx, double my, int button) {
         if (super.mouseClicked(mx, my, button)) return true;
         if (view.inViewport(mx, my)) { panning = true; pressX = mx; pressY = my; moved = false; return true; }
-        for (Pane p : List.of(list, insp)) if (p.contains(mx, my)) { Row r = p.at(mx, my); if (r != null && r.click != null) { r.click.run(); return true; } }
+        for (Pane p : List.of(list, insp)) if (p.contains(mx, my)) { Row r = p.at(mx, my); if (r != null && r.click != null) { if (r.toggle != null && r.arrow > 0 && mx >= p.arrowX(r) - 2 && mx < p.arrowX(r) + 12) r.toggle.run(); else r.click.run(); return true; } }
         return false;
     }
 

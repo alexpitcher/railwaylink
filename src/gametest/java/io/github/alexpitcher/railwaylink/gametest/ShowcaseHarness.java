@@ -104,6 +104,24 @@ public final class ShowcaseHarness {
         Screenshot.grab(mc().gameDirectory, name + ".png", mc().getMainRenderTarget(), c -> {});
     }
 
+    /** #126: a click on a company's triangle only expands or collapses it; a click on the rest of its row only selects it. Real mouse clicks. */
+    private static void checkTreeClickSplit() {
+        var sc = screen();
+        String id = "red-line";
+        if (sc == null) { failure = "tree click split: the dashboard is not open"; return; }
+        boolean was = sc.showcaseCompanyExpanded(id);
+        String sel0 = sc.showcaseSelection();
+        if (!sc.showcaseClickCompanyRow(id, true)) { failure = "tree click split: the company row is not clickable"; return; }
+        if (sc.showcaseCompanyExpanded(id) == was) { failure = "tree click split: the triangle did not expand or collapse the company"; return; }
+        if (!sc.showcaseSelection().equals(sel0)) { failure = "tree click split: the triangle also changed the selection: " + sc.showcaseSelection(); return; }
+        sc.showcaseClickCompanyRow(id, true);
+        if (sc.showcaseCompanyExpanded(id) != was) { failure = "tree click split: the triangle did not toggle back"; return; }
+        sc.showcaseClickCompanyRow(id, false);
+        if (!sc.showcaseSelection().equals("operator:" + id)) { failure = "tree click split: clicking the row did not select the company: " + sc.showcaseSelection(); return; }
+        if (sc.showcaseCompanyExpanded(id) != was) { failure = "tree click split: clicking the row also expanded or collapsed it"; return; }
+        LOG.info("tree click split: ok");
+    }
+
     private static void script() {
         job(60, () -> {
             server(() -> { ADMIN = mc().getSingleplayerServer().getPlayerList().getPlayers().get(0).blockPosition().relative(net.minecraft.core.Direction.EAST, 2); level().setBlockAndUpdate(ADMIN, Content.RAILWAY_ADMIN.get().defaultBlockState()); });
@@ -182,6 +200,8 @@ public final class ShowcaseHarness {
         job(2, () -> screen().showcaseExpandAll());
         job(20, () -> {});
         shoot("08b_tree_expanded");
+        job(2, ShowcaseHarness::checkTreeClickSplit);
+        job(10, () -> {});
         job(2, () -> { screen().showcaseSelect("operator", "blue-line"); screen().showcaseTab("deals"); });
         job(20, () -> {});
         shoot("08c_company_deals");
