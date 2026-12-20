@@ -231,6 +231,31 @@ public final class ShowcaseHarness {
         LOG.info("claim targets: buttons {} ; clicked the Red Express one", labels);
     }
 
+    /** #176: a station owned by another of the viewer's own companies can be asked for, by name; the request reaches the server, and nothing is granted by it. */
+    private static void checkRequestAccessBetweenOwnCompanies() {
+        var sc = screen();
+        if (sc == null) { failure = "request access: the dashboard is not open"; return; }
+        var labels = sc.showcaseInspectorButtons();
+        if (labels.stream().noneMatch(l -> l.startsWith("Request access for Blue"))) { failure = "request access: Beta Terminal belongs to Red Express and the viewer also manages Blue Line Rail, but no button asks for it on Blue Line's behalf: " + labels; return; }
+        if (labels.stream().anyMatch(l -> l.startsWith("Request access for Red"))) { failure = "request access: a company is offered access to its own station: " + labels; return; }
+        if (!sc.showcaseClickInspectorButton("Request access for Blue")) { failure = "request access: a real click on the request button did nothing: " + labels; return; }
+        accessWaits = 0;
+    }
+
+    private static int accessWaits;
+
+    private static boolean accessRequestedByBlueLine() {
+        if (failure != null) return true;
+        var reg = io.github.alexpitcher.railwaylink.ServerState.operators();   // its methods are synchronized, so this is safe from the render thread
+        boolean found = reg.requests().stream().anyMatch(q -> q.requester().equals("blue-line") && q.owner().equals("red-line"));
+        if (found) {
+            if (reg.agreements().stream().anyMatch(x -> x.grantee().equals("blue-line"))) failure = "request access: asking granted access by itself";
+            return true;
+        }
+        if (++accessWaits > 400) { failure = "request access: the server never recorded Blue Line Rail's request to Red Express"; return true; }
+        return false;
+    }
+
     private static boolean routeClaimedByRedExpress() {
         var sc = screen();
         if (failure != null || sc == null) return true;
@@ -497,6 +522,9 @@ public final class ShowcaseHarness {
             screen().showcaseSelect("station", beta.getHexId());
         });
         job(20, () -> {});
+        job(2, ShowcaseHarness::checkRequestAccessBetweenOwnCompanies);
+        until(10, ShowcaseHarness::accessRequestedByBlueLine);
+        job(40, () -> {});
         shoot("06_station_inspector");
         job(2, () -> { screen().showcaseSelect("operator", "red-line"); screen().showcaseSelect("route", fixture.betaRoute.getHexId()); });
         job(20, () -> {});
