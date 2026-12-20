@@ -26,6 +26,34 @@ public class AccessRequestGameTests {
         return null;
     }
 
+    /** #176: one player runs both companies. Managing both grants neither access to the other's station; the request is made, approved and then in force. */
+    @GameTest(template = "empty", batch = "accessreq", timeoutTicks = 800_000)
+    public static void aPlayerWhoManagesBothCompaniesRequestsAndApprovesAccessBetweenThem(GameTestHelper h) {
+        TwoOperatorFixture.build(h, f -> {
+            var reg = ServerState.operators();
+            String dim = f.sim.dimension, n = f.suffixDigits(), blue = "abl" + n, red = "arr" + n;
+            UUID both = UUID.nameUUIDFromBytes(("ar-both" + n).getBytes());
+            var station = f.sim.stations.stream().filter(s -> s.getName().equals(f.stationB)).findFirst().orElseThrow();
+            var ref = new AssetRef(AssetRef.Kind.STATION, dim, station.getId());
+            reg.create("t", blue, "Blue Co", 0); reg.create("t", red, "Red Co", 0);
+            reg.setMember("t", blue, both, Role.ADMIN, 0); reg.setMember("t", red, both, Role.ADMIN, 0);
+            reg.assign("t", red, ref, 0);
+            var v = new Viewer(both, "both", false, dim);
+            if (reg.mayUsePlatformsAt(blue, ref, System.currentTimeMillis())) { h.fail("managing both companies must not give Blue the station"); return; }
+            if (!ok(act(v, "{\"type\":\"access_request\",\"kind\":\"platform\",\"requester\":\"" + blue + "\",\"station\":\"" + station.getHexId() + "\",\"hours\":168}"))) { h.fail("Blue asks Red for the station"); return; }
+            if (reg.mayUsePlatformsAt(blue, ref, System.currentTimeMillis())) { h.fail("asking is not having"); return; }
+            var redSnap = operatorOf(DashboardService.snapshot(v), red);
+            if (redSnap.getAsJsonArray("requestsIn").size() != 1) { h.fail("Red sees the request waiting for its answer"); return; }
+            String id = redSnap.getAsJsonArray("requestsIn").get(0).getAsJsonObject().get("id").getAsString();
+            if (!ok(act(v, "{\"type\":\"access_approve\",\"id\":\"" + id + "\"}"))) { h.fail("the same player approves as Red's administrator"); return; }
+            if (!reg.mayUsePlatformsAt(blue, ref, System.currentTimeMillis())) { h.fail("after approval Blue may use the station"); return; }
+            boolean listed = false;
+            for (var e : DashboardService.snapshot(v).getAsJsonArray("agreements")) { var a = e.getAsJsonObject(); listed |= a.get("grantee").getAsString().equals(blue) && a.has("stationHex") && a.get("stationHex").getAsString().equals(station.getHexId()) && a.get("state").getAsString().equals("active"); }
+            if (!listed) { h.fail("the dashboard lists the active agreement against the station"); return; }
+            h.succeed();
+        });
+    }
+
     @GameTest(template = "empty", batch = "accessreq", timeoutTicks = 800_000)
     public static void anOperatorRequestsAccessAndTheOwnerDecides(GameTestHelper h) {
         TwoOperatorFixture.build(h, f -> {
