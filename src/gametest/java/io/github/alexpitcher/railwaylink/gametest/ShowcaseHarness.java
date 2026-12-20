@@ -405,6 +405,17 @@ public final class ShowcaseHarness {
         }
     }
 
+    /** Workstream 4: on an empty world the first-run guidance is one checklist. "Found a company" is a step once, not a step and a sentence and a card. */
+    private static void checkFirstRunSaysItOnce() {
+        var sc = screen();
+        if (sc == null) { failure = "first run: the dashboard is not open"; return; }
+        int n = sc.showcaseGuidanceCount("found a company");
+        if (n != 1) { failure = "first run: the panes say 'found a company' " + n + " times in words; the checklist step should be the only one"; return; }
+        var cut = sc.showcaseClippedRows();
+        if (!cut.isEmpty()) { failure = "first run: these rows are cut off with an ellipsis: " + cut; return; }
+        LOG.info("first run: guidance appears once");
+    }
+
     private static int lineCountAll;
 
     /** Workstream 2: a departure offers only the actions that can apply to its state. */
@@ -439,6 +450,7 @@ public final class ShowcaseHarness {
         });
         until(10, () -> screen() != null);
         job(60, () -> {});
+        job(2, ShowcaseHarness::checkFirstRunSaysItOnce);
         shoot("01_first_run_empty_world");
         job(5, () -> server(() -> TwoOperatorFixture.build(stage(), f -> fixture = f)));
         until(20, () -> fixture != null || failure != null);

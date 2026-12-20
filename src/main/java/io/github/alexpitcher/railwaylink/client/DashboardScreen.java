@@ -61,6 +61,21 @@ public final class DashboardScreen extends Screen {
         boolean contains(double mx, double my) { return mx >= x && mx < x + w + 4 && my >= y && my < y + h; }
         /** Left edge of a row's disclosure triangle; the drawing and the click test share it so they cannot drift apart. */
         int arrowX(Row r) { int tx = x + 3; if (r.swatch >= 0) tx += 12; if (r.check > 0) tx += 12; return tx + r.indentPx; }
+        /** Row texts that do not fit on their row and would be drawn with an ellipsis: the same arithmetic as {@link #draw}. */
+        List<String> clipped() {
+            var out = new ArrayList<String>();
+            for (Row r : rows) {
+                if (r.text.isEmpty()) continue;
+                int tx = x + 3;
+                if (r.swatch >= 0) tx += 12;
+                if (r.check > 0) tx += 12;
+                if (r.arrow > 0) tx += r.indentPx + 11;
+                int bw = 0; for (Button b : r.buttons) bw += b.getWidth() + 2;
+                int rw = r.right.isEmpty() ? 0 : font.width(r.right) + 6;
+                if (font.width(r.text) > Math.max(10, x + w - tx - bw - rw - 2)) out.add(r.text);
+            }
+            return out;
+        }
         void draw(GuiGraphics g, int mx, int my) {
             g.fill(x - 2, y - 2, x + w + 4, y + h + 2, Palette.PANEL);
             g.renderOutline(x - 2, y - 2, w + 6, h + 4, Palette.PANEL_EDGE);
@@ -148,6 +163,15 @@ public final class DashboardScreen extends Screen {
     public void showcaseExpandAll() { for (JsonElement e : arr(snap, "operators")) { String id = s(e.getAsJsonObject(), "id"); expanded.add("op:" + id); for (String k : new String[]{"station", "route", "depot"}) expanded.add("grp:" + id + ":" + k); } rebuild(); }
     /** Presses the inspector's Assign button for the selected asset, the same call the button makes. */
     public void showcaseAssign(String operatorId) { var co = operator(operatorId); if (co != null) assign("asset_assign", co); }
+    /** Showcase (first run): how many times the panes say "found a company" in words, counting the list and the inspector. The button is a widget, not a row. */
+    public int showcaseGuidanceCount(String phrase) {
+        int n = 0; String p = phrase.toLowerCase();
+        for (Pane pane : List.of(list, insp)) for (Row r : pane.rows) if (r.text != null && r.text.toLowerCase().contains(p)) n++;
+        return n;
+    }
+    /** Showcase: every row of the list and the inspector whose words are cut short with an ellipsis. */
+    public List<String> showcaseClippedRows() { var out = new ArrayList<String>(); out.addAll(list.clipped()); out.addAll(insp.clipped()); return out; }
+
     /** Showcase (input contract): drive the wheel and the pointer where the map would be, and read what changed. */
     public boolean showcaseMapShown() { return mapShown(); }
     public double showcaseMapScale() { return view.scale(); }
@@ -256,8 +280,10 @@ public final class DashboardScreen extends Screen {
     public void showcaseUpdate(JsonObject reply) { applyReply(reply); }
     public void update(JsonObject reply) { if (!frozen) applyReply(reply); }
     private void applyReply(JsonObject reply) {
+        boolean firstSnapshot = !snap.has("operators");
         if (reply.has("error")) { message = Jx.str(reply, "error"); messageOk = false; messageTick = tick; if (reply.has("rid")) pendingTargets.remove(Jx.str(reply, "rid")); }
         if (reply.has("snapshot")) snap = reply.getAsJsonObject("snapshot");
+        if (firstSnapshot && snap.has("operators") && arr(snap, "operators").size() == 0 && !wide) showDetails = true;   // the map is empty; the checklist is the thing to read
         if (selKind.isEmpty() && snap.has("scope")) { selKind = "operator"; selId = Jx.str(snap, "scope"); curOperator = selId; }
         if (reply.has("result")) {
             String text = Jx.str(reply.getAsJsonObject("result"), "message");
@@ -429,15 +455,6 @@ public final class DashboardScreen extends Screen {
                 }
             }
         }
-        if (showMap && snap.has("operators") && arr(snap, "operators").size() == 0 && !emptyDismissed) {
-            int ecw = Math.min(300, mapW - 20), cx = mapX + (mapW - ecw) / 2, cy = mapY + mapH / 2 - 50;
-            var close = new Button(cx + ecw - 18, cy + 4, 14, 14, Component.literal("Close"), b -> { emptyDismissed = true; rebuild(); }, java.util.function.Supplier::get) {
-                @Override protected void renderScrollingString(GuiGraphics g, net.minecraft.client.gui.Font f, int inset, int colour) {}
-                @Override public void renderWidget(GuiGraphics g, int mx, int my, float pt) { super.renderWidget(g, mx, my, pt); int c = isHoveredOrFocused() ? 0xFFFF5555 : 0xFFFFFFFF; for (int i = 0; i < 6; i++) { g.fill(getX() + 4 + i, getY() + 4 + i, getX() + 5 + i, getY() + 5 + i, c); g.fill(getX() + 9 - i, getY() + 4 + i, getX() + 10 - i, getY() + 5 + i, c); } }
-            };
-            close.setTooltip(Tooltip.create(Component.literal("Dismiss. You can found a company any time from the list.")));
-            addRenderableWidget(close);
-        }
         int bw = Math.max(54, Math.min(80, width / 8));
         addRenderableWidget(Button.builder(Component.literal("Close"), b -> onClose()).bounds(width - MARGIN - bw, height - BOTTOM, bw, 20).build());
         if (isServerAdmin() && snap.has("adminView")) addRenderableWidget(Button.builder(Component.literal(adminView ? "Admin view: on" : "Admin view: off").withStyle(adminView ? net.minecraft.ChatFormatting.YELLOW : net.minecraft.ChatFormatting.WHITE), b -> { adminView = !adminView; AdminViewPref.save(adminView); curOperator = null; selKind = ""; selId = ""; send(req("refresh")); }).bounds(width - MARGIN - bw - 4 - 110, height - BOTTOM, 110, 20).tooltip(Tooltip.create(Component.literal(adminView ? "Showing every company. Press to see only your own." : "Showing only your own companies. Press to see every company as a server admin."))).build());
@@ -602,7 +619,7 @@ public final class DashboardScreen extends Screen {
                 shown += hits.size();
             }
         }
-        if (list.rows.isEmpty()) add(list, searching() ? "No matches." : admin() ? "Nothing yet." : "No companies you can see.", Palette.TEXT_DIM);
+        if (list.rows.isEmpty()) add(list, searching() ? "No matches." : admin() ? "Nothing yet." : "No companies yet.", Palette.TEXT_DIM);
     }
 
     @SuppressWarnings("unchecked")
@@ -654,6 +671,11 @@ public final class DashboardScreen extends Screen {
         int unclaimed = arr(un, "depots").size() + arr(un, "stations").size() + arr(un, "routes").size();
         boolean setup = (canFound() || canClaim()) && (arr(snap, "operators").size() == 0 || unclaimed > 0 && !hasAnyClaimed());
         if (setup) { head(insp, "Get started"); checklist(); return; }
+        if (arr(snap, "operators").size() == 0) {
+            head(insp, "Not on a railway company");
+            note("Ask an administrator of a company to add you, or ask the server owner. Nothing about other companies is shown here.", Palette.TEXT_DIM);
+            return;
+        }
         head(insp, "Network");
         int st = 0, rt = 0, dp = 0, running = 0, waiting = 0;
         for (JsonElement e : arr(snap, "operators")) {
@@ -679,7 +701,7 @@ public final class DashboardScreen extends Screen {
         int companies = arr(snap, "operators").size(), d = arr(un, "depots").size(), st = arr(un, "stations").size(), rt = arr(un, "routes").size();
         int owned = 0; for (JsonElement e : arr(snap, "operators")) { var o = e.getAsJsonObject(); owned += arr(o, "stations").size() + arr(o, "routes").size() + arr(o, "depots").size(); }
         boolean anyAssets = d + st + rt + owned > 0;
-        step("Build stations, a depot and a route in MTR", anyAssets);
+        step("Build a railway in MTR", anyAssets);
         step("Found a company", companies > 0);
         if (anyAssets) {
         step(d > 0 ? "Claim depots (" + d + " left)" : "Claim depots", d == 0 && companies > 0);
@@ -687,7 +709,7 @@ public final class DashboardScreen extends Screen {
         step(rt > 0 ? "Claim routes (" + rt + " left)" : "Claim routes", rt == 0 && companies > 0);
         }
         add(insp, "", 0);
-        note(companies == 0 ? "Found a company to begin." : "Pick a company, then claim a grey item.", Palette.TEXT_DIM);
+        if (companies > 0) note("Select a grey item on the map, then press the Claim button for your company.", Palette.TEXT_DIM);
     }
 
     private void step(String text, boolean done) { add(insp, text, done ? Palette.OK : Palette.TEXT).check(done); }
@@ -1189,27 +1211,9 @@ public final class DashboardScreen extends Screen {
         if (wide || showDetails) insp.draw(g, mx, my);
         if (!snap.has("operators")) g.drawCenteredString(font, "Loading from the server...", mapX + mapW / 2, mapY + mapH / 2, Palette.TEXT_DIM);
         else if (!Jx.bool(snap, "mtrAvailable")) g.drawCenteredString(font, "MTR has no data for this dimension yet.", mapX + mapW / 2, mapY + 30, Palette.WARN);
-        else if (arr(snap, "operators").size() == 0 && !emptyDismissed) emptyCard(g);
         if (!message.isEmpty()) g.drawString(font, font.plainSubstrByWidth(message, width - 120), MARGIN, height - BOTTOM + 6, messageOk ? Palette.OK : Palette.BAD);
         super.render(g, mx, my, pt);
         if (countryBox != null) countryBox.renderPopup(g, mx, my, height);
     }
 
-    private boolean emptyDismissed;   // the first-run card was closed by the player; stays closed across refreshes
-
-    private void emptyCard(GuiGraphics g) {
-        int cw = Math.min(300, mapW - 20), cx = mapX + (mapW - cw) / 2, cy = mapY + mapH / 2 - 50;
-        g.fill(cx, cy, cx + cw, cy + 100, 0xFF000000 | Palette.PANEL);
-        g.renderOutline(cx, cy, cw, 100, Palette.PANEL_EDGE);
-        boolean setup = canFound() || canClaim();
-        String t1 = setup ? "Start your railway" : "You're not on a railway company";
-        g.drawCenteredString(font, t1, cx + cw / 2, cy + 8, Palette.TEXT);
-        var unx = snap.has("unassigned") ? snap.getAsJsonObject("unassigned") : new JsonObject();
-        boolean network = arr(unx, "depots").size() + arr(unx, "stations").size() + arr(unx, "routes").size() > 0;
-        String body = setup ? (network ? (canClaim() ? "Grey is unclaimed. Select it and press Claim." : "Grey is unclaimed. Found a company, then claim what it runs.")
-                : "There is no railway here yet. Build stations, a depot and a route with MTR first, then found a company.")
-                : "Ask an administrator of a company to add you, or ask the server owner. Nothing about other companies is shown here.";
-        var lines = font.split(Component.literal(body), cw - 16);
-        for (int i = 0; i < Math.min(lines.size(), 6); i++) g.drawString(font, lines.get(i), cx + 8, cy + 24 + i * 11, Palette.TEXT_DIM, false);
-    }
 }
