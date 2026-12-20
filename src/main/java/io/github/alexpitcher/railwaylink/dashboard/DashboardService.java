@@ -190,6 +190,20 @@ public final class DashboardService {
         j.addProperty("generation", String.valueOf(MtrNetwork.generationStatus(v.dimension(), d.ref().mtrId())));
         j.addProperty("operator", Events.ownerOf(d.ref()));
         if (via != null) j.addProperty("via", via.id());
+        JsonArray later = new JsonArray();   // this depot's scheduled operations: pending first, then the most recent finished ones
+        long nowMs = System.currentTimeMillis(); int finished = 0;
+        var hist = new java.util.ArrayList<>(ServerState.operators().scheduledHistory()); java.util.Collections.reverse(hist);
+        for (var so : hist) {
+            if (!so.depot().equals(d.ref())) continue;
+            if (!so.pending() && finished++ >= 3) continue;
+            JsonObject sj = new JsonObject();
+            sj.addProperty("id", so.id()); sj.addProperty("op", so.op().name().toLowerCase(Locale.ROOT)); sj.addProperty("state", so.status().name().toLowerCase(Locale.ROOT));
+            sj.addProperty("by", so.createdBy() == null ? "console" : so.createdBy());
+            sj.addProperty("inMinutes", Math.max(0, (so.runAtMillis() - nowMs + 59_999L) / 60_000L));
+            if (so.result() != null) sj.addProperty("result", so.result());
+            later.add(sj);
+        }
+        j.add("scheduled", later);
         JsonArray services = new JsonArray();
         for (var u : MtrNetwork.upcoming(v.dimension(), d.ref().mtrId(), SERVICES_PER_DEPOT)) {
             JsonObject s = new JsonObject();
@@ -275,6 +289,7 @@ public final class DashboardService {
             return switch (type) {
                 case "service" -> service(v, req);
                 case "depot" -> depotOp(v, req);
+                case "schedule_cancel" -> scheduleCancel(v, req);
                 case "dwell" -> dwell(v, req);
                 case "withdraw" -> withdraw(v, req);
                 case "operator_create", "operator_edit", "operator_delete", "member_set", "member_remove", "member_leave", "agreement_grant", "agreement_revoke", "access_request", "access_approve", "access_decline", "access_withdraw", "asset_assign", "asset_unassign", "asset_adopt", "asset_adopt_all" -> AdminActions.act(v, type, req);
@@ -362,6 +377,17 @@ public final class DashboardService {
         var depot = depotByHex(v, req.get("depot").getAsString());
         if (depot == null) return result(false, "No such depot in this dimension.");
         if (outOfScope(v, depot.ref(), null)) return result(false, "This workstation belongs to " + v.scope() + ".");
+        int minutes = req.has("minutes") ? req.get("minutes").getAsInt() : 0;
+        if (minutes > 0) {   // later, not now: the same authority the immediate action needs, recorded server-side and run by the scheduler
+            if (minutes > 24 * 60) return result(false, "Schedule at most 24 hours ahead.");
+            if (!ServerState.operators().canControl(v.id(), v.powerful(), depot.ref())) {
+                ServerState.operators().log(v.label(), "denied", "schedule " + op.name().toLowerCase(Locale.ROOT) + " " + depot.ref(), System.currentTimeMillis());
+                return result(false, "You may not " + op.name().toLowerCase(Locale.ROOT) + " " + depot.name() + ".");
+            }
+            long now = System.currentTimeMillis();
+            ServerState.operators().schedule(v.label(), v.id(), depot.ref(), op, now + minutes * 60_000L, now);
+            return result(true, op.name().charAt(0) + op.name().substring(1).toLowerCase(Locale.ROOT) + " of " + depot.name() + " scheduled in " + minutes + " min.");
+        }
         var r = OperationControls.depot(ServerState.operators(), v.label(), v.id(), v.powerful(), depot.ref(), op, System.currentTimeMillis());
         if (r != OperationControls.Result.ACCEPTED) return result(false, "You may not " + op.name().toLowerCase(Locale.ROOT) + " " + depot.name() + ".");
         Events.publish(ServiceEvent.of(switch (op) {
@@ -371,6 +397,11 @@ public final class DashboardService {
         }, ServiceEvent.Status.REQUESTED, v.dimension(), "depot:" + depot.hexId(), -1, -1, Events.ownerOf(depot.ref()), v.label(), "requested"));
         MtrNetwork.depotOperation(v.dimension(), depot.ref().mtrId(), op);
         return result(true, op.name().charAt(0) + op.name().substring(1).toLowerCase(Locale.ROOT) + " requested for " + depot.name() + ".");
+    }
+
+    private static JsonObject scheduleCancel(Viewer v, JsonObject req) {
+        boolean ok = ServerState.operators().cancelScheduled(v.label(), v.id(), v.powerful(), req.get("id").getAsString(), System.currentTimeMillis());
+        return result(ok, ok ? "Cancelled." : "That scheduled operation is not pending any more, or you may not cancel it.");
     }
 
     private static JsonObject withdraw(Viewer v, JsonObject req) {

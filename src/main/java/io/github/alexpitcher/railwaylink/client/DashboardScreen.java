@@ -1007,11 +1007,14 @@ public final class DashboardScreen extends Screen {
         head(insp, "Services");
         note(ji(d, "vehicles") + " vehicles; path generation " + s(d, "generation").toLowerCase(Locale.ROOT) + (visiting ? "; visiting (you hold services here under an agreement)" : ""), Palette.TEXT_DIM);
         if (!visiting) {
+            Row w = add(insp, "When:", Palette.TEXT_DIM);
+            tip(btn(w, depotDelay == 0 ? "now" : depotDelay < 60 ? "in " + depotDelay + " min" : "in " + depotDelay / 60 + " h", 64, b -> { depotDelay = nextDelay(depotDelay); rebuild(); }), "Run an action now, or schedule it for later");
             Row r = add(insp, "", 0);
             tip(btn(r, "Regenerate", 62, b -> depotOp(hex, "generate")), "Rebuild this depot's paths and timetable from its routes");
             tip(btn(r, "Clear", 34, b -> depotOp(hex, "clear")), "Remove every train of this depot from the line");
             tip(btn(r, "Deploy", 40, b -> depotOp(hex, "deploy")), "Put this depot's trains onto the line now");
         }
+        scheduledRows(d);
         JsonArray controls = arr(d, "controls");
         if (controls.size() > 0) head(insp, "Held or cancelled");
         for (JsonElement e : controls) {
@@ -1065,7 +1068,24 @@ public final class DashboardScreen extends Screen {
         var q = req("service"); q.addProperty("action", action); q.addProperty("depot", s(d, "hex")); q.addProperty("siding", ji(sv, "siding")); q.addProperty("index", ji(sv, "index")); q.addProperty("sid", s(sv, "sid")); q.addProperty("dep", jl(sv, "dep")); if (sv.has("due")) q.addProperty("due", jl(sv, "due")); send(q);
     }
 
-    private void depotOp(String hex, String op) { var q = req("depot"); q.addProperty("op", op); q.addProperty("depot", hex); send(q); }
+    private int depotDelay;   // minutes; 0 runs the depot action now
+    private static int nextDelay(int cur) { return switch (cur) { case 0 -> 5; case 5 -> 15; case 15 -> 30; case 30 -> 60; default -> 0; }; }
+
+    private void depotOp(String hex, String op) { var q = req("depot"); q.addProperty("op", op); q.addProperty("depot", hex); if (depotDelay > 0) q.addProperty("minutes", depotDelay); send(q); }
+
+    /** A depot's scheduled operations: pending ones can be cancelled; the latest finished ones show what happened. */
+    private void scheduledRows(JsonObject d) {
+        var list = arr(d, "scheduled");
+        if (list.size() == 0) return;
+        head(insp, "Scheduled");
+        for (JsonElement e : list) {
+            var so = e.getAsJsonObject();
+            boolean pending = s(so, "state").equals("pending");
+            String what = s(so, "op").substring(0, 1).toUpperCase(Locale.ROOT) + s(so, "op").substring(1);
+            Row r = add(insp, what + (pending ? " in " + ji(so, "inMinutes") + " min (" + s(so, "by") + ")" : " " + s(so, "state") + (so.has("result") ? ": " + s(so, "result") : "")), pending ? Palette.TEXT : Palette.TEXT_DIM);
+            if (pending) { String id = s(so, "id"); tip(btn(add(insp, "", 0), "Cancel", 44, b -> { var q = req("schedule_cancel"); q.addProperty("id", id); send(q); }), "Do not run this scheduled operation"); }
+        }
+    }
 
     // ---- map ------------------------------------------------------------------------------------------------------------------------------
 
