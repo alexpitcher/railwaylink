@@ -100,6 +100,18 @@ public enum Lang {
         };
     }
 
+    /** A route now calls at a different platform of this station than it did a moment ago (seen in MTR's own data). */
+    public String platformChanged(String route, String station, String from, String to) {
+        boolean r = route != null && !route.isBlank();
+        return switch (this) {
+            case EN -> "Platform change: " + (r ? "the " + route + " service" : "a service") + " now calls at platform " + to + " at " + station + ", instead of platform " + from + ".";
+            case FR -> "Changement de voie : " + (r ? "le train " + route : "un train") + " s'arrête désormais voie " + to + " à " + station + ", et non voie " + from + ".";
+            case DE -> "Gleisänderung: " + (r ? "der Zug " + route : "ein Zug") + " hält in " + station + " jetzt auf Gleis " + to + " statt auf Gleis " + from + ".";
+            case ES -> "Cambio de vía: " + (r ? "el tren " + route : "un tren") + " para ahora en la vía " + to + " de " + station + ", en lugar de la vía " + from + ".";
+            case RU -> "Изменение пути: " + (r ? "поезд " + route : "поезд") + " теперь прибывает на станцию " + station + " на путь " + to + " вместо пути " + from + ".";
+        };
+    }
+
     public String borderClosed(String from, String to) {
         return switch (this) {
             case EN -> "Attention please. The border crossing from " + from + " to " + to + " is closed.";
