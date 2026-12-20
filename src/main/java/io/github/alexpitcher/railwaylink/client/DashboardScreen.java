@@ -32,6 +32,8 @@ public final class DashboardScreen extends Screen {
         final String text; final int colour; final int swatch; final Runnable click; final boolean selected; final boolean header;
         final List<Button> buttons = new ArrayList<>();
         String right = "";   // dim, right-aligned (a count)
+        int arrow, indentPx;   // 1 = collapsed (right triangle), 2 = expanded (down triangle); both drawn, never letters
+        Row arrow(int a, int indent) { arrow = a; indentPx = indent; return this; }
         Row right(String t) { right = t; return this; }
         Row(String text, int colour, int swatch, Runnable click, boolean selected, boolean header) { this.text = text; this.colour = colour; this.swatch = swatch; this.click = click; this.selected = selected; this.header = header; }
     }
@@ -65,6 +67,7 @@ public final class DashboardScreen extends Screen {
                 if (r.selected) g.fill(x, ry, x + w, ry + ROW, Palette.ROW_SELECTED); else if (hover) g.fill(x, ry, x + w, ry + ROW, Palette.ROW_HOVER);
                 int tx = x + 3;
                 if (r.swatch >= 0) { g.fill(tx, ry + 4, tx + 8, ry + 12, Palette.opaque(r.swatch)); tx += 12; }
+                if (r.arrow > 0) { drawArrow(g, tx + r.indentPx, ry + 4, r.arrow == 2, r.header ? Palette.TEXT_DIM : Palette.TEXT); tx += r.indentPx + 11; }
                 int bw = 0; for (Button b : r.buttons) bw += b.getWidth() + 2;
                 int rw = r.right.isEmpty() ? 0 : font.width(r.right) + 6;
                 if (rw > 0) g.drawString(font, r.right, x + w - bw - rw + 3, ry + 4, Palette.TEXT_DIM);
@@ -98,6 +101,12 @@ public final class DashboardScreen extends Screen {
     private boolean layersOpen;
     private boolean showTerrain = true, showTracks = true, showGrid = true, showNames = true, showBorders = true;
     private boolean wide, showDetails;   // below 520 px the inspector takes the map's place instead of vanishing
+
+    /** A small filled triangle, as BorderLink draws its expanders: pointing down when open, right when closed. */
+    private static void drawArrow(GuiGraphics g, int x, int y, boolean down, int rgb) {
+        if (down) { for (int i = 0; i < 4; i++) g.fill(x + i, y + 2 + i, x + 8 - i, y + 3 + i, rgb); }
+        else { for (int i = 0; i < 4; i++) g.fill(x + 2 + i, y + i, x + 3 + i, y + 8 - i, rgb); }
+    }
 
     private String ellipsis(String t, int w) { return font.width(t) <= w ? t : font.plainSubstrByWidth(t, Math.max(0, w - font.width("...")), false) + "..."; }
 
@@ -216,10 +225,14 @@ public final class DashboardScreen extends Screen {
         if (showMap) addRenderableWidget(Button.builder(Component.literal("+"), b -> view.zoomAt(mapX + mapW / 2.0, mapY + mapH / 2.0, 1.5)).bounds(bx, mapY + 4, 16, 16).tooltip(Tooltip.create(Component.literal("Zoom in"))).build());
         if (showMap) addRenderableWidget(Button.builder(Component.literal("-"), b -> view.zoomAt(mapX + mapW / 2.0, mapY + mapH / 2.0, 1 / 1.5)).bounds(bx, mapY + 22, 16, 16).tooltip(Tooltip.create(Component.literal("Zoom out"))).build());
         if (showMap) addRenderableWidget(Button.builder(Component.literal("Me"), b -> centreMe()).bounds(bx - cw - 4, mapY + 4, cw, 16).tooltip(Tooltip.create(Component.literal("Centre the map on you"))).build());
-        if (showMap) addRenderableWidget(Button.builder(Component.literal("Unassigned").withStyle(unassignedOnly ? net.minecraft.ChatFormatting.YELLOW : net.minecraft.ChatFormatting.WHITE), b -> { unassignedOnly = !unassignedOnly; rebuild(); }).bounds(mapX + 60, mapY + 4, uw, 16).tooltip(Tooltip.create(Component.literal("Show only depots and stations nobody owns yet"))).build());
-        if (showMap) addRenderableWidget(Button.builder(Component.literal("Fit"), b -> fit()).bounds(mapX + 64 + uw, mapY + 4, 30, 16).tooltip(Tooltip.create(Component.literal("Zoom to show every depot and station"))).build());
+        if (showMap) addRenderableWidget(Button.builder(Component.literal("Unassigned").withStyle(unassignedOnly ? net.minecraft.ChatFormatting.YELLOW : net.minecraft.ChatFormatting.WHITE), b -> { unassignedOnly = !unassignedOnly; rebuild(); }).bounds(mapX + 66, mapY + 4, uw, 16).tooltip(Tooltip.create(Component.literal("Show only depots and stations nobody owns yet"))).build());
+        if (showMap) addRenderableWidget(Button.builder(Component.literal("Fit"), b -> fit()).bounds(mapX + 70 + uw, mapY + 4, 30, 16).tooltip(Tooltip.create(Component.literal("Zoom to show every depot and station"))).build());
         if (showMap) {
-            addRenderableWidget(Button.builder(Component.literal(layersOpen ? "Layers v" : "Layers"), b -> { layersOpen = !layersOpen; rebuild(); }).bounds(mapX + 4, mapY + 4, 52, 16).tooltip(Tooltip.create(Component.literal("Choose what the map shows"))).build());
+            var layersBtn = new Button(mapX + 4, mapY + 4, 58, 16, Component.literal("Layers"), b -> { layersOpen = !layersOpen; rebuild(); }, java.util.function.Supplier::get) {
+                @Override public void renderWidget(GuiGraphics g, int mx, int my, float pt) { super.renderWidget(g, mx, my, pt); drawArrow(g, getX() + getWidth() - 12, getY() + 5, layersOpen, 0xFFFFFFFF); }
+            };
+            layersBtn.setTooltip(Tooltip.create(Component.literal("Choose what the map shows")));
+            addRenderableWidget(layersBtn);
             if (layersOpen) {
                 int n = bl() ? 5 : 4;
                 String[] names = {"Terrain", "Tracks", "Grid", "Names", "Borders"};
@@ -293,7 +306,8 @@ public final class DashboardScreen extends Screen {
 
     private Row branch(String key, String label, int swatch, Runnable select, boolean selected, int depth) {
         boolean open = expanded.contains(key) || searching();
-        Row r = new Row("  ".repeat(depth) + (open ? "v " : "> ") + label, Palette.TEXT, swatch, () -> { if (select != null) select.run(); else toggle(key); }, selected, false);
+        Row r = new Row(label, Palette.TEXT, swatch, () -> { if (select != null) select.run(); else toggle(key); }, selected, false);
+        r.arrow(open ? 2 : 1, depth * 8);
         list.rows.add(r);
         return r;
     }
@@ -322,11 +336,12 @@ public final class DashboardScreen extends Screen {
             if (!h.equals(lastHead)) { head(list, h); lastHead = h; }
             shown++;
             boolean open = expanded.contains(opKey) || searching();
-            Row r = new Row((open ? "v " : "> ") + name, Palette.TEXT, colour, () -> { boolean was = expanded.contains(opKey); selectOperator(id, false); if (was) expanded.remove(opKey); else expanded.add(opKey); rebuild(); }, selKind.equals("operator") && selId.equals(id), false);
+            Row r = new Row(name, Palette.TEXT, colour, () -> { boolean was = expanded.contains(opKey); selectOperator(id, false); if (was) expanded.remove(opKey); else expanded.add(opKey); rebuild(); }, selKind.equals("operator") && selId.equals(id), false);
+            r.arrow(open ? 2 : 1, 0);
             list.rows.add(r);
             {
                 int ns = groups[0].size(), nr = groups[1].size(), nd = groups[2].size();
-                String sub = "    " + ns + (ns == 1 ? " station, " : " stations, ") + nr + (nr == 1 ? " route, " : " routes, ") + nd + (nd == 1 ? " depot" : " depots") + (o.has("countryName") ? "  |  " + s(o, "countryName") : "");
+                String sub = "   " + ns + (ns == 1 ? " station, " : " stations, ") + nr + (nr == 1 ? " route, " : " routes, ") + nd + (nd == 1 ? " depot" : " depots") + (o.has("countryName") ? "  |  " + s(o, "countryName") : "");
                 list.rows.add(new Row(sub, Palette.TEXT_DIM, -1, r.click, r.selected, false));
             }
             if (!open) continue;
