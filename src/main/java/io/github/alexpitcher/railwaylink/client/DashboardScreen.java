@@ -335,6 +335,10 @@ public final class DashboardScreen extends Screen {
     private static boolean adminView = AdminViewPref.load();
     private JsonArray arr(JsonObject o, String k) { return o != null && o.has(k) ? o.getAsJsonArray(k) : new JsonArray(); }
     private JsonObject operator(String id) { for (JsonElement e : arr(snap, "operators")) if (Jx.str(e.getAsJsonObject(), "id").equals(id)) return e.getAsJsonObject(); return null; }
+    private int requestHours = 720;   // how long a platform-access request asks for; 0 = until withdrawn
+    private static int nextAccessHours(int h) { return switch (h) { case 24 -> 168; case 168 -> 720; case 720 -> 2160; case 2160 -> 0; default -> 24; }; }
+    private static String accessLength(int h) { return h == 0 ? "until revoked" : h < 168 ? "1 day" : h == 168 ? "7 days" : h == 720 ? "30 days" : "90 days"; }
+
     /** What the viewer's company already has at a station: an active agreement or a pending request, or null when it has neither. */
     private String accessNote(JsonObject company, String stationHex) {
         for (JsonElement e : arr(snap, "agreements")) {
@@ -896,12 +900,18 @@ public final class DashboardScreen extends Screen {
         else note("Unassigned: no company owns it yet.", Palette.WARN);
         // A station someone else owns can be asked for by each of the viewer's other companies, whether or not the owner's identity is hidden from them: managing both companies grants neither access to the other's station.
         if ((taken || owned) && selKind.equals("station")) {
+            boolean forShown = false;
             for (var rco : actingCompanies()) {
                 if (!mine(rco) || s(rco, "id").equals(s(a, "owner"))) continue;
                 String have = accessNote(rco, selId);
                 if (have != null) { add(insp, have, Palette.TEXT_DIM); continue; }
-                tip(btn(add(insp, "", 0), forLabel("Request access", rco), Math.min(insp.w - 6, 190), b -> { var q = req("access_request"); q.addProperty("kind", "platform"); q.addProperty("requester", s(rco, "id")); q.addProperty("station", selId); q.addProperty("hours", 720); send(q); }),
-                        "Ask the owner to let " + s(rco, "name") + "'s trains stop here for 30 days. Nothing changes until they approve.");
+                if (!forShown) {   // one length for the requests below
+                    forShown = true;
+                    Row fr = add(insp, "For:", Palette.TEXT_DIM);
+                    tip(btn(fr, accessLength(requestHours), 80, b -> { requestHours = nextAccessHours(requestHours); rebuild(); }), "How long the access lasts once the owner approves it");
+                }
+                tip(btn(add(insp, "", 0), forLabel("Request access", rco), Math.min(insp.w - 6, 190), b -> { var q = req("access_request"); q.addProperty("kind", "platform"); q.addProperty("requester", s(rco, "id")); q.addProperty("station", selId); q.addProperty("hours", requestHours); send(q); }),
+                        "Ask the owner to let " + s(rco, "name") + "'s trains stop here " + (requestHours == 0 ? "until it is withdrawn" : "for " + accessLength(requestHours)) + ". Nothing changes until they approve.");
             }
         }
         if (selKind.equals("route") && a.has("stops")) {

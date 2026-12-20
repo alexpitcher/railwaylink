@@ -237,6 +237,7 @@ public final class ShowcaseHarness {
         if (sc == null) { failure = "request access: the dashboard is not open"; return; }
         var labels = sc.showcaseInspectorButtons();
         if (labels.stream().noneMatch(l -> l.startsWith("Request access for Blue"))) { failure = "request access: Beta Terminal belongs to Red Express and the viewer also manages Blue Line Rail, but no button asks for it on Blue Line's behalf: " + labels; return; }
+        if (!labels.contains("30 days")) { failure = "request access: the length of the request is not offered (expected a For: 30 days button): " + labels; return; }
         if (labels.stream().anyMatch(l -> l.startsWith("Request access for Red"))) { failure = "request access: a company is offered access to its own station: " + labels; return; }
         if (!sc.showcaseClickInspectorButton("Request access for Blue")) { failure = "request access: a real click on the request button did nothing: " + labels; return; }
         accessWaits = 0;
