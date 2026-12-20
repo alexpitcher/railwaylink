@@ -132,6 +132,7 @@ public class DashboardGameTests {
             for (var s : after) states.put(s.getAsJsonObject().get("index").getAsInt(), s.getAsJsonObject().get("state").getAsString());
             if (!"hold-pending".equals(states.get(index)) && !"hold-held".equals(states.get(index))) { h.fail("snapshot must show the hold: " + states); return; }
             if (!"cancelled".equals(states.get(index + 2)) && states.containsKey(index + 2)) { h.fail("snapshot must show the cancellation: " + states); return; }
+            for (var s : after) { var sj = s.getAsJsonObject(); if (sj.get("index").getAsInt() == index + 2 && "cancelled".equals(sj.get("state").getAsString()) && !sj.has("confirmed")) { h.fail("a cancelled service says whether MTR has applied the cancellation yet or it is only requested: " + sj); return; } }
             if (!DashboardService.act(vb, req(svcf.apply(index, "release"))).get("ok").getAsBoolean()) { h.fail("Bob should release what he held"); return; }
 
             String withdrawReq = "{\"type\":\"withdraw\",\"depot\":\"" + hex + "\",\"siding\":1,\"index\":%d}";
