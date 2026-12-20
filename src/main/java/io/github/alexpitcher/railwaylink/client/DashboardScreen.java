@@ -61,6 +61,21 @@ public final class DashboardScreen extends Screen {
         boolean contains(double mx, double my) { return mx >= x && mx < x + w + 4 && my >= y && my < y + h; }
         /** Left edge of a row's disclosure triangle; the drawing and the click test share it so they cannot drift apart. */
         int arrowX(Row r) { int tx = x + 3; if (r.swatch >= 0) tx += 12; if (r.check > 0) tx += 12; return tx + r.indentPx; }
+        /** Row texts that do not fit on their row and would be drawn with an ellipsis: the same arithmetic as {@link #draw}. */
+        List<String> clipped() {
+            var out = new ArrayList<String>();
+            for (Row r : rows) {
+                if (r.text.isEmpty()) continue;
+                int tx = x + 3;
+                if (r.swatch >= 0) tx += 12;
+                if (r.check > 0) tx += 12;
+                if (r.arrow > 0) tx += r.indentPx + 11;
+                int bw = 0; for (Button b : r.buttons) bw += b.getWidth() + 2;
+                int rw = r.right.isEmpty() ? 0 : font.width(r.right) + 6;
+                if (font.width(r.text) > Math.max(10, x + w - tx - bw - rw - 2)) out.add(r.text);
+            }
+            return out;
+        }
         void draw(GuiGraphics g, int mx, int my) {
             g.fill(x - 2, y - 2, x + w + 4, y + h + 2, Palette.PANEL);
             g.renderOutline(x - 2, y - 2, w + 6, h + 4, Palette.PANEL_EDGE);
@@ -148,6 +163,8 @@ public final class DashboardScreen extends Screen {
         for (Pane pane : List.of(list, insp)) for (Row r : pane.rows) if (r.text != null && r.text.toLowerCase().contains(p)) n++;
         return n;
     }
+    /** Showcase: every row of the list and the inspector whose words are cut short with an ellipsis. */
+    public List<String> showcaseClippedRows() { var out = new ArrayList<String>(); out.addAll(list.clipped()); out.addAll(insp.clipped()); return out; }
     public void showcaseClear() { selKind = ""; selId = ""; insp.scroll = 0; rebuild(); }
     public void showcaseLayers(boolean open) { layersOpen = open; rebuild(); }
     /** Showcase: on narrow screens the map and the details are alternate views; show the map (the Layers menu lives there). */
@@ -558,7 +575,7 @@ public final class DashboardScreen extends Screen {
         int companies = arr(snap, "operators").size(), d = arr(un, "depots").size(), st = arr(un, "stations").size(), rt = arr(un, "routes").size();
         int owned = 0; for (JsonElement e : arr(snap, "operators")) { var o = e.getAsJsonObject(); owned += arr(o, "stations").size() + arr(o, "routes").size() + arr(o, "depots").size(); }
         boolean anyAssets = d + st + rt + owned > 0;
-        step("Build stations, a depot and a route in MTR", anyAssets);
+        step("Build a railway in MTR", anyAssets);
         step("Found a company", companies > 0);
         if (anyAssets) {
         step(d > 0 ? "Claim depots (" + d + " left)" : "Claim depots", d == 0 && companies > 0);

@@ -289,6 +289,8 @@ public final class ShowcaseHarness {
         if (sc == null) { failure = "first run: the dashboard is not open"; return; }
         int n = sc.showcaseGuidanceCount("found a company");
         if (n != 1) { failure = "first run: the panes say 'found a company' " + n + " times in words; the checklist step should be the only one"; return; }
+        var cut = sc.showcaseClippedRows();
+        if (!cut.isEmpty()) { failure = "first run: these rows are cut off with an ellipsis: " + cut; return; }
         LOG.info("first run: guidance appears once");
     }
 
