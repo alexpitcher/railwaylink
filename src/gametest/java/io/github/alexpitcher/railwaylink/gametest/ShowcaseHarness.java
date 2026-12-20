@@ -290,7 +290,7 @@ public final class ShowcaseHarness {
     /** #126: founding a company through the form needs only a name; the id is worked out from it. */
     private static boolean foundedWithoutTypingAnId() {
         if (io.github.alexpitcher.railwaylink.ServerState.operators().get("harness-rail").isPresent()) { LOG.info("company form: 'Harness Rail' founded with the generated id harness-rail"); return true; }
-        if (++foundWaits > 100) { failure = "company form: pressing Create with only a name did not found the company (expected id harness-rail)"; return true; }
+        if (++foundWaits > 100) { failure = "company form: pressing Create with only a name did not found the company (expected id harness-rail); the dashboard said: '" + (screen() == null ? "(not open)" : screen().showcaseMessage()) + "'"; return true; }
         return false;
     }
 
@@ -643,6 +643,8 @@ public final class ShowcaseHarness {
         job(2, () -> mc().screen.onClose());
         job(2, () -> screen().showcaseOpenCompanyForm());
         job(10, () -> {});
+        job(2, () -> { var f = io.github.alexpitcher.railwaylink.client.DashboardScreen.FormProbe.of(mc().screen); if (f.hasBox()) f.toggle(); });   // with BorderLink a company is founded in a country, so a player picks one
+        job(4, () -> { var f = io.github.alexpitcher.railwaylink.client.DashboardScreen.FormProbe.of(mc().screen); if (f.hasBox() && !f.click(1)) failure = "company form: could not pick a country"; });
         job(2, () -> io.github.alexpitcher.railwaylink.client.DashboardScreen.FormProbe.of(mc().screen).found("Harness Rail"));
         until(10, ShowcaseHarness::foundedWithoutTypingAnId);
         job(2, () -> { io.github.alexpitcher.railwaylink.ServerState.operators().delete("showcase", "harness-rail", System.currentTimeMillis()); });   // leave the world as it was
