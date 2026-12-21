@@ -38,6 +38,19 @@ class NoticesTest {
         assertEquals("A Alpha service has been cancelled", on.get(otherStaff), "another operator's staff are passengers here");
     }
 
+    @Test void passengerNoticesReachOnlyTheStationAudience() {
+        var e = ev(ServiceEvent.Type.DEPARTURE_BLOCKED, ServiceEvent.Status.CONFIRMED);
+        var far = UUID.randomUUID();
+        var everyone = List.of(staff, passenger, otherStaff, far);
+        // Only the passenger is near a board for a station the service calls at.
+        var items = Notices.recipientItems(reg, e, "Alpha", everyone, List.of(passenger), true);
+        assertEquals("A Alpha service has been cancelled", items.get(passenger).text());
+        assertFalse(items.containsKey(far), "a player elsewhere in the dimension hears nothing");
+        assertFalse(items.containsKey(otherStaff), "another operator's staff outside the audience hear nothing");
+        assertEquals("[Great Western] Alpha departure #3 did not run: no track access over fr", items.get(staff).text(),
+                "staff still get operational notices wherever they are");
+    }
+
     @Test void onlyServiceEventsProduceNotices() {
         assertTrue(Notices.recipients(reg, ev(ServiceEvent.Type.DEPOT_GENERATED, ServiceEvent.Status.CONFIRMED), "A", List.of(staff), true).isEmpty());
         assertNotNull(Notices.passengerText(ev(ServiceEvent.Type.DEPARTURE_RELEASED, ServiceEvent.Status.CONFIRMED), "A"));

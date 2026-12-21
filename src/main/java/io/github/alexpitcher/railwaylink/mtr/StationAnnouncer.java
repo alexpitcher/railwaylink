@@ -44,6 +44,26 @@ public final class StationAnnouncer {
                 .map(io.github.alexpitcher.railwaylink.core.operator.Operator::name).orElse(null);
     }
 
+    /**
+     * The players who can hear a station announcement for this event: those within {@link #RADIUS} of a bound board at a station that
+     * calls at the event's siding. Pure query (no throttle, nothing sent), so it can be asked alongside {@link #plan}.
+     */
+    public static java.util.Set<java.util.UUID> audience(ServiceEvent e, java.util.Collection<ServerPlayer> dimensionPlayers) {
+        var heard = new java.util.HashSet<java.util.UUID>();
+        if (e.sidingId() == -1 || Announcements.text(e, "x") == null) return heard;
+        for (StationBoardBlockEntity b : StationBoardBlockEntity.loaded()) {
+            var level = b.getLevel();
+            if (level == null || level.isClientSide() || !b.bound()) continue;
+            String dim = MtrNetwork.dimensionId(level.dimension().location().toString());
+            if (!dim.equals(e.dimension()) || !MtrNetwork.sidingsCallingAt(dim, b.stationId()).contains(e.sidingId())) continue;
+            var pos = b.getBlockPos();
+            for (ServerPlayer p : dimensionPlayers) {
+                if (p.level() == level && p.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= RADIUS * RADIUS) heard.add(p.getUUID());
+            }
+        }
+        return heard;
+    }
+
     /** Who hears what for this event (without sending): one announcement per station, to everyone near any of its boards. */
     public static List<Heard> plan(ServiceEvent e, long now, java.util.function.Function<net.minecraft.server.level.ServerLevel, ? extends Iterable<ServerPlayer>> players) {
         List<Heard> out = new ArrayList<>();

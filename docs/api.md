@@ -47,7 +47,7 @@ MTR produces exactly one CONFIRMED cancelled / held / started-late event for the
 
 ## Chat notices (built-in subscriber)
 `NoticeDelivery` is itself a subscriber: for CONFIRMED `DEPARTURE_CANCELLED`, `DEPARTURE_HELD`, `DEPARTURE_RELEASED` and
-`DEPARTURE_BLOCKED` it tells the owning operator's staff in chat (operational wording, with the reason) and, if enabled, every player in
-the dimension (plain wording). REQUESTED events are never announced. `/railwaylink announce on|off` (server admin) or the server config
+`DEPARTURE_BLOCKED` it tells the owning operator's staff in chat (operational wording, with the reason) and, if enabled, passengers near
+the board of a station the service calls at (plain wording). REQUESTED events are never announced. `/railwaylink announce on|off` (server admin) or the server config
 `publicAnnouncements` (default off). Wording and recipients are pure and unit-tested (`NoticesTest`); chat delivery itself is not
 exercised in-world.
