@@ -40,6 +40,9 @@ public final class TwoOperatorFixture {
     Siding alphaSiding, betaSiding;
     Route alphaRoute, betaRoute;
 
+    /** Client walkthrough only: hand over once the stations exist, without waiting for depots (MTR depot generation does not finish in the client run). */
+    static volatile boolean readyWithStationsOnly;
+
     private TwoOperatorFixture(Simulator sim) {
         this.sim = sim;
         int n = instances++;
@@ -171,6 +174,7 @@ public final class TwoOperatorFixture {
                     return;
                 }
             }
+            if (readyWithStationsOnly && n >= 2) { ready.accept(this); return; }
             if (n > 25) { h.fail("depots did not reach SUCCESSFUL with scheduled departures"); return; }
             poll(h, ready, n + 1);
         });

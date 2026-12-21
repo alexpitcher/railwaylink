@@ -194,7 +194,7 @@ public final class BindWalkthrough {
         if (mc().player == null || mc().getSingleplayerServer() == null) return;
         if (!queued) {
             queued = true;
-            server(() -> TwoOperatorFixture.build(serverStage(), f -> fixture = f));
+            server(() -> { TwoOperatorFixture.readyWithStationsOnly = true; TwoOperatorFixture.build(serverStage(), f -> fixture = f); });
             script();
         }
         Job j = JOBS.peek();
