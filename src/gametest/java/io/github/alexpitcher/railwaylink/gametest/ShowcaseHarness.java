@@ -908,7 +908,13 @@ public final class ShowcaseHarness {
         else LOG.info("studio: '{}' drawn with no error", label);
     }
 
-    private static void shoot1(String name) { grab(name); }
+    private static void shoot1(String name) {
+        job(40, () -> {
+            var s = mc().screen;
+            LOG.info("studio shot {}: screen={} level={}", name, s == null ? "none" : s.getClass().getSimpleName(), mc().level != null);
+            grab(name);
+        });
+    }
 
     private static io.github.alexpitcher.railwaylink.block.ConsoleDesk consoleDesk;
     private static String markerKey = "", markerResult = "";
