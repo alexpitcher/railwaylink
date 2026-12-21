@@ -224,6 +224,15 @@ public final class MtrNetwork {
         }).orElse(List.of());
     }
 
+    /** Every station's area in a dimension, for picking the station a block stands in. */
+    public static List<io.github.alexpitcher.railwaylink.core.bind.StationPick.Area> stationAreas(String dimension) {
+        return query(dimension, sim -> {
+            List<io.github.alexpitcher.railwaylink.core.bind.StationPick.Area> out = new ArrayList<>();
+            for (var st : sim.stations) out.add(new io.github.alexpitcher.railwaylink.core.bind.StationPick.Area(st.getId(), st.getName(), (int) st.getMinX(), (int) st.getMinZ(), (int) st.getMaxX(), (int) st.getMaxZ()));
+            return out;
+        }).orElse(List.of());
+    }
+
     /** Ids of the stations whose area, grown by {@code margin} blocks, contains the block column (x, z): a crossing "inside or next to" a station. */
     public static List<Long> stationsNear(String dimension, int x, int z, int margin) {
         return query(dimension, sim -> {
