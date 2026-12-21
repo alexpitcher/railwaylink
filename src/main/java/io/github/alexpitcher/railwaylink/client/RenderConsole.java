@@ -327,7 +327,11 @@ public final class RenderConsole implements BlockEntityRenderer<ConsoleDesk> {
             }
         } else if (kind.equals("s")) {
             p.label(22, 96, 596, "Station", 2.4F, WHITE);
-            p.label(22, 128, 596, "Its dwell time and platforms are managed in the Railway Administration screen.", 1.8F, FAINT);
+            p.label(22, 128, 596, sel.getInt("bound") + " listed departure" + (sel.getInt("bound") == 1 ? "" : "s") + " end here", 1.9F, FAINT);
+            var here = sel.getList("here", Tag.TAG_STRING);
+            for (int i = 0; i < here.size(); i++) p.label(22, 160 + i * 26, 596, here.getString(i), 1.9F, WHITE);
+            if (here.isEmpty()) p.label(22, 160, 596, "No train of yours is here or arriving.", 1.9F, FAINT);
+            p.label(22, 268, 596, "Dwell time and platforms are set in the Railway Administration screen.", 1.5F, FAINT);
         }
         p.rect(22, 292, 596, 1, LINE);
         if (!notice.isEmpty()) p.label(22, 314, 596, notice, 2, AMBER);

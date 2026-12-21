@@ -12,6 +12,7 @@ import io.github.alexpitcher.railwaylink.network.DashboardNet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.StringTag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.network.PacketDistributor;
 
@@ -407,7 +408,19 @@ public final class RailwayConsole implements ConsoleProvider {
                 for (var e : v.getCompound("map").getList("pins", 10)) {
                     var d = (CompoundTag) e;
                     if (!d.getString("key").equals(selected)) continue;
-                    out.putString("title", d.getString("name"));
+                    String nm = d.getString("name");
+                    out.putString("title", nm);
+                    // what MTR shows is happening at this station right now: this company's trains stopped here or heading here, and its departures bound here
+                    var here = new ListTag();
+                    for (var e2 : v.getList("trains", 10)) {
+                        var tr = (CompoundTag) e2;
+                        if (here.size() < 4 && (tr.getString("at").equals(nm) || tr.getString("next").equals(nm)))
+                            here.add(StringTag.valueOf((tr.getString("route").isEmpty() ? "Train" : tr.getString("route")) + (tr.getString("at").equals(nm) ? "  /  at the platform" : "  /  arriving")));
+                    }
+                    out.put("here", here);
+                    int bound = 0;
+                    for (var e2 : v.getList("deps", 10)) if (((CompoundTag) e2).getString("to").equals(nm)) bound++;
+                    out.putInt("bound", bound);
                     return out;
                 }
                 out.putBoolean("gone", true);
