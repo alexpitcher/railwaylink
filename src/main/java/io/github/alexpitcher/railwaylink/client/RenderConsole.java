@@ -207,11 +207,12 @@ public final class RenderConsole implements BlockEntityRenderer<ConsoleDesk> {
     }
 
     /** Text on a dark tag so it stays readable over lines and markers. */
-    private static void tag(Page p, int x, int y, String text, float scale, int color, int bg) {
+    private static int[] tag(Page p, int x, int y, String text, float scale, int color, int bg) {
         var font = Minecraft.getInstance().font;
         int w = (int) (font.width(DisplayPlane.signage(text)) * scale) + 8;
         p.rect(x, y - (int) (7 * scale), w, (int) (14 * scale) + 2, bg);
         p.label(x + 4, y, w, text, scale, color);
+        return new int[] {x, y - (int) (7 * scale), w, (int) (14 * scale) + 2};   // the box drawn, so a place's name can be clicked as well as its marker
     }
 
     private static void button(Page p, int x, int y, int w, String label, String op, String arg, boolean on) {
@@ -251,8 +252,10 @@ public final class RenderConsole implements BlockEntityRenderer<ConsoleDesk> {
             p.rect(px - 6, py - 6, 13, 13, depot ? AMBER : WHITE);
             if (depot) p.rect(px - 2, py - 2, 5, 5, INK);   // a depot is a hollow marker, a station a solid one
             if (chosen) ring(p, px, py, 13, CYAN);
-            tag(p, Math.min(px + 14, x0 + mw - 150), py, pin.getString("name"), 1.5F, chosen ? CYAN : depot ? AMBER : WHITE, 0xcc091219);
+            int[] box = tag(p, Math.min(px + 14, x0 + mw - 150), py, pin.getString("name"), 1.5F, chosen ? CYAN : depot ? AMBER : WHITE, 0xcc091219);
             p.actions.add(new Action(px - 12, py - 12, 25, 25, "select", pin.getString("key")));
+            // a train standing at a stop covers the marker, which is the normal case: the name beside it is a second, larger way to pick the place
+            p.actions.add(new Action(box[0], box[1], box[2], box[3], "select", pin.getString("key")));
         }
         for (var t : live) {   // MTR's own position of each running train, redrawn every update; nothing is interpolated or invented
             var tr = (CompoundTag) t;

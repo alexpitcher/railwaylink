@@ -59,6 +59,8 @@ public class RebindGameTests {
 
             var wsRel = new BlockPos(1, 2, 1); var bdRel = new BlockPos(5, 2, 1);
             h.setBlock(wsRel, Content.RAILWAY_WORKSTATION.get()); h.setBlock(bdRel, Content.STATION_BOARD.get());
+            // a look from above must reach the workstation, not a block the world put on top of it (the terrain here depends on the fixture's position)
+            for (var top : new BlockPos[] {wsRel, bdRel}) for (int up = 1; up <= 3; up++) h.setBlock(top.above(up), net.minecraft.world.level.block.Blocks.AIR);
             var wsAbs = h.absolutePos(wsRel); var bdAbs = h.absolutePos(bdRel);
             var ws = (WorkstationBlockEntity) level.getBlockEntity(wsAbs);
             var board = (StationBoardBlockEntity) level.getBlockEntity(bdAbs);

@@ -91,6 +91,37 @@ public final class ConsoleClient {
 
     public static void showcaseUnfocus() { MC.setScreen(null); }
 
+    /**
+     * Showcase/test seam: aims the real mouse at a marker on the focused screen. Sweeps every pixel of the window through the same ray-to-page mapping a real click
+     * uses, counts the pixels where that marker (not something drawn over it) would be the click's first match, then clicks the middle of them with the real handler.
+     * Returns "px WxH" of the clickable area on the real screen, or a reason it could not be clicked.
+     */
+    public static String showcaseClickMarker(String op, String arg) {
+        if (seat == null || pages == null || FOCUS.index() < 0 || !(MC.screen instanceof Pointer p)
+                || !(MC.level.getBlockEntity(seat.anchor()) instanceof ConsoleDesk desk)) return "not focused";
+        var actions = pages.monitors().get(FOCUS.index()).actions();
+        int n = 0, x0 = Integer.MAX_VALUE, x1 = -1, y0 = Integer.MAX_VALUE, y1 = -1;
+        long sx = 0, sy = 0;
+        var hits = new java.util.ArrayList<int[]>();
+        var cam = MC.gameRenderer.getMainCamera().getPosition();
+        for (int y = 0; y < p.height; y++) for (int x = 0; x < p.width; x++) {
+            var hit = FOCUS.cursor(desk.layout(), cam, x, y, p.width, p.height);
+            if (hit == null) continue;
+            for (var a : actions) {
+                if (!a.contains(hit.x() * 640, hit.y() * 400)) continue;
+                if (a.op().equals(op) && a.arg().equals(arg)) { n++; sx += x; sy += y; hits.add(new int[] {x, y}); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+                break;
+            }
+        }
+        if (n == 0) return "no clickable pixel";
+        // the hit area can be in pieces (a marker and its name), so click the real hit pixel nearest the middle, never the average, which may fall between them
+        double mx = sx / (double) n, my = sy / (double) n;
+        int[] best = hits.get(0);
+        for (var h : hits) if (Math.hypot(h[0] - mx, h[1] - my) < Math.hypot(best[0] - mx, best[1] - my)) best = h;
+        p.mouseClicked(best[0], best[1], 0);
+        return n + " px, " + (x1 - x0 + 1) + "x" + (y1 - y0 + 1) + " gui px";
+    }
+
     public static boolean interact() {
         if (seat == null || pages == null || !(MC.level.getBlockEntity(seat.anchor()) instanceof ConsoleDesk desk)) return false;
         int i = desk.layout().target(MC.player.getEyePosition(), MC.player.getLookAngle());
