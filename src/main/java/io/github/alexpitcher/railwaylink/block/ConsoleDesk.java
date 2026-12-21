@@ -110,6 +110,9 @@ public final class ConsoleDesk extends BlockEntity implements ConsoleProvider.St
         if (owns(player)) session.tick(player);
     }
 
+    /** The selection of the seated operator's session (test seam). */
+    public String selectionOf(ServerPlayer player) { return session instanceof io.github.alexpitcher.railwaylink.console.RailwayConsole r ? r.selection() : ""; }
+
     public void handle(ServerPlayer player, int mount, String action, String arg) {
         if (owns(player) && seat.getId() == mount && player.isAlive()) session.handle(player, action, arg);
     }

@@ -126,6 +126,9 @@ public final class RailwayConsole implements ConsoleProvider {
     }
 
     /** A raw departure key (three fields, from older callers) is a departure; everything else carries its kind. */
+    /** What is selected now, as the key the client sent (test seam). */
+    public String selection() { return selected; }
+
     private void select(String arg) {
         String a = arg == null ? "" : arg;
         if (a.length() > 2 && a.charAt(1) == ':' && "dtps".indexOf(a.charAt(0)) >= 0) selected = a;
@@ -335,8 +338,8 @@ public final class RailwayConsole implements ConsoleProvider {
         t.putInt("trainPage", Math.max(0, Math.min(trainPage, Math.max(0, (trains.size() - 1) / ROWS))));
         depPage = t.getInt("depPage"); trainPage = t.getInt("trainPage");
         t.putString("selected", selected);
+        t.put("map", map(snap, scope, liveTrains, zoom, panX, panZ));   // before the selection: a station is described from its pin on the map
         t.put("sel", describe(t, shownNow));
-        t.put("map", map(snap, scope, liveTrains, zoom, panX, panZ));
         t.putString("confirmTrain", confirmTrain);
         ListTag events = new ListTag();
         for (JsonElement ee : arr(snap, "events")) {

@@ -134,4 +134,70 @@ public class ControlDeskGameTests {
             h.succeed();
         });
     }
+    @GameTest(template = "empty", batch = "control-desk", timeoutTicks = 800_000)
+    public static void aStationPickedOnTheMapShowsItsOwnDetail(GameTestHelper h) {
+        TwoOperatorFixture.build(h, f -> {
+            var level = h.getLevel();
+            var admin = level.getServer().createCommandSourceStack();
+            var alice = FakePlayerFactory.get(level, new GameProfile(UUID.nameUUIDFromBytes("desk-dora".getBytes()), "desk_dora"));
+            String opa = "dkd" + f.suffixDigits();
+            for (String cmd : new String[] {"railwaylink operator create " + opa + " Desk Rail", "railwaylink operator assign " + opa + " station \"" + f.stationA + "\""}) {
+                if (!run(h, admin, cmd).ok()) { h.fail("setup failed: " + cmd); return; }
+            }
+            ServerState.operators().setMember("test", opa, alice.getUUID(), Role.DISPATCHER, 0);
+            var desk = RailwayConsole.standalone("045", opa);
+            var pins = desk.view(alice).getCompound("map").getList("pins", 10);
+            String key = "";
+            for (int i = 0; i < pins.size(); i++) if (pins.getCompound(i).getString("key").startsWith("s:")) key = pins.getCompound(i).getString("key");
+            if (key.isEmpty()) { h.fail("the company's station is a pin on the map: " + pins); return; }
+            desk.handle(alice, "select", key);
+            var sel = desk.view(alice).getCompound("sel");
+            if (!sel.getString("kind").equals("s") || sel.getBoolean("gone")) { h.fail("a picked station is the selection: " + sel); return; }
+            if (!sel.getString("title").equals(f.stationA)) { h.fail("the selection names the station picked: " + sel); return; }
+            if (!sel.contains("here") || !sel.contains("bound")) { h.fail("the station detail carries its trains and departures: " + sel); return; }
+            h.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", batch = "control-desk", timeoutTicks = 800_000)
+    public static void deskAuthorityFollowsMembershipAndTwoCompaniesDoNotLeak(GameTestHelper h) {
+        TwoOperatorFixture.build(h, f -> {
+            var level = h.getLevel();
+            var admin = level.getServer().createCommandSourceStack();
+            var alice = FakePlayerFactory.get(level, new GameProfile(UUID.nameUUIDFromBytes("desk-erin".getBytes()), "desk_erin"));
+            var bob = FakePlayerFactory.get(level, new GameProfile(UUID.nameUUIDFromBytes("desk-finn".getBytes()), "desk_finn"));
+            String opa = "dke" + f.suffixDigits(), opb = "dkf" + f.suffixDigits();
+            for (String cmd : new String[] {"railwaylink operator create " + opa + " Alpha Rail", "railwaylink operator assign " + opa + " depot \"" + f.alphaDepot + "\"",
+                    "railwaylink operator create " + opb + " Beta Rail", "railwaylink operator assign " + opb + " depot \"" + f.betaDepot + "\""}) {
+                if (!run(h, admin, cmd).ok()) { h.fail("setup failed: " + cmd); return; }
+            }
+            var reg = ServerState.operators();
+            reg.setMember("test", opa, alice.getUUID(), Role.DISPATCHER, 0);
+            reg.setMember("test", opb, bob.getUUID(), Role.DISPATCHER, 0);
+            String uidA = reg.get(opa).get().uid();
+            if (!RailwayConsole.mayUse(alice.getUUID(), false, opa, uidA)) { h.fail("a member may use their company's desk"); return; }
+            if (RailwayConsole.mayUse(bob.getUUID(), false, opa, uidA)) { h.fail("a member of another company may not"); return; }
+            if (!RailwayConsole.mayUse(bob.getUUID(), true, opa, uidA)) { h.fail("a server admin may"); return; }
+            if (RailwayConsole.mayUse(alice.getUUID(), false, opa, "some-other-company-uid")) { h.fail("a desk bound to a company that was deleted and recreated is dead"); return; }
+            var deskA = RailwayConsole.standalone("045", opa);
+            var deskB = RailwayConsole.standalone("045", opb);
+            var pinsA = deskA.view(alice).getCompound("map").getList("pins", 10);
+            var pinsB = deskB.view(bob).getCompound("map").getList("pins", 10);
+            if (pinsA.isEmpty() || pinsB.isEmpty()) { h.fail("each company sees its own depot"); return; }
+            String keyA = pinsA.getCompound(0).getString("key"), keyB = pinsB.getCompound(0).getString("key");
+            if (keyA.equals(keyB)) { h.fail("two companies' depots are different pins"); return; }
+            for (int i = 0; i < pinsB.size(); i++) if (pinsB.getCompound(i).getString("key").equals(keyA)) { h.fail("company B must not see company A's depot"); return; }
+            deskB.handle(bob, "select", keyA);   // B aims at A's depot: it must not become B's selection or show A's data
+            var leaked = deskB.view(bob).getCompound("sel");
+            if (!leaked.getBoolean("gone") && !leaked.getString("title").isEmpty()) { h.fail("a desk must not describe another company's depot: " + leaked); return; }
+            deskA.handle(alice, "select", keyA);
+            if (!deskB.view(bob).getString("selected").isEmpty() && deskB.view(bob).getString("selected").equals(keyA) && !deskB.view(bob).getCompound("sel").getBoolean("gone")) { h.fail("A's selection must not move B's desk"); return; }
+            // a removed member loses the desk at once
+            reg.removeMember("test", opa, alice.getUUID(), 0);
+            if (RailwayConsole.mayUse(alice.getUUID(), false, opa, uidA)) { h.fail("a removed member may no longer use the desk"); return; }
+            deskA.handle(alice, "mzoom+", "");
+            if (deskA.view(alice).getCompound("map").getInt("zoom") != 0) { h.fail("a removed member's clicks change nothing"); return; }
+            h.succeed();
+        });
+    }
 }

@@ -815,6 +815,32 @@ public final class ShowcaseHarness {
         job(2, () -> io.github.alexpitcher.railwaylink.client.ConsoleClient.showcaseFocus(1));
         job(60, () -> {});
         shoot("10e_console_map_train");
+        // a real aimed click on each kind of marker: the ray-to-page mapping must leave a usable target, and the click must make it the selection
+        for (String[] m : new String[][] {{"s", "station"}, {"p", "depot"}, {"t", "train"}}) {
+            job(5, () -> server(() -> {
+                var player = mc().getSingleplayerServer().getPlayerList().getPlayers().get(0);
+                var view = io.github.alexpitcher.railwaylink.console.RailwayConsole.preview(new Viewer(player.getUUID(), "owner", true, fixture.sim.dimension, "blue-line"), "045");
+                markerKey = "";
+                var pins = view.getCompound("map").getList(m[0].equals("t") ? "trains" : "pins", 10);
+                for (int i = 0; i < pins.size(); i++) { var k = pins.getCompound(i).getString("key"); if (k.startsWith(m[0] + ":")) { markerKey = k; break; } }
+            }));
+            job(2, () -> {
+                if (markerKey.isEmpty()) { LOG.info("console click: no {} marker in this fixture", m[1]); markerResult = "none"; return; }
+                markerResult = io.github.alexpitcher.railwaylink.client.ConsoleClient.showcaseClickMarker("select", markerKey);
+                LOG.info("console click: {} marker {} -> {}", m[1], markerKey, markerResult);
+                if (!markerResult.contains("gui px")) failure = failure == null ? "console click: the " + m[1] + " marker cannot be clicked on the real screen (" + markerResult + ")" : failure;
+                else { int w = Integer.parseInt(markerResult.substring(markerResult.indexOf(", ") + 2, markerResult.indexOf("x"))); if (w < 6) failure = failure == null ? "console click: the " + m[1] + " marker is only " + markerResult + " on the real screen" : failure; }
+            });
+            job(40, () -> {});
+            job(2, () -> server(() -> {
+                var player = mc().getSingleplayerServer().getPlayerList().getPlayers().get(0);
+                if (markerKey.isEmpty() || player.getVehicle() == null) return;
+                var chosen = consoleDesk.selectionOf(player);
+                if (!markerKey.equals(chosen)) failure = failure == null ? "console click: clicking the " + m[1] + " marker selected '" + chosen + "', not " + markerKey : failure;
+                else LOG.info("console click: {} marker selected by a real click", m[1]);
+            }));
+            shoot("10g_console_click_" + m[1]);
+        }
         // zoomed in once: the same selection stays ringed, places outside the window drop out
         job(5, () -> server(() -> {
             var player = mc().getSingleplayerServer().getPlayerList().getPlayers().get(0);
@@ -832,6 +858,7 @@ public final class ShowcaseHarness {
     }
 
     private static io.github.alexpitcher.railwaylink.block.ConsoleDesk consoleDesk;
+    private static String markerKey = "", markerResult = "";
 
     @SubscribeEvent
     public static void onTick(TickEvent.ClientTickEvent e) {
