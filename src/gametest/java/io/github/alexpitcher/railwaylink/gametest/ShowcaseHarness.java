@@ -597,6 +597,15 @@ public final class ShowcaseHarness {
     }
 
     private static void script() {
+        if ("studio".equals(System.getProperty("railwaylink.showcase.only"))) {
+            // Short loop for Studio work: build the railway, then only the Studio steps.
+            job(60, () -> { mc().options.pauseOnLostFocus = false; server(() -> TwoOperatorFixture.build(stage(), f -> fixture = f)); });
+            until(20, () -> fixture != null || failure != null);
+            job(100, () -> {});
+            studioSteps();
+            finish();
+            return;
+        }
         job(60, () -> {
             server(() -> { ADMIN = mc().getSingleplayerServer().getPlayerList().getPlayers().get(0).blockPosition().relative(net.minecraft.core.Direction.EAST, 2); level().setBlockAndUpdate(ADMIN, Content.RAILWAY_ADMIN.get().defaultBlockState()); });
             mc().options.pauseOnLostFocus = false;
@@ -851,27 +860,11 @@ public final class ShowcaseHarness {
         shoot("10f_console_map_zoomed");
         job(2, () -> io.github.alexpitcher.railwaylink.client.ConsoleClient.showcaseUnfocus());
         job(30, () -> {});
-        job(2, ShowcaseHarness::openStudio);
-        job(60, () -> {});
-        job(2, () -> studioCheckDrawn("first"));
-        job(20, () -> {});
-        shoot1("13_studio_first_vehicle");
-        job(2, () -> studioShow("378", "13b_studio_class_378"));
-        job(60, () -> {});
-        job(2, () -> studioCheckDrawn("378"));
-        job(20, () -> {});
-        shoot1("13b_studio_class_378");
-        job(2, () -> studioShow("350", "13c_studio_class_350"));
-        job(60, () -> {});
-        job(2, () -> studioCheckDrawn("350"));
-        job(2, () -> { var s = studio(); if (s != null) s.showCars(3); });
-        job(60, () -> {});
-        job(2, () -> studioCheckDrawn("350 three cars"));
-        job(20, () -> {});
-        shoot1("13d_studio_class_350_three_cars");
-        job(2, () -> mc().screen.onClose());
-        job(10, () -> {});
-        job(2, () -> { if (mc().screen != null) failure = failure == null ? "studio: Esc did not return to the previous screen" : failure; else LOG.info("studio: closed cleanly"); });
+        studioSteps();
+        finish();
+    }
+
+    private static void finish() {
         job(20, () -> {
             if (failure == null && !layoutProblems.isEmpty()) failure = "layout: " + layoutProblems.size() + " problem(s): " + String.join(" | ", layoutProblems);
             try { java.nio.file.Files.writeString(mc().gameDirectory.toPath().resolve("screenshots/DONE.txt"), failure == null ? "ok" : failure); } catch (java.io.IOException ignored) { }
@@ -879,37 +872,144 @@ public final class ShowcaseHarness {
         });
     }
 
-    /** Rolling Stock Studio (#227 spike): opens the viewer for the fixture's siding and lists every installed vehicle to the run's screenshots folder. */
-    private static void openStudio() {
-        if (fixture == null || fixture.alphaSiding == null) { failure = "studio: the showcase world has no siding to open the viewer for"; return; }
-        mc().setScreen(new StudioScreen(null, fixture.alphaSiding.getTransportMode()));
+    /** Rolling Stock Studio (#227 spike), driven the way a player would: MTR's siding screen, the Studio button, mouse and Esc. */
+    private static void studioSteps() {
+        job(2, ShowcaseHarness::openSidingScreen);
+        job(20, () -> {});
+        shoot1("12_siding_screen_with_studio_button");
+        job(2, ShowcaseHarness::clickStudioButton);
+        studioLook("opened_from_siding", "13_studio_from_siding");
+        job(2, () -> studioShow("378"));
+        job(2, () -> { var s = studio(); if (s != null) s.showCars(3); });
+        studioLook("378 three cars", "13b_studio_class_378");
+        job(2, ShowcaseHarness::dragAndZoom);
+        job(20, () -> {});
+        shoot1("13c_studio_class_378_orbited_zoomed");
+        job(2, () -> { var s = studio(); if (s != null) s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_R, 0, 0); });
+        job(2, () -> studioShow("350"));
+        job(2, () -> { var s = studio(); if (s != null) s.showCars(6); });
+        studioLook("350 six cars", "13d_studio_class_350_six_cars");
+        job(2, () -> studioShow("SP1900"));
+        job(2, () -> { var s = studio(); if (s != null) s.showCars(1); });
+        studioLook("bundled one car", "13e_studio_bundled_one_car");
+        record();
+        job(2, () -> { if (mc().screen != null) mc().screen.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE, 0, 0); });
+        job(10, () -> {
+            if (failure != null) return;
+            if (mc().screen != sidingScreen) failure = "studio: Esc did not return to the siding screen, got " + mc().screen;
+            else LOG.info("studio: Esc returned to the siding screen");
+        });
+        job(2, () -> mc().setScreen(null));
+    }
+
+    /** A short walk-through saved as numbered frames (rec_000.png ...), one every two ticks, for a video of the Studio in motion. */
+    private static void record() {
+        job(2, () -> studioShow("350"));
+        job(2, () -> { var s = studio(); if (s != null) { s.showCars(3); s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_R, 0, 0); } });
+        job(40, () -> {});
+        for (int i = 0; i < 110; i++) {
+            final int frame = i;
+            job(2, () -> {
+                var s = studio();
+                if (s == null) return;
+                double x = s.width / 2.0, y = s.height / 2.0;
+                if (frame == 0) studioShow("378");
+                if (frame >= 18 && frame < 50) {
+                    s.mouseClicked(x, y, 0);
+                    s.mouseDragged(x + 4, y, 0, 4, frame < 34 ? -0.6 : 0.6);
+                    s.mouseReleased(x + 4, y, 0);
+                }
+                if (frame >= 50 && frame < 60) s.mouseScrolled(x, y, 0.8);
+                if (frame == 70) s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_R, 0, 0);
+                if (frame == 78) s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT, 0, 0);
+                if (frame == 96) s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_EQUAL, 0, 0);
+                grab(String.format("rec_%03d", frame));
+            });
+        }
+    }
+
+    private static net.minecraft.client.gui.screens.Screen sidingScreen;
+    private static com.mojang.blaze3d.platform.NativeImage emptyStage;
+
+    /**
+     * No exception is not proof of a picture. Photograph the stage with the cars hidden, then shown: they must differ over a
+     * real share of the screen, or the train is not being drawn.
+     */
+    private static void studioLook(String label, String shot) {
+        job(40, () -> { var s = studio(); if (s != null) s.holdStill(false); });
+        job(30, () -> { if (studio() != null) emptyStage = Screenshot.takeScreenshot(mc().getMainRenderTarget()); });
+        job(2, () -> { var s = studio(); if (s != null) s.holdStill(true); });
+        job(30, () -> studioCheckTrain(label));
+        shoot1(shot);
+    }
+
+    private static void studioCheckTrain(String label) {
         var s = studio();
-        if (s == null) { failure = "studio: the viewer did not open"; return; }
+        if (s == null || emptyStage == null) { failure = failure == null ? "studio: the viewer is not open (" + label + ")" : failure; return; }
+        if (!s.renderError().isEmpty()) { failure = failure == null ? "studio: the preview failed (" + label + "): " + s.renderError() : failure; return; }
+        try (var image = Screenshot.takeScreenshot(mc().getMainRenderTarget()); var before = emptyStage) {
+            int changed = 0, total = 0;
+            for (int y = image.getHeight() / 5; y < image.getHeight() * 4 / 5; y += 2) {
+                for (int x = 0; x < image.getWidth(); x += 2) {
+                    total++;
+                    if (image.getPixelRGBA(x, y) != before.getPixelRGBA(x, y)) changed++;
+                }
+            }
+            emptyStage = null;
+            int permille = changed * 1000 / Math.max(1, total);
+            LOG.info("studio: the train in '{}' covers {} per mille of the view", label, permille);
+            if (permille < 8) failure = failure == null ? "studio: no train visible (" + label + "), only " + permille + " per mille changed" : failure;
+        }
+    }
+
+    private static void openSidingScreen() {
+        if (fixture == null || fixture.alphaSiding == null) { failure = "studio: the showcase world has no siding"; return; }
+        sidingScreen = new org.mtr.mod.screen.SidingScreen(fixture.alphaSiding, fixture.alphaSiding.getTransportMode(), null);
+        mc().setScreen(sidingScreen);
+    }
+
+    private static void clickStudioButton() {
+        for (var child : mc().screen.children()) {
+            if (child instanceof net.minecraft.client.gui.components.Button b && b.getMessage().getString().equals("Studio")) {
+                mc().screen.mouseClicked(b.getX() + b.getWidth() / 2.0, b.getY() + b.getHeight() / 2.0, 0);
+                if (studio() == null) failure = "studio: clicking the Studio button did not open the viewer";
+                else listFamilies();
+                return;
+            }
+        }
+        failure = "studio: MTR's siding screen has no Studio button";
+    }
+
+    private static void dragAndZoom() {
+        var s = studio();
+        if (s == null) return;
+        double x = s.width / 2.0, y = s.height / 2.0;
+        s.mouseClicked(x, y, 0);
+        s.mouseDragged(x + 90, y + 20, 0, 90, -30);
+        s.mouseReleased(x + 90, y + 20, 0);
+        for (int i = 0; i < 6; i++) s.mouseScrolled(x, y, 1);
+    }
+
+    private static void listFamilies() {
+        var s = studio();
         try {
             java.nio.file.Files.createDirectories(mc().gameDirectory.toPath().resolve("screenshots"));
-            java.nio.file.Files.writeString(mc().gameDirectory.toPath().resolve("screenshots/studio-vehicles.txt"), String.join("\n", s.vehicleNames()) + "\n");
-        } catch (java.io.IOException e) { LOG.warn("studio: could not list vehicles", e); }
-        LOG.info("studio: opened with {} installed vehicles", s.vehicleNames().size());
+            java.nio.file.Files.writeString(mc().gameDirectory.toPath().resolve("screenshots/studio-families.txt"), String.join("\n", s.familyNames()) + "\n");
+        } catch (java.io.IOException e) { LOG.warn("studio: could not list train families", e); }
+        LOG.info("studio: opened with {} train families", s.familyNames().size());
     }
 
     private static StudioScreen studio() { return mc().screen instanceof StudioScreen s ? s : null; }
 
-    private static void studioShow(String text, String shot) {
+    private static void studioShow(String text) {
         var s = studio();
         if (s == null) { failure = failure == null ? "studio: the viewer is not open" : failure; return; }
-        if (!s.selectMatching(text)) failure = failure == null ? "studio: no installed vehicle matches '" + text + "' (is its resource pack loaded?)" : failure;
-        else LOG.info("studio: showing a vehicle matching '{}' ({})", text, shot);
-    }
-
-    private static void studioCheckDrawn(String label) {
-        var s = studio();
-        if (s == null) { failure = failure == null ? "studio: the viewer is not open (" + label + ")" : failure; return; }
-        if (!s.renderError().isEmpty()) failure = failure == null ? "studio: the 3D preview failed (" + label + "): " + s.renderError() : failure;
-        else LOG.info("studio: '{}' drawn with no error", label);
+        if (!s.selectMatching(text)) failure = failure == null ? "studio: no train family matches '" + text + "' (is its resource pack loaded?)" : failure;
+        else LOG.info("studio: showing a train matching '{}'", text);
     }
 
     private static void shoot1(String name) {
-        job(40, () -> {
+        job(10, () -> {
             var s = mc().screen;
             LOG.info("studio shot {}: screen={} level={}", name, s == null ? "none" : s.getClass().getSimpleName(), mc().level != null);
             grab(name);

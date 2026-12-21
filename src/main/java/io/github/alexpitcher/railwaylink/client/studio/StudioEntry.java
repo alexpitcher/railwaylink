@@ -8,6 +8,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ScreenEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.ModList;
 import net.minecraftforge.fml.common.Mod;
 import org.mtr.core.data.Siding;
 import org.mtr.mod.screen.SavedRailScreenBase;
@@ -21,11 +22,15 @@ public final class StudioEntry {
     @SubscribeEvent
     public static void sidingScreen(ScreenEvent.Init.Post event) {
         Screen screen = event.getScreen();
-        if (!(screen instanceof SidingScreen)) return;
+        if (!(screen instanceof SidingScreen) || !ModList.get().isLoaded("ponder")) return;
         Siding siding = sidingOf(screen);
         if (siding == null) return;
-        Button studio = Button.builder(Component.literal("Studio"), b -> Minecraft.getInstance().setScreen(new StudioScreen(screen, siding.getTransportMode())))
-                .bounds(screen.width - 92, 6, 84, 20)
+        // Top edge: MTR's siding number field starts 20 pixels down.
+        Button studio = Button.builder(Component.literal("Studio"), b -> {
+                    var cars = siding.getVehicleCars().stream().map(car -> car.getVehicleId()).toList();
+                    Minecraft.getInstance().setScreen(new StudioScreen(screen, siding.getTransportMode(), cars));
+                })
+                .bounds(screen.width - 68, 0, 64, 18)
                 .build();
         event.addListener(studio);
     }

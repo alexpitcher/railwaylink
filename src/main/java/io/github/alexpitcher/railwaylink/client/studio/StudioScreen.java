@@ -1,119 +1,85 @@
 package io.github.alexpitcher.railwaylink.client.studio;
 
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.VertexSorting;
 import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.EnumSet;
+import java.util.Collections;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
+import java.util.TreeMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
-import org.joml.Matrix4f;
-import org.lwjgl.opengl.GL11;
+import net.minecraft.sounds.SoundEvents;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.lwjgl.glfw.GLFW;
+import org.lwjgl.opengl.GL11;
 import org.mtr.core.data.TransportMode;
-import org.mtr.mapping.mapper.GraphicsHolder;
 import org.mtr.mod.client.CustomResourceLoader;
-import org.mtr.mod.resource.OptimizedModelWrapper;
-import org.mtr.mod.resource.PartCondition;
-import org.mtr.mod.resource.RailResource;
 import org.mtr.mod.resource.VehicleResource;
-import org.mtr.mod.resource.VehicleResourceCache;
 
 /**
- * Read-only 3D viewer for installed MTR stock. Draws the vehicles with MTR's own optimized model renderer on MTR's default
- * 3D rail, with a camera that orbits, zooms and can show several cars. It never spawns, changes or saves anything, and Esc
- * returns to the screen it was opened from.
+ * Rolling Stock Studio: a read-only showroom for installed stock. A formation stands on a model-railway diorama (a Ponder
+ * scene) under a golden-hour sky; drag to orbit, right-drag to pan, scroll to zoom, browse train families and change the
+ * number of cars. It never spawns, changes or saves anything, and Esc returns to the screen it was opened from.
  */
 public final class StudioScreen extends Screen {
     private static final Logger LOG = LogManager.getLogger("RailwayLinkStudio");
-    private static final float FOV = (float) Math.toRadians(40);
     private static final int MAX_CARS = 12;
-    private static final float MIN_DISTANCE = 3, MAX_DISTANCE = 600;
-    private static final long PAUSE_NANOS = 4_000_000_000L;
-    /** Car states that describe a parked car with its doors shut; on-route and door-open variants are left out. */
-    private static final Set<PartCondition> PARKED = EnumSet.of(PartCondition.NORMAL, PartCondition.AT_DEPOT, PartCondition.DOORS_CLOSED);
+    private static final float HOME_YAW = 38, HOME_PITCH = -27;
+    private static final long PAUSE_NANOS = 5_000_000_000L, ARRIVAL_NANOS = 900_000_000L;
+
+    private static final int CREAM = 0xFFFFF3DF, MUTED = 0xFFD8C2C0, AMBER = 0xFFF4B860, DOCK = 0xE61E1730, DOCK_EDGE = 0x33FFF3DF;
+
+    private record Control(int x, int y, int size, Runnable action) {
+        boolean contains(double px, double py) {
+            return Math.hypot(px - x - size / 2.0, py - y - size / 2.0) <= size / 2.0;
+        }
+    }
 
     private final Screen previous;
-    private final List<VehicleResource> vehicles = new ArrayList<>();
-    private int index, cars = 1;
-    private float yaw = 0.6F, pitch = 0.25F, distance = 20;
-    private boolean dragging, autoOrbit = true;
-    private long lastNanos, pausedUntil;
-    private String renderError = "";
-    private Button autoButton;
+    private final List<StudioNames.Group<VehicleResource>> families = new ArrayList<>();
+    private final StudioPaint paint = new StudioPaint();
+    private final List<Control> controls = new ArrayList<>();
+    private final Map<StudioPaint.Icon, Float> hover = new EnumMap<>(StudioPaint.Icon.class);
 
-    public StudioScreen(Screen previous, TransportMode mode) {
+    private StudioStage stage;
+    private int index, cars = 3;
+    private float yaw = HOME_YAW, pitch = HOME_PITCH, zoom = 1, panX, panY;
+    private float shownYaw = HOME_YAW, shownPitch = HOME_PITCH, shownZoom = 1;
+    private int dragButton = -1;
+    private boolean autoOrbit = true;
+    private long lastNanos, pausedUntil, arrivedAt;
+    private String renderError = "";
+
+    public StudioScreen(Screen previous, TransportMode mode, List<String> currentCars) {
         super(Component.literal("Rolling Stock Studio"));
         this.previous = previous;
+        List<VehicleResource> vehicles = new ArrayList<>();
         CustomResourceLoader.iterateVehicles(mode, vehicles::add);
-        vehicles.sort(Comparator.comparing(v -> v.getName().getString()));
-        frame();
+        Map<String, StudioNames.Group<VehicleResource>> byName = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        String current = null;
+        for (VehicleResource vehicle : vehicles) {
+            StudioNames.Car car = StudioNames.parse(vehicle.getName().getString());
+            byName.computeIfAbsent(car.family(), f -> new StudioNames.Group<>(f, car.title(), car.variant(), new EnumMap<>(StudioNames.Role.class)))
+                    .cars().putIfAbsent(car.role(), vehicle);
+            if (!currentCars.isEmpty() && vehicle.getId().equals(currentCars.get(0))) current = car.family();
+        }
+        families.addAll(StudioNames.shareTrailers(new ArrayList<>(byName.values())));
+        if (current != null) {
+            cars = Math.min(MAX_CARS, currentCars.size());
+            for (int i = 0; i < families.size(); i++) if (families.get(i).family().equals(current)) index = i;
+        }
     }
 
     @Override
     protected void init() {
-        int y = height - 26;
-        addButton("< Prev", 10, y, 56, () -> step(-1));
-        addButton("Next >", 70, y, 56, () -> step(1));
-        addButton("Cars -", 134, y, 56, () -> setCars(cars - 1));
-        addButton("Cars +", 194, y, 56, () -> setCars(cars + 1));
-        addButton("Reset view", 258, y, 80, this::resetView);
-        autoButton = addButton(autoLabel(), 342, y, 90, this::toggleAuto);
-        addButton("Done", width - 66, y, 56, this::onClose);
+        if (stage == null) rebuild(true);
     }
 
-    @Override
-    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        long now = System.nanoTime();
-        float dt = lastNanos == 0 ? 0 : Math.min(0.1F, (now - lastNanos) / 1e9F);
-        lastNanos = now;
-        if (autoOrbit && !dragging && now > pausedUntil) yaw += dt * 0.3F;
-        g.fill(0, 0, width, height, 0xFF10151C);
-        if (!vehicles.isEmpty() && renderError.isEmpty()) drawScene(g);
-        super.render(g, mouseX, mouseY, partialTick);
-        drawLabels(g);
-    }
-
-    @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (super.mouseClicked(mouseX, mouseY, button)) return true;
-        if (button != 0) return false;
-        dragging = true;
-        touch();
-        return true;
-    }
-
-    @Override
-    public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        dragging = false;
-        touch();
-        return super.mouseReleased(mouseX, mouseY, button);
-    }
-
-    @Override
-    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-        if (button != 0) return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
-        yaw -= (float) dragX * 0.01F;
-        pitch = Math.max(-1.2F, Math.min(1.2F, pitch + (float) dragY * 0.01F));
-        touch();
-        return true;
-    }
-
-    @Override
-    public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
-        distance = (float) Math.max(MIN_DISTANCE, Math.min(MAX_DISTANCE, distance * (1 - delta * 0.1)));
-        touch();
-        return true;
-    }
-
-    /** The world keeps running behind the viewer; Minecraft would otherwise pause and save the single-player server. */
     @Override
     public boolean isPauseScreen() {
         return false;
@@ -124,161 +90,279 @@ public final class StudioScreen extends Screen {
         Minecraft.getInstance().setScreen(previous);
     }
 
-    /** Harness hook: the vehicle names in the order the viewer lists them. */
-    public List<String> vehicleNames() {
+    @Override
+    public void removed() {
+        paint.close();
+        stage = null;
+    }
+
+    @Override
+    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        long now = System.nanoTime();
+        float dt = lastNanos == 0 ? 0 : Math.min(0.1F, (now - lastNanos) / 1e9F);
+        lastNanos = now;
+        if (autoOrbit && dragButton < 0 && now > pausedUntil) yaw += dt * 4;
+        float follow = 1 - (float) Math.exp(-dt * 14);
+        shownYaw += (yaw - shownYaw) * follow;
+        shownPitch += (pitch - shownPitch) * follow;
+        shownZoom += (zoom - shownZoom) * follow;
+        float arrival = Math.min(1, (now - arrivedAt) / (float) ARRIVAL_NANOS);
+        float eased = 1 - (float) Math.pow(1 - arrival, 4);
+
+        var window = Minecraft.getInstance().getWindow();
+        float unit = 1F / (float) window.getGuiScale();
+        int w = window.getWidth(), h = window.getHeight();
+        float u = Math.max(0.72F, h / 1080F);
+
+        g.pose().pushPose();
+        g.pose().scale(unit, unit, 1);
+        drawSky(g, w, h);
+        g.pose().popPose();
+        g.flush();
+        RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+
+        if (stage != null && renderError.isEmpty()) drawStage(g, eased, partialTick);
+
+        g.pose().pushPose();
+        g.pose().scale(unit, unit, 1);
+        drawTitle(g, w, u, eased);
+        drawDock(g, w, h, u, mouseX / unit, mouseY / unit, dt);
+        g.pose().popPose();
+    }
+
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        double scale = Minecraft.getInstance().getWindow().getGuiScale();
+        if (button == 0) {
+            for (Control control : controls) {
+                if (control.contains(mouseX * scale, mouseY * scale)) {
+                    Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1));
+                    control.action().run();
+                    return true;
+                }
+            }
+        }
+        if (button > 1) return false;
+        dragButton = button;
+        touch();
+        return true;
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        dragButton = -1;
+        touch();
+        return true;
+    }
+
+    @Override
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+        if (dragButton == 0) {
+            yaw += (float) dragX * 0.45F;
+            pitch = Math.max(-62, Math.min(-6, pitch - (float) dragY * 0.25F));
+        } else if (dragButton == 1) {
+            panX += (float) dragX;
+            panY += (float) dragY;
+        }
+        touch();
+        return true;
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
+        zoom = (float) Math.max(0.5, Math.min(8, zoom * Math.pow(1.12, delta)));
+        touch();
+        return true;
+    }
+
+    @Override
+    public boolean keyPressed(int key, int scan, int modifiers) {
+        switch (key) {
+            case GLFW.GLFW_KEY_LEFT -> step(-1);
+            case GLFW.GLFW_KEY_RIGHT -> step(1);
+            case GLFW.GLFW_KEY_MINUS, GLFW.GLFW_KEY_KP_SUBTRACT -> setCars(cars - 1);
+            case GLFW.GLFW_KEY_EQUAL, GLFW.GLFW_KEY_KP_ADD -> setCars(cars + 1);
+            case GLFW.GLFW_KEY_SPACE -> toggleOrbit();
+            case GLFW.GLFW_KEY_R -> resetView();
+            default -> {
+                return super.keyPressed(key, scan, modifiers);
+            }
+        }
+        return true;
+    }
+
+    /** Harness hook: the train families in browsing order. */
+    public List<String> familyNames() {
         List<String> names = new ArrayList<>();
-        vehicles.forEach(v -> names.add(v.getName().getString()));
+        families.forEach(f -> names.add(f.family()));
         return names;
     }
 
-    /** Harness hook: shows the first vehicle whose name contains {@code text}. Returns false when none does. */
+    /** Harness hook: shows the first family whose name contains {@code text}. Returns false when none does. */
     public boolean selectMatching(String text) {
-        for (int i = 0; i < vehicles.size(); i++) {
-            if (vehicles.get(i).getName().getString().contains(text)) {
+        for (int i = 0; i < families.size(); i++) {
+            if (families.get(i).family().contains(text)) {
                 index = i;
-                frame();
+                rebuild(true);
                 return true;
             }
         }
         return false;
     }
 
-    /** Harness hook: the failure the 3D preview reported, or an empty string. */
-    public String renderError() {
-        return renderError;
-    }
-
-    /** Harness hook: shows a formation of {@code count} cars of the selected vehicle. */
+    /** Harness hook. */
     public void showCars(int count) {
         setCars(count);
     }
 
-    private Button addButton(String label, int x, int y, int w, Runnable action) {
-        return addRenderableWidget(Button.builder(Component.literal(label), b -> action.run()).bounds(x, y, w, 20).build());
+    /** Harness hook: holds the camera still and hides or shows the train, so a test can prove the train is what is drawn. */
+    public void holdStill(boolean trainVisible) {
+        autoOrbit = false;
+        arrivedAt = 0;
+        if (stage != null) stage.trainVisible(trainVisible);
+    }
+
+    /** Harness hook: the failure the preview reported, or an empty string. */
+    public String renderError() {
+        return renderError;
     }
 
     private void step(int delta) {
-        if (vehicles.isEmpty()) return;
-        index = Math.floorMod(index + delta, vehicles.size());
-        frame();
+        if (families.isEmpty()) return;
+        index = Math.floorMod(index + delta, families.size());
+        rebuild(true);
     }
 
     private void setCars(int count) {
-        cars = Math.max(1, Math.min(MAX_CARS, count));
-        frame();
+        int next = Math.max(1, Math.min(MAX_CARS, count));
+        if (next == cars) return;
+        cars = next;
+        rebuild(false);
+    }
+
+    private void toggleOrbit() {
+        autoOrbit = !autoOrbit;
+        pausedUntil = 0;
     }
 
     private void resetView() {
-        yaw = 0.6F;
-        pitch = 0.25F;
-        frame();
-    }
-
-    private void toggleAuto() {
-        autoOrbit = !autoOrbit;
-        autoButton.setMessage(Component.literal(autoLabel()));
-        touch();
-    }
-
-    private String autoLabel() {
-        return autoOrbit ? "Auto-orbit: on" : "Auto-orbit: off";
+        // Turn back the short way round, however far the orbit has wound.
+        yaw = shownYaw + Math.floorMod((int) (HOME_YAW - shownYaw) + 180, 360) - 180;
+        pitch = HOME_PITCH;
+        zoom = 1;
+        panX = panY = 0;
     }
 
     private void touch() {
         pausedUntil = System.nanoTime() + PAUSE_NANOS;
     }
 
-    /** Pulls the camera back far enough for the whole formation. */
-    private void frame() {
-        if (vehicles.isEmpty()) return;
-        double span = cars * spacing(vehicles.get(index));
-        distance = (float) StudioLayout.cameraDistance(span, FOV);
-    }
-
-    private static double spacing(VehicleResource vehicle) {
-        return vehicle.getLength() + vehicle.getCouplingPadding1() + vehicle.getCouplingPadding2();
-    }
-
-    private void drawScene(GuiGraphics g) {
-        VehicleResource vehicle = vehicles.get(index);
-        RenderSystem.backupProjectionMatrix();
+    private void rebuild(boolean arriving) {
+        if (families.isEmpty() || Minecraft.getInstance().level == null) return;
+        Map<StudioNames.Role, VehicleResource> roles = families.get(index).cars();
+        List<VehicleResource> formation = new ArrayList<>();
+        for (int i = 0; i < cars; i++) formation.add(StudioNames.pick(roles, i, cars));
         try {
-            Matrix4f projection = new Matrix4f().perspective(FOV, (float) width / Math.max(1, height), 0.1F, 4000F);
-            RenderSystem.setProjectionMatrix(projection, VertexSorting.DISTANCE_TO_ORIGIN);
-            RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
-            RenderSystem.enableDepthTest();
-            GraphicsHolder.createInstanceSafe(g, holder -> {
-                holder.push();
-                holder.translate(0, 0, -distance);
-                holder.rotateXRadians(pitch);
-                holder.rotateYRadians(yaw);
-                holder.scale(-1, -1, 1);
-                drawRail(holder, vehicle);
-                drawFormation(holder, vehicle);
-                holder.pop();
-            });
-            CustomResourceLoader.OPTIMIZED_RENDERER_WRAPPER.render(false);
+            stage = new StudioStage(Collections.unmodifiableList(formation));
+            renderError = "";
+        } catch (RuntimeException | LinkageError e) {
+            stage = null;
+            renderError = e.toString();
+            LOG.error("Rolling Stock Studio could not build a stage for {}", families.get(index).family(), e);
+        }
+        if (arriving) arrivedAt = System.nanoTime();
+    }
+
+    private void drawStage(GuiGraphics g, float eased, float partialTick) {
+        int blocks = stage.size();
+        // Ponder draws 30 pixels per block; fit the whole diorama at this camera angle.
+        float fit = Math.min(width * 0.98F / (30 * (blocks * 0.79F + 4)), height * 0.60F / (30 * (blocks * 0.30F + 8)));
+        try {
+            stage.render(g, width, height, width / 2F + panX, height * 0.53F + panY, fit * shownZoom, shownYaw, shownPitch,
+                    (1 - eased) * blocks * 0.7F, partialTick);
         } catch (RuntimeException | LinkageError e) {
             renderError = e.toString();
-            LOG.error("Rolling Stock Studio could not draw {}", vehicle.getId(), e);
-        } finally {
-            RenderSystem.disableDepthTest();
-            RenderSystem.restoreProjectionMatrix();
+            LOG.error("Rolling Stock Studio could not draw {}", families.get(index).family(), e);
         }
     }
 
-    private void drawRail(GraphicsHolder holder, VehicleResource vehicle) {
-        double half = cars * spacing(vehicle) / 2 + 6;
-        CustomResourceLoader.getRailById(CustomResourceLoader.DEFAULT_RAIL_3D_ID, rail -> {
-            OptimizedModelWrapper model = rail.getOptimizedModel();
-            if (model == null) return;
-            double step = Math.max(rail.getRepeatInterval(), 0.5);
-            for (double z = -half; z <= half; z += step) {
-                holder.push();
-                holder.translate(0, 0, z);
-                CustomResourceLoader.OPTIMIZED_RENDERER_WRAPPER.queue(model, holder, GraphicsHolder.getDefaultLight());
-                holder.pop();
-            }
-        });
+    private void drawSky(GuiGraphics g, int w, int h) {
+        int horizon = (int) (h * 0.58F);
+        g.fillGradient(0, 0, w, horizon, 0xFF17132A, 0xFF6A4565);
+        g.fillGradient(0, horizon, w, h, 0xFF6A4565, 0xFFE2A071);
+        paint.glow(g, (int) (w * 0.70F), (int) (h * 0.60F), (int) (w * 0.45F), (int) (h * 0.42F), 0x99FFC27A);
+        paint.glow(g, w / 2, (int) (h * 0.66F), (int) (w * 0.46F), (int) (h * 0.17F), 0x99150D20);
     }
 
-    private void drawFormation(GraphicsHolder holder, VehicleResource vehicle) {
-        double gap = spacing(vehicle);
-        for (int i = 0; i < cars; i++) {
-            VehicleResourceCache cache = vehicle.getCachedVehicleResource(i, cars, false);
-            if (cache == null) continue;
-            holder.push();
-            holder.translate(0, 0, StudioLayout.carZ(i, cars, gap));
-            queueParts(cache.optimizedModelsDoorsClosed, holder);
-            holder.push();
-            holder.translate(0, 0, vehicle.getBogie1Position());
-            queueParts(cache.optimizedModelsBogie1, holder);
-            holder.pop();
-            holder.push();
-            holder.translate(0, 0, vehicle.getBogie2Position());
-            queueParts(cache.optimizedModelsBogie2, holder);
-            holder.pop();
-            holder.pop();
-        }
-    }
-
-    private static void queueParts(Map<PartCondition, OptimizedModelWrapper> models, GraphicsHolder holder) {
-        if (models == null) return;
-        int light = GraphicsHolder.getDefaultLight();
-        models.forEach((condition, model) -> {
-            if (model != null && PARKED.contains(condition)) CustomResourceLoader.OPTIMIZED_RENDERER_WRAPPER.queue(model, holder, light);
-        });
-    }
-
-    private void drawLabels(GuiGraphics g) {
-        g.drawString(font, title, 10, 10, 0xFFFFFF);
-        if (vehicles.isEmpty()) {
-            g.drawString(font, "No vehicles of this type are installed.", 10, 26, 0xFFB080);
+    private void drawTitle(GuiGraphics g, int w, float u, float eased) {
+        int margin = Math.round(48 * u);
+        if (families.isEmpty()) {
+            StudioPaint.text(g, font, StudioPaint.display("No stock installed"), margin, margin, 2F * u, CREAM);
             return;
         }
-        VehicleResource vehicle = vehicles.get(index);
-        g.drawString(font, vehicle.getName().getString() + "  (" + (index + 1) + " of " + vehicles.size() + ")", 10, 26, 0xFFFFFF);
-        g.drawString(font, cars + " car(s), formation length " + String.format("%.1f", cars * spacing(vehicle)) + " blocks", 10, 38, 0xB0B8C4);
-        if (!renderError.isEmpty()) g.drawString(font, "Preview unavailable: " + renderError, 10, 50, 0xFF6060);
+        var family = families.get(index);
+        Component title = StudioPaint.display(family.title());
+        float scale = Math.min(2.2F * u, (w - margin * 2 - 80 * u) / Math.max(1, font.width(title)));
+        int alpha = Math.max(8, (int) (eased * 255)) << 24;
+        float rise = (1 - eased) * 14 * u;
+        StudioPaint.text(g, font, title, margin, margin + rise, scale, (CREAM & 0xFFFFFF) | alpha);
+        String detail = (family.variant().isEmpty() ? "" : family.variant() + "   \u00b7   ") + cars + (cars == 1 ? " car" : " cars")
+                + (stage == null ? "" : "   \u00b7   " + Math.round(stage.formationLength()) + " m");
+        StudioPaint.text(g, font, StudioPaint.body(detail), margin + 2, margin + rise + 30 * scale, 2.6F * u, (MUTED & 0xFFFFFF) | alpha);
+        if (!renderError.isEmpty()) {
+            StudioPaint.text(g, font, StudioPaint.body("This train can't be shown: " + renderError), margin, margin + 120 * u, 1.6F * u, 0xFFFFB4A8);
+        }
+    }
+
+    private void drawDock(GuiGraphics g, int w, int h, float u, double mouseX, double mouseY, float dt) {
+        controls.clear();
+        int button = Math.round(52 * u), pad = Math.round(8 * u), gap = Math.round(18 * u);
+        int familyLabel = Math.round(150 * u), carLabel = Math.round(112 * u);
+        int[] groups = {button * 2 + familyLabel + pad * 2, button * 2 + carLabel + pad * 2, button * 2 + pad * 3};
+        int height = button + pad * 2, y = h - height - Math.round(32 * u);
+        int x = (w - groups[0] - groups[1] - groups[2] - gap * 2) / 2;
+
+        dockGroup(g, x, y, groups[0], height);
+        control(g, x + pad, y + pad, button, StudioPaint.Icon.PREVIOUS, () -> step(-1), mouseX, mouseY, dt, false);
+        dockLabel(g, x + pad + button + familyLabel / 2, y + height / 2, families.isEmpty() ? "No trains" : (index + 1) + " of " + families.size(), u);
+        control(g, x + pad + button + familyLabel, y + pad, button, StudioPaint.Icon.NEXT, () -> step(1), mouseX, mouseY, dt, false);
+        x += groups[0] + gap;
+
+        dockGroup(g, x, y, groups[1], height);
+        control(g, x + pad, y + pad, button, StudioPaint.Icon.MINUS, () -> setCars(cars - 1), mouseX, mouseY, dt, false);
+        dockLabel(g, x + pad + button + carLabel / 2, y + height / 2, cars + (cars == 1 ? " car" : " cars"), u);
+        control(g, x + pad + button + carLabel, y + pad, button, StudioPaint.Icon.PLUS, () -> setCars(cars + 1), mouseX, mouseY, dt, false);
+        x += groups[1] + gap;
+
+        dockGroup(g, x, y, groups[2], height);
+        control(g, x + pad, y + pad, button, StudioPaint.Icon.ORBIT, this::toggleOrbit, mouseX, mouseY, dt, autoOrbit);
+        control(g, x + pad * 2 + button, y + pad, button, StudioPaint.Icon.RESET, this::resetView, mouseX, mouseY, dt, false);
+
+        int close = Math.round(52 * u), edge = Math.round(32 * u);
+        paint.pill(g, w - close - edge, edge, close, close, close / 2, DOCK);
+        control(g, w - close - edge, edge, close, StudioPaint.Icon.CLOSE, this::onClose, mouseX, mouseY, dt, false);
+    }
+
+    private void dockGroup(GuiGraphics g, int x, int y, int w, int h) {
+        paint.pill(g, x - 1, y - 1, w + 2, h + 2, h / 2 + 1, DOCK_EDGE);
+        paint.pill(g, x, y, w, h, h / 2, DOCK);
+    }
+
+    private void dockLabel(GuiGraphics g, int cx, int cy, String label, float u) {
+        Component text = StudioPaint.body(label);
+        float scale = 2.3F * u;
+        StudioPaint.text(g, font, text, cx - font.width(text) * scale / 2, cy - 5 * scale, scale, CREAM);
+    }
+
+    private void control(GuiGraphics g, int x, int y, int size, StudioPaint.Icon icon, Runnable action, double mouseX, double mouseY, float dt, boolean on) {
+        Control control = new Control(x, y, size, action);
+        controls.add(control);
+        float target = control.contains(mouseX, mouseY) ? 1 : 0;
+        float amount = hover.getOrDefault(icon, 0F);
+        amount += (target - amount) * (1 - (float) Math.exp(-dt * 18));
+        hover.put(icon, amount);
+        if (on) paint.pill(g, x, y, size, size, size / 2, AMBER);
+        if (amount > 0.01F) paint.pill(g, x, y, size, size, size / 2, ((int) (amount * 60) << 24) | 0xFFF3DF);
+        paint.icon(g, icon, x + size / 2, y + size / 2, size * 3 / 5, on ? 0xFF1E1730 : CREAM);
     }
 }

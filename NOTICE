@@ -1,6 +1,12 @@
 Third-party material
 
-(none vendored yet)
+Fonts used by the Rolling Stock Studio, both under the SIL Open Font License 1.1 (full texts in docs/third-party and in
+META-INF/third-party of the jar):
+- DM Serif Display (assets/railwaylink/font/studio_display.ttf), docs/third-party/OFL-DMSerifDisplay.txt
+- Lato (assets/railwaylink/font/studio_text.ttf), docs/third-party/OFL-Lato.txt
+
+The Studio's stage drawing follows the sequence of PonderUI.renderScene from Ponder
+(https://github.com/Creators-of-Create/Ponder), MIT licence, Copyright (c) Creators of Create. Ponder itself is not bundled.
 
 Planned: selected hooks from TransitManager (https://github.com/DistrictOfJoban/TransitManager),
 MIT licence, Copyright (c) 2026 AmberFrost, at pinned revision

@@ -34,6 +34,7 @@ minecraft {
             // Dev/CI screenshot harness (src/gametest/.../ShowcaseHarness): ./gradlew runClient -Pshowcase
             if (project.hasProperty("showcase")) {
                 property "railwaylink.showcase", "true"
+                if (project.property("showcase") == "studio") property "railwaylink.showcase.only", "studio"
                 args "--width", "1920", "--height", "1080"
             }
         }
@@ -60,6 +61,10 @@ if (digest(mtrJar) != mtr_sha1) throw new GradleException('Cached MTR checksum m
 repositories {
     flatDir { dirs mtrJar.parentFile }
     maven { url = 'https://repo.spongepowered.org/repository/maven-public/' }
+    maven {
+        url = 'https://maven.createmod.net'
+        content { includeGroup 'net.createmod.ponder'; includeGroup 'dev.engine-room.flywheel' }
+    }
 }
 dependencies {
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
@@ -67,6 +72,15 @@ dependencies {
     compileOnly 'org.spongepowered:mixin:0.8.5'
     compileOnly fg.deobf("local:mtr:${mtr_version}")
     runtimeOnly fg.deobf("local:mtr:${mtr_version}")
+    // Rolling Stock Studio (#227) is hosted on Create's Ponder library. Optional at runtime and never bundled: a pack with
+    // Create already has these exact versions. Added to dev runs only for the Studio (-Pshowcase or -Pponder).
+    compileOnly fg.deobf("net.createmod.ponder:Ponder-Forge-1.20.1:${ponder_version}") { transitive = false }
+    compileOnly fg.deobf("dev.engine-room.flywheel:flywheel-forge-1.20.1:${flywheel_version}") { transitive = false }
+    if (project.hasProperty('showcase') || project.hasProperty('ponder')) {
+        runtimeOnly fg.deobf("net.createmod.ponder:Ponder-Forge-1.20.1:${ponder_version}") { transitive = false }
+        runtimeOnly fg.deobf("dev.engine-room.flywheel:flywheel-forge-1.20.1:${flywheel_version}") { transitive = false }
+        runtimeOnly 'io.github.llamalad7:mixinextras-forge:0.4.1'
+    }
     testImplementation files(mtrJar)
     testImplementation platform("org.junit:junit-bom:${junit_version}")
     testImplementation 'org.junit.jupiter:junit-jupiter'
@@ -113,6 +127,7 @@ tasks.named('jar', Jar) {
             'RailwayLink-Commit': buildCommit, 'RailwayLink-Dirty': buildDirty.toString(), 'RailwayLink-Run': buildRun) }
     from('LICENSE') { into 'META-INF' }
     from('NOTICE') { into 'META-INF' }
+    from('docs/third-party') { into 'META-INF/third-party' }
     finalizedBy 'reobfJar'
 }
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
