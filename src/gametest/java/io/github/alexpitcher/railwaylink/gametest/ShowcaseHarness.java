@@ -3,6 +3,7 @@ package io.github.alexpitcher.railwaylink.gametest;
 import io.github.alexpitcher.railwaylink.Content;
 import io.github.alexpitcher.railwaylink.RailwayLink;
 import io.github.alexpitcher.railwaylink.client.DashboardScreen;
+import io.github.alexpitcher.railwaylink.client.studio.StudioScreen;
 import io.github.alexpitcher.railwaylink.core.operator.AssetRef;
 import io.github.alexpitcher.railwaylink.dashboard.DashboardService;
 import io.github.alexpitcher.railwaylink.dashboard.DashboardService.Viewer;
@@ -850,12 +851,64 @@ public final class ShowcaseHarness {
         shoot("10f_console_map_zoomed");
         job(2, () -> io.github.alexpitcher.railwaylink.client.ConsoleClient.showcaseUnfocus());
         job(30, () -> {});
+        job(2, ShowcaseHarness::openStudio);
+        job(60, () -> {});
+        job(2, () -> studioCheckDrawn("first"));
+        job(20, () -> {});
+        shoot1("13_studio_first_vehicle");
+        job(2, () -> studioShow("378", "13b_studio_class_378"));
+        job(60, () -> {});
+        job(2, () -> studioCheckDrawn("378"));
+        job(20, () -> {});
+        shoot1("13b_studio_class_378");
+        job(2, () -> studioShow("350", "13c_studio_class_350"));
+        job(60, () -> {});
+        job(2, () -> studioCheckDrawn("350"));
+        job(2, () -> { var s = studio(); if (s != null) s.showCars(3); });
+        job(60, () -> {});
+        job(2, () -> studioCheckDrawn("350 three cars"));
+        job(20, () -> {});
+        shoot1("13d_studio_class_350_three_cars");
+        job(2, () -> mc().screen.onClose());
+        job(10, () -> {});
+        job(2, () -> { if (mc().screen != null) failure = failure == null ? "studio: Esc did not return to the previous screen" : failure; else LOG.info("studio: closed cleanly"); });
         job(20, () -> {
             if (failure == null && !layoutProblems.isEmpty()) failure = "layout: " + layoutProblems.size() + " problem(s): " + String.join(" | ", layoutProblems);
             try { java.nio.file.Files.writeString(mc().gameDirectory.toPath().resolve("screenshots/DONE.txt"), failure == null ? "ok" : failure); } catch (java.io.IOException ignored) { }
             mc().stop();
         });
     }
+
+    /** Rolling Stock Studio (#227 spike): opens the viewer for the fixture's siding and lists every installed vehicle to the run's screenshots folder. */
+    private static void openStudio() {
+        if (fixture == null || fixture.alphaSiding == null) { failure = "studio: the showcase world has no siding to open the viewer for"; return; }
+        mc().setScreen(new StudioScreen(null, fixture.alphaSiding.getTransportMode()));
+        var s = studio();
+        if (s == null) { failure = "studio: the viewer did not open"; return; }
+        try {
+            java.nio.file.Files.createDirectories(mc().gameDirectory.toPath().resolve("screenshots"));
+            java.nio.file.Files.writeString(mc().gameDirectory.toPath().resolve("screenshots/studio-vehicles.txt"), String.join("\n", s.vehicleNames()) + "\n");
+        } catch (java.io.IOException e) { LOG.warn("studio: could not list vehicles", e); }
+        LOG.info("studio: opened with {} installed vehicles", s.vehicleNames().size());
+    }
+
+    private static StudioScreen studio() { return mc().screen instanceof StudioScreen s ? s : null; }
+
+    private static void studioShow(String text, String shot) {
+        var s = studio();
+        if (s == null) { failure = failure == null ? "studio: the viewer is not open" : failure; return; }
+        if (!s.selectMatching(text)) failure = failure == null ? "studio: no installed vehicle matches '" + text + "' (is its resource pack loaded?)" : failure;
+        else LOG.info("studio: showing a vehicle matching '{}' ({})", text, shot);
+    }
+
+    private static void studioCheckDrawn(String label) {
+        var s = studio();
+        if (s == null) { failure = failure == null ? "studio: the viewer is not open (" + label + ")" : failure; return; }
+        if (!s.renderError().isEmpty()) failure = failure == null ? "studio: the 3D preview failed (" + label + "): " + s.renderError() : failure;
+        else LOG.info("studio: '{}' drawn with no error", label);
+    }
+
+    private static void shoot1(String name) { grab(name); }
 
     private static io.github.alexpitcher.railwaylink.block.ConsoleDesk consoleDesk;
     private static String markerKey = "", markerResult = "";

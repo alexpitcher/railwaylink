@@ -25,6 +25,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y imagemagick xvfb libgl1-mesa-dri libglx-mesa0 libglu1-mesa libopenal1 libxxf86vm1 libxrandr2 libxcursor1 libxi6
+      # Third-party trains for the Rolling Stock Studio (#227): pinned by SHA-1, never committed.
+      - name: Fetch the pinned third-party test trains
+        run: |
+          mkdir -p run/resourcepacks
+          fetch() { curl -sSfL -o "run/resourcepacks/$1" "$2" && echo "$3  run/resourcepacks/$1" | sha1sum -c -; }
+          fetch class_378.zip "https://cdn.modrinth.com/data/AH6n8rNt/versions/BJ1Fx8cB/class_378.zip" ef58ebf2a64790ebb84eec6fd60e6ba1294b6bba
+          fetch BR_Class_350.zip "https://cdn.modrinth.com/data/AKnLk2t2/versions/AwIijljB/BR_Class_350.zip" c960eb5e7f53e64858b6f5cda8148c7c51d5d1ef
       - name: Run the client showcase
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
@@ -32,7 +39,7 @@ jobs:
           MESA_GLSL_VERSION_OVERRIDE: '450'
         run: |
           mkdir -p run/screenshots
-          printf "onboardAccessibility:false\nskipMultiplayerWarning:true\ntutorialStep:none\n" > run/options.txt
+          printf 'onboardAccessibility:false\nskipMultiplayerWarning:true\ntutorialStep:none\nresourcePacks:["vanilla","file/class_378.zip","file/BR_Class_350.zip"]\n' > run/options.txt
           xvfb-run -a -s "-screen 0 1920x1080x24" bash -c '
             timeout 1500 ./gradlew runClient -Pshowcase --stacktrace &
             GP=$!
