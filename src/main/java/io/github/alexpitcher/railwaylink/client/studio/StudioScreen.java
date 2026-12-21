@@ -67,6 +67,10 @@ public final class StudioScreen extends Screen {
     private int highlighted, firstRow;
 
     private StudioStage stage;
+    private final StudioSound sound = new StudioSound();
+    private boolean night, moving;
+    private float nightAmount, speed;
+    private double travelled;
     private int index, cars = 3;
     private float yaw = HOME_YAW, pitch = HOME_PITCH, zoom = 1, panX, panY;
     private float shownYaw = HOME_YAW, shownPitch = HOME_PITCH, shownZoom = 1;
@@ -146,6 +150,7 @@ public final class StudioScreen extends Screen {
 
     @Override
     public void removed() {
+        sound.stop();
         paint.close();
         stage = null;
     }
@@ -163,6 +168,11 @@ public final class StudioScreen extends Screen {
         shownZoom += (zoom - shownZoom) * follow;
         float arrival = Math.min(1, (now - arrivedAt) / (float) ARRIVAL_NANOS);
         float eased = 1 - (float) Math.pow(1 - arrival, 4);
+        nightAmount += ((night ? 1 : 0) - nightAmount) * (1 - (float) Math.exp(-dt * 4));
+        // The train eases up to speed and back down, so the sound has something to follow.
+        speed += Math.max(-6 * dt, Math.min(4 * dt, (moving ? 14 : 0) - speed));
+        travelled += speed * dt;
+        if (!draft.isEmpty()) sound.play(draft.get(0), speed);
 
         var window = Minecraft.getInstance().getWindow();
         float unit = 1F / (float) window.getGuiScale();
@@ -177,7 +187,19 @@ public final class StudioScreen extends Screen {
         g.flush();
         RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
 
-        if (stage != null && renderError.isEmpty()) drawStage(g, eased, partialTick);
+        if (stage != null && renderError.isEmpty()) {
+            drawStage(g, eased, partialTick);
+            if (nightAmount > 0.01F) {
+                g.pose().pushPose();
+                g.pose().scale(unit, unit, 1);
+                for (float[] lamp : stage.lamps()) {
+                    int reach = Math.round(46 * u * Math.min(2.5F, Math.max(0.6F, shownZoom)));
+                    paint.glow(g, Math.round(lamp[0] / unit), Math.round(lamp[1] / unit), reach, reach, ((int) (150 * nightAmount) << 24) | 0xFFC873);
+                }
+                g.pose().popPose();
+                g.flush();
+            }
+        }
 
         g.pose().pushPose();
         g.pose().scale(unit, unit, 1);
@@ -278,6 +300,8 @@ public final class StudioScreen extends Screen {
             case GLFW.GLFW_KEY_EQUAL, GLFW.GLFW_KEY_KP_ADD -> setCars(cars + 1);
             case GLFW.GLFW_KEY_SPACE -> toggleOrbit();
             case GLFW.GLFW_KEY_R -> resetView();
+            case GLFW.GLFW_KEY_N -> night = !night;
+            case GLFW.GLFW_KEY_M -> moving = !moving;
             default -> {
                 return super.keyPressed(key, scan, modifiers);
             }
@@ -486,7 +510,7 @@ public final class StudioScreen extends Screen {
         float fit = Math.min(width * 0.98F / (30 * (blocks * 0.79F + 4)), height * 0.56F / (30 * (blocks * 0.30F + 8)));
         try {
             stage.render(g, width, height, width / 2F + panX, height * 0.52F + panY, fit * shownZoom, shownYaw, shownPitch,
-                    (1 - eased) * blocks * 0.7F, partialTick);
+                    (1 - eased) * blocks * 0.7F, nightAmount, travelled, speed > 0.5F, partialTick);
         } catch (RuntimeException | LinkageError e) {
             renderError = e.toString();
             LOG.error("Rolling Stock Studio could not draw {}", families.get(index).family(), e);
@@ -495,10 +519,35 @@ public final class StudioScreen extends Screen {
 
     private void drawSky(GuiGraphics g, int w, int h) {
         int horizon = (int) (h * 0.58F);
-        g.fillGradient(0, 0, w, horizon, 0xFF17132A, 0xFF6A4565);
-        g.fillGradient(0, horizon, w, h, 0xFF6A4565, 0xFFE2A071);
-        paint.glow(g, (int) (w * 0.70F), (int) (h * 0.60F), (int) (w * 0.45F), (int) (h * 0.42F), 0x99FFC27A);
-        paint.glow(g, w / 2, (int) (h * 0.66F), (int) (w * 0.46F), (int) (h * 0.17F), 0x99150D20);
+        int top = blend(0xFF3A6FB0, 0xFF050716, nightAmount), middle = blend(0xFF8FBDE3, 0xFF0E1838, nightAmount),
+                bottom = blend(0xFFF2DFC0, 0xFF27365F, nightAmount);
+        g.fillGradient(0, 0, w, horizon, top, middle);
+        g.fillGradient(0, horizon, w, h, middle, bottom);
+        float day = 1 - nightAmount;
+        paint.glow(g, (int) (w * 0.70F), (int) (h * 0.60F), (int) (w * 0.45F), (int) (h * 0.42F), ((int) (0x80 * day) << 24) | 0xFFE9B8);
+        if (nightAmount > 0.01F) {
+            int star = Math.max(2, h / 360);
+            for (int i = 0; i < 90; i++) {
+                int x = Math.floorMod(i * 7919, w), y = Math.floorMod(i * 104729, (int) (h * 0.6F));
+                int alpha = (int) (nightAmount * (60 + i * 37 % 170));
+                paint.pill(g, x, y, star, star, star / 2, (alpha << 24) | 0xE8EEFF);
+            }
+            paint.glow(g, (int) (w * 0.82F), (int) (h * 0.24F), h / 8, h / 8, ((int) (0x70 * nightAmount) << 24) | 0xBFD0FF);
+            int moon = h / 22;
+            paint.pill(g, (int) (w * 0.82F) - moon / 2, (int) (h * 0.24F) - moon / 2, moon, moon, moon / 2, ((int) (255 * nightAmount) << 24) | 0xF3F0DF);
+        }
+        // Keeps the titles readable on the pale day sky.
+        g.fillGradient(0, 0, w, h / 3, ((int) (0x70 * day) << 24) | 0x081226, 0x00081226);
+        paint.glow(g, w / 2, (int) (h * 0.66F), (int) (w * 0.46F), (int) (h * 0.17F), 0x77120E24);
+    }
+
+    private static int blend(int from, int to, float amount) {
+        int out = 0;
+        for (int shift = 0; shift < 32; shift += 8) {
+            int a = from >>> shift & 255, b = to >>> shift & 255;
+            out |= Math.round(a + (b - a) * amount) << shift;
+        }
+        return out;
     }
 
     private void drawTitle(GuiGraphics g, int w, float u, float eased) {
@@ -556,7 +605,7 @@ public final class StudioScreen extends Screen {
     private void drawDock(GuiGraphics g, int w, int h, float u, double mouseX, double mouseY, float dt) {
         int button = Math.round(52 * u), pad = Math.round(8 * u), gap = Math.round(18 * u);
         int familyLabel = Math.round(150 * u), carLabel = Math.round(112 * u);
-        int[] groups = {button * 2 + familyLabel + pad * 2, button * 2 + carLabel + pad * 2, button * 2 + pad * 3};
+        int[] groups = {button * 2 + familyLabel + pad * 2, button * 2 + carLabel + pad * 2, button * 4 + pad * 5};
         int height = button + pad * 2, y = h - height - Math.round(32 * u);
         int x = (w - groups[0] - groups[1] - groups[2] - gap * 2) / 2;
 
@@ -575,8 +624,11 @@ public final class StudioScreen extends Screen {
         x += groups[1] + gap;
 
         dockGroup(g, x, y, groups[2], height);
-        round(g, "orbit", x + pad, y + pad, button, StudioPaint.Icon.ORBIT, this::toggleOrbit, mouseX, mouseY, dt, autoOrbit);
-        round(g, "reset", x + pad * 2 + button, y + pad, button, StudioPaint.Icon.RESET, this::resetView, mouseX, mouseY, dt, false);
+        // Each toggle shows what pressing it gets you.
+        round(g, "night", x + pad, y + pad, button, night ? StudioPaint.Icon.SUN : StudioPaint.Icon.MOON, () -> night = !night, mouseX, mouseY, dt, false);
+        round(g, "move", x + pad * 2 + button, y + pad, button, moving ? StudioPaint.Icon.STOP : StudioPaint.Icon.PLAY, () -> moving = !moving, mouseX, mouseY, dt, moving);
+        round(g, "orbit", x + pad * 3 + button * 2, y + pad, button, StudioPaint.Icon.ORBIT, this::toggleOrbit, mouseX, mouseY, dt, autoOrbit);
+        round(g, "reset", x + pad * 4 + button * 3, y + pad, button, StudioPaint.Icon.RESET, this::resetView, mouseX, mouseY, dt, false);
     }
 
     private void drawSaveBar(GuiGraphics g, int w, int h, float u, double mouseX, double mouseY, float dt) {

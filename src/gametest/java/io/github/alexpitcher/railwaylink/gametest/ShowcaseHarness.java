@@ -902,6 +902,7 @@ public final class ShowcaseHarness {
         job(20, () -> { if (failure == null && studio() == null) failure = "studio: Esc closed the viewer with an unsaved train instead of asking"; });
         shoot1("15_discard_question");
         job(2, () -> { var s = studio(); if (s != null) s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE, 0, 0); });
+        nightAndMovingSteps();
         record();
         if (saving) saveSteps();
         job(2, () -> { var s = studio(); if (s != null) s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE, 0, 0); });
@@ -970,27 +971,74 @@ public final class ShowcaseHarness {
 
     /** A short walk-through saved as numbered frames (rec_000.png ...), one every two ticks, for a video of the Studio in motion. */
     private static void record() {
-        job(2, () -> studioShow("350"));
-        job(2, () -> { var s = studio(); if (s != null) { s.showCars(3); s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_R, 0, 0); } });
+        job(2, () -> studioShow("378"));
+        job(2, () -> { var s = studio(); if (s != null) { s.showCars(2); s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_R, 0, 0); } });
         job(40, () -> {});
-        for (int i = 0; i < 110; i++) {
+        for (int i = 0; i < 120; i++) {
             final int frame = i;
             job(2, () -> {
                 var s = studio();
                 if (s == null) return;
                 double x = s.width / 2.0, y = s.height / 2.0;
-                if (frame == 0) studioShow("378");
-                if (frame >= 18 && frame < 50) {
+                if (frame >= 6 && frame < 24) {
                     s.mouseClicked(x, y, 0);
-                    s.mouseDragged(x + 4, y, 0, 4, frame < 34 ? -0.6 : 0.6);
+                    s.mouseDragged(x + 4, y, 0, 4, 0);
                     s.mouseReleased(x + 4, y, 0);
                 }
-                if (frame >= 50 && frame < 60) s.mouseScrolled(x, y, 0.8);
-                if (frame == 70) s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_R, 0, 0);
-                if (frame == 78) s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT, 0, 0);
-                if (frame == 96) s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_EQUAL, 0, 0);
+                if (frame == 28) s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_N, 0, 0);
+                if (frame == 52) s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_M, 0, 0);
+                if (frame >= 72 && frame < 82) s.mouseScrolled(x, y, 0.7);
+                if (frame == 96) s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_N, 0, 0);
+                if (frame == 100) s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_R, 0, 0);
+                if (frame == 108) s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_M, 0, 0);
                 grab(String.format("rec_%03d", frame));
             });
+        }
+    }
+
+    /** Night, then moving: a standing train must give the same picture twice, a moving one must not. */
+    private static void nightAndMovingSteps() {
+        job(2, () -> studioShow("378"));
+        job(2, () -> { var s = studio(); if (s != null) { s.showCars(2); s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_R, 0, 0); } });
+        studioLook("day, two cars", "19_day");
+        job(2, () -> { var s = studio(); if (s != null) s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_N, 0, 0); });
+        job(60, () -> {});
+        studioLook("night", "20_night");
+        job(20, () -> { if (studio() != null) emptyStage = Screenshot.takeScreenshot(mc().getMainRenderTarget()); });
+        job(10, () -> expectMotion("standing", false));
+        job(2, () -> { var s = studio(); if (s != null) s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_M, 0, 0); });
+        job(100, () -> { if (studio() != null) emptyStage = Screenshot.takeScreenshot(mc().getMainRenderTarget()); });
+        job(6, () -> expectMotion("moving", true));
+        shoot1("21_night_moving");
+        job(2, () -> { var s = studio(); if (s != null) { s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_M, 0, 0); s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_N, 0, 0); } });
+        job(80, () -> {});
+    }
+
+    /** More than the faint flicker Minecraft gives lamp light. */
+    private static boolean differs(int a, int b) {
+        for (int shift = 0; shift < 24; shift += 8) if (Math.abs((a >>> shift & 255) - (b >>> shift & 255)) > 20) return true;
+        return false;
+    }
+
+    private static void expectMotion(String label, boolean expected) {
+        if (studio() == null || emptyStage == null) return;
+        try (var image = Screenshot.takeScreenshot(mc().getMainRenderTarget()); var before = emptyStage) {
+            int changed = 0, total = 0;
+            var shots = mc().gameDirectory.toPath().resolve("screenshots");
+            try {
+                before.writeToFile(shots.resolve("motion_" + label + "_a.png"));
+                image.writeToFile(shots.resolve("motion_" + label + "_b.png"));
+            } catch (java.io.IOException e) { LOG.warn("studio: could not keep the motion frames", e); }
+            for (int y = image.getHeight() / 5; y < image.getHeight() * 3 / 4; y += 2) {
+                for (int x = 0; x < image.getWidth(); x += 2) {
+                    total++;
+                    if (differs(image.getPixelRGBA(x, y), before.getPixelRGBA(x, y))) changed++;
+                }
+            }
+            emptyStage = null;
+            int permille = changed * 1000 / Math.max(1, total);
+            LOG.info("studio: {} train changes {} per mille of the view", label, permille);
+            if ((permille > 4) != expected) failure = failure == null ? "studio: " + label + " train changed " + permille + " per mille of the view" : failure;
         }
     }
 

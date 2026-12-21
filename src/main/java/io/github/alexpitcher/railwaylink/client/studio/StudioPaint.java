@@ -2,7 +2,9 @@ package io.github.alexpitcher.railwaylink.client.studio;
 
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.DoubleBinaryOperator;
 import net.minecraft.client.Minecraft;
@@ -18,7 +20,7 @@ import net.minecraft.resources.ResourceLocation;
  * typefaces. Everything is drawn in screen pixels, so it looks the same at every GUI scale.
  */
 final class StudioPaint implements AutoCloseable {
-    enum Icon { PREVIOUS, NEXT, MINUS, PLUS, ORBIT, RESET, CLOSE, SEARCH }
+    enum Icon { PREVIOUS, NEXT, MINUS, PLUS, ORBIT, RESET, CLOSE, SEARCH, SUN, MOON, PLAY, STOP }
 
     private static final ResourceLocation DISPLAY = new ResourceLocation("railwaylink", "studio_display");
     private static final ResourceLocation TEXT = new ResourceLocation("railwaylink", "studio_text");
@@ -78,6 +80,25 @@ final class StudioPaint implements AutoCloseable {
             }
             case RESET -> new double[][] {{.20, .38, .20, .20}, {.20, .20, .38, .20}, {.62, .20, .80, .20}, {.80, .20, .80, .38},
                     {.80, .62, .80, .80}, {.80, .80, .62, .80}, {.38, .80, .20, .80}, {.20, .80, .20, .62}};
+            case SUN -> {
+                double[][] rays = new double[32][];
+                double[][] disc = arc(.50, .50, .16, 0, 360, 0, 0);
+                for (int i = 0; i < 24; i++) rays[i] = disc[i];
+                for (int i = 0; i < 8; i++) {
+                    double a = Math.PI * i / 4;
+                    rays[24 + i] = new double[] {.5 + .28 * Math.cos(a), .5 + .28 * Math.sin(a), .5 + .38 * Math.cos(a), .5 + .38 * Math.sin(a)};
+                }
+                yield rays;
+            }
+            case MOON -> {
+                // A crescent: the outer rim of one circle and the inner edge where a second one bites into it.
+                List<double[]> rim = new ArrayList<>();
+                for (int a = 50; a < 320; a += 10) rim.add(segment(.50, .50, .30, a, a + 10));
+                for (int a = 110; a < 250; a += 10) rim.add(segment(.75, .50, .268, a, a + 10));
+                yield rim.toArray(double[][]::new);
+            }
+            case PLAY -> new double[][] {{.36, .26, .72, .50}, {.72, .50, .36, .74}, {.36, .74, .36, .26}};
+            case STOP -> new double[][] {{.32, .32, .68, .32}, {.68, .32, .68, .68}, {.68, .68, .32, .68}, {.32, .68, .32, .32}};
         };
         double half = Math.max(1.0, size * 0.045);
         ResourceLocation texture = texture("icon_" + icon + size, size, size, (px, py) -> {
@@ -92,6 +113,11 @@ final class StudioPaint implements AutoCloseable {
     public void close() {
         textures.values().forEach(Minecraft.getInstance().getTextureManager()::release);
         textures.clear();
+    }
+
+    private static double[] segment(double cx, double cy, double r, double from, double to) {
+        double a = Math.toRadians(from), b = Math.toRadians(to);
+        return new double[] {cx + r * Math.cos(a), cy + r * Math.sin(a), cx + r * Math.cos(b), cy + r * Math.sin(b)};
     }
 
     private static double[][] arc(double cx, double cy, double r, double from, double to, double headX, double headY) {

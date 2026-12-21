@@ -11,6 +11,9 @@ A read-only, full-screen showroom for installed rolling stock. Open a siding in 
 - **Save** sends the same siding update as MTR's own picker, so MTR's limits and RailwayLink's edit guard apply. Nothing
   is sent until then, and leaving with unsaved changes asks first. **Cancel** goes back to the siding's train.
 - **List** opens MTR's picker, for mixed trains the Studio can't build car by car.
+- **Night / day** (`N`): a navy sky with stars, dimmed scenery and glowing platform lamps; only a model's self-lit parts stay bright.
+- **Moving / stationary** (`M`): the sleepers, lamp posts and planting roll past and the train's "in service" parts show,
+  with its own MTR motor sound. Wheels do not turn. The sound has not been heard on a machine with audio yet.
 - Drag to orbit, right-drag to pan, scroll to zoom, `R` to reset, `Space` for auto-orbit, `Esc` to leave.
 - Never spawns vehicles itself and adds no server code or packet of its own.
 
