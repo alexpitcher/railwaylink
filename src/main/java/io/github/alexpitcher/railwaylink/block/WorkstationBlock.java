@@ -55,9 +55,14 @@ public final class WorkstationBlock extends BaseEntityBlock {
     @Override
     @SuppressWarnings("deprecation")
     public InteractionResult use(BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
-        if (!level.isClientSide && player instanceof ServerPlayer sp) {
-            String reason = DashboardNet.open(sp, pos);
-            if (reason != null) sp.displayClientMessage(Component.literal(reason), true);
+        if (!level.isClientSide && player instanceof ServerPlayer sp && level.getBlockEntity(pos) instanceof WorkstationBlockEntity ws) {
+            // Unbound, or sneak with an empty hand: the setup screen. Otherwise the dashboard, as before.
+            boolean setup = ws.operator() == null || (player.isShiftKeyDown() && player.getMainHandItem().isEmpty());
+            if (setup) io.github.alexpitcher.railwaylink.network.BindNet.offer(sp, pos, io.github.alexpitcher.railwaylink.network.BindNet.Kind.WORKSTATION);
+            else {
+                String reason = DashboardNet.open(sp, pos);
+                if (reason != null) sp.displayClientMessage(Component.literal(reason), true);
+            }
         }
         return InteractionResult.sidedSuccess(level.isClientSide);
     }

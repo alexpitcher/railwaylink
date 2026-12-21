@@ -24,8 +24,8 @@ import net.minecraftforge.network.simple.SimpleChannel;
  * viewer from the connection, never from anything the client says about itself.
  */
 public final class DashboardNet {
-    /** Bumped whenever the messages change incompatibly (2: separate request and reply messages with fixed directions). A mismatched client or server is refused when connecting. */
-    private static final String PROTOCOL = "5";
+    /** Bumped whenever the messages change incompatibly (6: the bind screen messages; 2: separate request and reply messages with fixed directions). A mismatched client or server is refused when connecting. */
+    private static final String PROTOCOL = "6";
     private static final int MAX_JSON = 1 << 18;
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(new ResourceLocation(RailwayLink.MOD_ID, "main"), () -> PROTOCOL, PROTOCOL::equals, PROTOCOL::equals);
 
@@ -43,6 +43,7 @@ public final class DashboardNet {
         CHANNEL.registerMessage(2, ConsoleAction.class, ConsoleAction::write, ConsoleAction::read, DashboardNet::onConsoleAction, java.util.Optional.of(net.minecraftforge.network.NetworkDirection.PLAY_TO_SERVER));
         CHANNEL.registerMessage(3, ConsoleView.class, ConsoleView::write, ConsoleView::read, DashboardNet::onConsoleView, java.util.Optional.of(net.minecraftforge.network.NetworkDirection.PLAY_TO_CLIENT));
         CHANNEL.registerMessage(4, ConsoleSetup.class, ConsoleSetup::write, ConsoleSetup::read, DashboardNet::onConsoleSetup, java.util.Optional.of(net.minecraftforge.network.NetworkDirection.PLAY_TO_SERVER));
+        BindNet.register(CHANNEL, 5);
     }
 
     public record Reply(BlockPos pos, String json) {

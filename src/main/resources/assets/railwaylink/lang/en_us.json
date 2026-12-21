@@ -22,5 +22,13 @@
   "railwaylink.console.position1": "Centre screen",
   "railwaylink.console.position2": "Right screen",
   "railwaylink.console.empty": "You are not staff of any company yet.",
-  "railwaylink.admin.status": "Railway Administration - %s operator(s). Use /railwaylink for depots, services and controls."
+  "railwaylink.admin.status": "Railway Administration - %s operator(s). Use /railwaylink for depots, services and controls.",
+  "railwaylink.bind.workstation": "Control workstation",
+  "railwaylink.bind.board": "Station board",
+  "railwaylink.bind.unbind": "Unbind",
+  "railwaylink.bind.no_operators": "You are not a member of any operator.",
+  "railwaylink.bind.bound_to": "Bound to %s",
+  "railwaylink.bind.station": "Station: %s",
+  "railwaylink.bind.owner": "Operator: %s",
+  "railwaylink.bind.no_station": "No station within 32 blocks of this board."
 }

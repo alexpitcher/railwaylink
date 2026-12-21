@@ -70,6 +70,11 @@ public final class StationBoardBlock extends BaseEntityBlock {
     @Override
     @SuppressWarnings("deprecation")
     public InteractionResult use(BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
+        if (!level.isClientSide && player instanceof net.minecraft.server.level.ServerPlayer sp && level.getBlockEntity(pos) instanceof StationBoardBlockEntity board) {
+            // Unbound, or sneak with an empty hand: the setup screen.
+            if (!board.bound() || (player.isShiftKeyDown() && player.getMainHandItem().isEmpty()))
+                io.github.alexpitcher.railwaylink.network.BindNet.offer(sp, pos, io.github.alexpitcher.railwaylink.network.BindNet.Kind.BOARD);
+        }
         return InteractionResult.sidedSuccess(level.isClientSide);
     }
 }

@@ -358,64 +358,25 @@ public final class RailwayCommands {
         return list.size();
     }
 
-    /** Binds (or unbinds) the control-room workstation the caller is looking at. An operator administrator, or a server admin. */
+    /** Binds (or unbinds) the control-room workstation the caller is looking at. The rules live in {@link io.github.alexpitcher.railwaylink.bind.BindService}. */
     private static int bindWorkstation(CommandContext<CommandSourceStack> c, boolean bind) throws CommandSyntaxException {
-        var s = c.getSource();
-        var player = s.getPlayerOrException();
+        var player = c.getSource().getPlayerOrException();
         var hit = player.pick(6.0, 0f, false);
         if (!(hit instanceof net.minecraft.world.phys.BlockHitResult bh) || !(player.level().getBlockEntity(bh.getBlockPos()) instanceof io.github.alexpitcher.railwaylink.block.WorkstationBlockEntity ws))
-            fail(c, "Look at a Control Room Workstation (within 6 blocks).");
-        var bh2 = (net.minecraft.world.phys.BlockHitResult) hit;
-        var ws2 = (io.github.alexpitcher.railwaylink.block.WorkstationBlockEntity) player.level().getBlockEntity(bh2.getBlockPos());
-        if (!bind) {
-            String current = ws2.operator();
-            if (current != null && !reg().canManage(actorId(s), Authority.isAdmin(s), current)) fail(c, "Only an administrator of " + current + " (or a server admin) can unbind it.");
-            ws2.bind(null);
-            reg().log(actorLabel(s), "workstation", "unbound " + bh2.getBlockPos().toShortString(), now());
-            return say(c, "Workstation unbound.");
-        }
-        String op = StringArgumentType.getString(c, "operator");
-        if (reg().get(op).isEmpty()) fail(c, "Unknown operator " + op + ".");
-        String existing = ws2.operator();
-        if (existing != null && !existing.equals(op) && reg().get(existing).isPresent() && !reg().canManage(actorId(s), Authority.isAdmin(s), existing)) {
-            reg().log(actorLabel(s), "denied", "rebind workstation " + bh2.getBlockPos().toShortString() + " from " + existing, now());
-            fail(c, "This workstation belongs to " + existing + "; only its administrator (or a server admin) can rebind it.");
-        }
-        if (!reg().canManage(actorId(s), Authority.isAdmin(s), op)) fail(c, "Only an administrator of " + op + " (or a server admin) can bind a workstation to it.");
-        ws2.bind(op, reg().get(op).map(Operator::uid).orElse(null));
-        reg().log(actorLabel(s), "workstation", "bound " + bh2.getBlockPos().toShortString() + " to " + op, now());
-        return say(c, "This workstation now belongs to " + op + ": only its staff can use it, and it shows only " + op + ".");
+            return fail(c, "Look at a Control Room Workstation (within 6 blocks).");
+        var out = io.github.alexpitcher.railwaylink.bind.BindService.bindWorkstation(player, ws, bind ? StringArgumentType.getString(c, "operator") : null);
+        return out.ok() ? say(c, out.message()) : fail(c, out.message());
     }
 
-    /** Binds (or unbinds) the departure board the caller is looking at to a station: its operator's administrator, or a server admin. */
+    /** Binds (or unbinds) the departure board the caller is looking at to a station. The rules live in {@link io.github.alexpitcher.railwaylink.bind.BindService}. */
     private static int bindBoard(CommandContext<CommandSourceStack> c, boolean bind) throws CommandSyntaxException {
-        var s = c.getSource();
-        var player = s.getPlayerOrException();
+        var player = c.getSource().getPlayerOrException();
         var hit = player.pick(6.0, 0f, false);
         if (!(hit instanceof net.minecraft.world.phys.BlockHitResult bh) || !(player.level().getBlockEntity(bh.getBlockPos()) instanceof io.github.alexpitcher.railwaylink.block.StationBoardBlockEntity board))
-            fail(c, "Look at a Station Departure Board (within 6 blocks).");
-        var board2 = (io.github.alexpitcher.railwaylink.block.StationBoardBlockEntity) player.level().getBlockEntity(((net.minecraft.world.phys.BlockHitResult) hit).getBlockPos());
-        if (board2.bound()) {
-            var current = new AssetRef(AssetRef.Kind.STATION, dim(c), board2.stationId());
-            var curOwner = reg().ownerOf(current);
-            boolean mayChange = Authority.isAdmin(s) || curOwner.map(o -> reg().canManage(actorId(s), false, o.id())).orElse(false);
-            if (!mayChange) {
-                reg().log(actorLabel(s), "denied", (bind ? "rebind" : "unbind") + " board " + board2.getBlockPos().toShortString(), now());
-                fail(c, "This board shows " + board2.stationName() + (curOwner.isPresent() ? ", which belongs to " + curOwner.get().id() : "") + "; only that operator's administrator (or a server admin) can " + (bind ? "rebind" : "unbind") + " it.");
-            }
-        }
-        if (!bind) {
-            board2.unbind();
-            reg().log(actorLabel(s), "board", "unbound " + board2.getBlockPos().toShortString(), now());
-            return say(c, "Board unbound.");
-        }
-        var station = oneStation(c, StringArgumentType.getString(c, "station"));
-        var owner = reg().ownerOf(station.ref());
-        boolean allowed = Authority.isAdmin(s) || owner.map(o -> reg().canManage(actorId(s), false, o.id())).orElse(false);
-        if (!allowed) fail(c, "Only an administrator of " + owner.map(Operator::id).orElse("the server") + " (or a server admin) can put a board on " + station.name() + ".");
-        board2.bind(station.ref().mtrId(), station.name());
-        reg().log(actorLabel(s), "board", "bound " + board2.getBlockPos().toShortString() + " to " + station.name(), now());
-        return say(c, "This board now shows " + station.name() + "'s predicted services.");
+            return fail(c, "Look at a Station Departure Board (within 6 blocks).");
+        var station = bind ? oneStation(c, StringArgumentType.getString(c, "station")) : null;
+        var out = io.github.alexpitcher.railwaylink.bind.BindService.bindBoard(player, board, bind, station);
+        return out.ok() ? say(c, out.message()) : fail(c, out.message());
     }
 
     private static int interchangeEdit(CommandContext<CommandSourceStack> c, boolean add) throws CommandSyntaxException {
