@@ -75,7 +75,7 @@ public final class BindNet {
         String owner = "", station = "";
         if (kind == Kind.WORKSTATION && be instanceof WorkstationBlockEntity ws) {
             bound = ws.operator() != null;
-            current = bound ? ws.operator() : "";
+            current = bound ? io.github.alexpitcher.railwaylink.ServerState.operators().get(ws.operator()).map(Operator::name).orElse(ws.operator()) : "";
             ops = BindService.operatorChoices(p).stream().map(o -> new Choice(o.id(), o.name())).toList();
         } else if (kind == Kind.BOARD && be instanceof StationBoardBlockEntity board) {
             bound = board.bound();
