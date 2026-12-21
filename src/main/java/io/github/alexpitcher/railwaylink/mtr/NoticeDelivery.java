@@ -20,7 +20,7 @@ public final class NoticeDelivery {
 
     static {
         var b = new ForgeConfigSpec.Builder();
-        PUBLIC_ANNOUNCEMENTS = b.comment("Announce confirmed cancellations, holds and late departures to every player in the dimension (staff always get operational notices).")
+        PUBLIC_ANNOUNCEMENTS = b.comment("Announce confirmed cancellations, holds and late departures to passengers standing near the station board of a station the service calls at (not the whole dimension). Staff always get operational notices.")
                 .define("publicAnnouncements", false);
         ENFORCE_APPROVALS = b.comment("With BorderLink installed: departures of an international route are not run until every country it passes through has approved it (BorderLink's country approvals). Only applies where the depot runs that one route, so the route of each departure is certain.")
                 .define("enforceCountryApprovals", true);
@@ -63,7 +63,10 @@ public final class NoticeDelivery {
         String subject = depotName(e.dimension(), e.subject().substring("depot:".length()));
         var online = server.getPlayerList().getPlayers().stream()
                 .filter(p -> MtrNetwork.dimensionId(p.level().dimension().location().toString()).equals(e.dimension())).toList();
-        var items = Notices.recipientItems(ServerState.operators(), e, subject, online.stream().map(ServerPlayer::getUUID).toList(), PUBLIC_ANNOUNCEMENTS.get());
+        // Passengers hear a service's news only at the station: the same audience as the station's own announcement (near its board).
+        var heard = StationAnnouncer.audience(e, online);
+        var items = Notices.recipientItems(ServerState.operators(), e, subject, online.stream().map(ServerPlayer::getUUID).toList(),
+                heard, PUBLIC_ANNOUNCEMENTS.get());
         long now = server.getTickCount();
         for (ServerPlayer p : online) {
             var item = items.get(p.getUUID());

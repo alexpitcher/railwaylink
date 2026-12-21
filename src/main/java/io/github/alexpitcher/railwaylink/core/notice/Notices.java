@@ -67,6 +67,15 @@ public final class Notices {
 
     /** Like {@link #recipients}, but each line carries its group and summary so a bulk change can be folded (see {@link NoticeBatcher}). */
     public static Map<UUID, Item> recipientItems(OperatorRegistry reg, ServiceEvent e, String subject, Collection<UUID> online, boolean publicAnnouncements) {
+        return recipientItems(reg, e, subject, online, online, publicAnnouncements);
+    }
+
+    /**
+     * As above, but passenger wording reaches only players in {@code passengerAudience} (those who can hear the station's
+     * announcement: near a board for a station calling at the service). Staff of the owning operator are told wherever they are.
+     */
+    public static Map<UUID, Item> recipientItems(OperatorRegistry reg, ServiceEvent e, String subject, Collection<UUID> online,
+                                                 Collection<UUID> passengerAudience, boolean publicAnnouncements) {
         Map<UUID, Item> out = new LinkedHashMap<>();
         String ops = operatorText(e, subject), pax = passengerText(e, subject);
         if (ops == null) return out;
@@ -77,7 +86,7 @@ public final class Notices {
                 String prefix = "[" + owner.name() + "] ";
                 out.put(p, new Item(prefix + ops, "ops|" + owner.id() + "|" + e.type() + "|" + e.subject() + "|" + (e.type() == ServiceEvent.Type.DEPARTURE_BLOCKED ? e.detail() : ""),
                         n -> prefix + subject + ": " + plural(n, "departure") + " " + opsTail));
-            } else if (publicAnnouncements && pax != null) {
+            } else if (publicAnnouncements && pax != null && passengerAudience.contains(p)) {
                 out.put(p, new Item(pax, "pax|" + e.type() + "|" + e.subject(), paxTail == null ? null : n -> plural(n, subject + " service") + " " + paxTail));
             }
         }
