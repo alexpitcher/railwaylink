@@ -32,6 +32,23 @@ jobs:
           fetch() { curl -sSfL -o "run/resourcepacks/$1" "$2" && echo "$3  run/resourcepacks/$1" | sha1sum -c -; }
           fetch class_378.zip "https://cdn.modrinth.com/data/AH6n8rNt/versions/BJ1Fx8cB/class_378.zip" ef58ebf2a64790ebb84eec6fd60e6ba1294b6bba
           fetch BR_Class_350.zip "https://cdn.modrinth.com/data/AKnLk2t2/versions/AwIijljB/BR_Class_350.zip" c960eb5e7f53e64858b6f5cda8148c7c51d5d1ef
+          # Both packs declare older pack formats (6 and 13), which 1.20.1 drops from the options as incompatible. For this test
+          # only, the CI copy's pack_format is set to 1.20.1's (15); no model, texture or other file is changed.
+          python3 - <<'PY'
+          import json, os, zipfile
+          for name in ["class_378.zip", "BR_Class_350.zip"]:
+              path = f"run/resourcepacks/{name}"
+              tmp = path + ".tmp"
+              with zipfile.ZipFile(path) as src, zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as dst:
+                  for info in src.infolist():
+                      data = src.read(info.filename)
+                      if info.filename == "pack.mcmeta":
+                          meta = json.loads(data.decode("utf-8-sig"))
+                          meta["pack"]["pack_format"] = 15
+                          data = json.dumps(meta, indent=2).encode()
+                      dst.writestr(info.filename, data)
+              os.replace(tmp, path)
+          PY
       - name: Run the client showcase
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
