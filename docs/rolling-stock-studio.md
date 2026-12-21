@@ -3,11 +3,16 @@
 A read-only, full-screen showroom for installed rolling stock. Open a siding in MTR's dashboard and press **Studio**.
 
 ## What it does
+- Opens from the siding screen's own **Selected Vehicle → Edit** button, showing the siding's current train.
 - Shows a formation on a model-railway diorama. Cabs go at the ends and trailers between them.
-- Browses train families (`< >`, or arrow keys) instead of single car parts, and changes 1 to 12 cars (`- +`).
-- Drag to orbit, right-drag to pan, scroll to zoom, `R` to reset, `Space` for auto-orbit, `Esc` to return to the siding.
-- Starts on the siding's current train when it has one.
-- Never spawns, changes or saves anything. There is no server code and no packet.
+- Browses train families (`< >`, or arrow keys) instead of single car parts, and changes the number of cars (`- +`).
+- Search (magnifier, `/` or `Ctrl+F`) finds a family by any words in its name.
+- Compares the train with the siding's rail length; track past the end of the siding is painted red.
+- **Save** sends the same siding update as MTR's own picker, so MTR's limits and RailwayLink's edit guard apply. Nothing
+  is sent until then, and leaving with unsaved changes asks first. **Cancel** goes back to the siding's train.
+- **List** opens MTR's picker, for mixed trains the Studio can't build car by car.
+- Drag to orbit, right-drag to pan, scroll to zoom, `R` to reset, `Space` for auto-orbit, `Esc` to leave.
+- Never spawns vehicles itself and adds no server code or packet of its own.
 
 ## Can Ponder host MTR's renderer? Yes
 Tested on Minecraft 1.20.1, Forge 47.4.28, MTR 4.0.5 and Ponder 1.0.91.
@@ -36,6 +41,8 @@ It loads two third-party packs (Class 378, Class 350) whose old `pack_format` is
 - Verified only with software rendering. No real-GPU or shader-pack check yet.
 - Doors stay closed. No door, light or sound preview, and no parts that MTR draws outside its optimized renderer
   (such as live destination displays).
-- No search, fit warning, editing or Apply.
+- No car-by-car editing.
+- Because the owner of a single-player world is always an administrator, the "Not saved" message has not been seen in a
+  client; the server's refusal is covered by `NativeEditGuardGameTests`.
 - Car roles are read from vehicle names. A pack with unusual names may show as several families or without cabs.
 - A zoomed-in train can pass behind the title and the dock.

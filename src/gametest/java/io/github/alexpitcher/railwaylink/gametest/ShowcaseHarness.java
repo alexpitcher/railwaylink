@@ -874,14 +874,17 @@ public final class ShowcaseHarness {
 
     /** Rolling Stock Studio (#227 spike), driven the way a player would: MTR's siding screen, the Studio button, mouse and Esc. */
     private static void studioSteps() {
-        job(2, ShowcaseHarness::openSidingScreen);
+        boolean saving = "studio".equals(System.getProperty("railwaylink.showcase.only"));   // the full run assigns this depot, so saving is checked alone
+        job(2, ShowcaseHarness::requestDashboard);
+        until(10, ShowcaseHarness::clientSidingArrived);
+        job(20, ShowcaseHarness::openSidingScreen);
         job(20, () -> {});
         shoot1("12_siding_screen_with_studio_button");
         job(2, ShowcaseHarness::clickStudioButton);
         studioLook("opened_from_siding", "13_studio_from_siding");
         job(2, () -> studioShow("378"));
         job(2, () -> { var s = studio(); if (s != null) s.showCars(3); });
-        studioLook("378 three cars", "13b_studio_class_378");
+        studioLook("378 three cars, too long for the siding", "13b_studio_class_378");
         job(2, ShowcaseHarness::dragAndZoom);
         job(20, () -> {});
         shoot1("13c_studio_class_378_orbited_zoomed");
@@ -892,14 +895,77 @@ public final class ShowcaseHarness {
         job(2, () -> studioShow("SP1900"));
         job(2, () -> { var s = studio(); if (s != null) s.showCars(1); });
         studioLook("bundled one car", "13e_studio_bundled_one_car");
+        job(2, () -> { var s = studio(); if (s != null) { s.charTyped('/', 0); for (char c : "class 3".toCharArray()) s.charTyped(c, 0); s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN, 0, 0); } });
+        job(20, () -> {});
+        shoot1("14_search");
+        job(2, () -> { var s = studio(); if (s != null) { s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE, 0, 0); s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE, 0, 0); } });
+        job(20, () -> { if (failure == null && studio() == null) failure = "studio: Esc closed the viewer with an unsaved train instead of asking"; });
+        shoot1("15_discard_question");
+        job(2, () -> { var s = studio(); if (s != null) s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE, 0, 0); });
         record();
-        job(2, () -> { if (mc().screen != null) mc().screen.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE, 0, 0); });
+        if (saving) saveSteps();
+        job(2, () -> { var s = studio(); if (s != null) s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE, 0, 0); });
+        job(10, ShowcaseHarness::clickDiscardIfAsked);
         job(10, () -> {
             if (failure != null) return;
-            if (mc().screen != sidingScreen) failure = "studio: Esc did not return to the siding screen, got " + mc().screen;
-            else LOG.info("studio: Esc returned to the siding screen");
+            if (mc().screen != sidingScreen) failure = "studio: closing did not return to the siding screen, got " + mc().screen;
+            else LOG.info("studio: returned to the siding screen");
         });
         job(2, () -> mc().setScreen(null));
+    }
+
+    /** Leaving with changes asks first; answer "Discard" with a real click where that button is drawn. */
+    private static void clickDiscardIfAsked() {
+        var s = studio();
+        if (s == null || !s.dirty()) return;
+        var window = mc().getWindow();
+        float u = Math.max(0.72F, window.getHeight() / 1080F);
+        int bw = Math.round(190 * u), bh = Math.round(52 * u), gap = Math.round(12 * u);
+        double x = window.getWidth() / 2 - bw / 2.0 - gap / 2.0, y = window.getHeight() - bh / 2.0 - Math.round(44 * u);
+        s.mouseClicked(x / window.getGuiScale(), y / window.getGuiScale(), 0);
+    }
+
+    /** Save for real: the server's siding must change, and a company the player does not belong to must refuse it. */
+    private static void saveSteps() {
+        job(2, () -> studioShow("378"));
+        job(2, () -> { var s = studio(); if (s != null) s.showCars(3); });
+        job(10, () -> { var s = studio(); if (s != null) s.save(); });
+        job(40, () -> expectServerSiding("too long a train is not sent", null));
+        job(2, () -> { var s = studio(); if (s != null) s.showCars(2); });
+        job(40, () -> {});
+        shoot1("16_ready_to_save");
+        job(2, () -> { var s = studio(); if (s != null) s.save(); });
+        until(5, () -> failure != null || studio() == null || !studio().notice().equals("Saving"));
+        job(40, () -> expectServerSiding("saved", "capitalstar"));
+        job(2, () -> { var s = studio(); if (s != null && !s.notice().equals("Saved")) failure = "studio: Save did not report success: " + s.notice(); });
+        shoot1("17_saved");
+        // A refusal cannot be staged here: the owner of a single-player world is always an admin. The server's refusal of this
+        // packet is covered by NativeEditGuardGameTests.
+    }
+
+    /** {@code family}: a piece of the vehicle id every car on the server's siding must now contain, or null to only report it. */
+    private static void expectServerSiding(String label, String family) {
+        server(() -> {
+            var ids = fixture.alphaSiding.getVehicleCars().stream().map(c -> c.getVehicleId()).toList();
+            LOG.info("studio: server siding after '{}' ({} m): {}", label, Math.round(fixture.alphaSiding.getRailLength()), ids);
+            if (family != null && (ids.size() != 2 || !ids.stream().allMatch(id -> id.contains(family)))) failure = "studio: " + label + ": the server's siding holds " + ids;
+            if (family == null && ids.size() == 3) failure = "studio: " + label + ": the server's siding holds " + ids;
+        });
+    }
+
+    private static void requestDashboard() {
+        if (fixture == null || fixture.alphaSiding == null) { failure = "studio: the showcase world has no siding"; return; }
+        server(() -> org.mtr.mod.packet.PacketOpenDashboardScreen.sendDirectlyToServer(new org.mtr.mapping.holder.ServerWorld(level()),
+                new org.mtr.mapping.holder.ServerPlayerEntity(mc().getSingleplayerServer().getPlayerList().getPlayers().get(0)), org.mtr.core.data.TransportMode.TRAIN));
+    }
+
+    private static org.mtr.core.data.Siding clientSiding;
+
+    /** The client's own copy of the siding, as MTR's dashboard holds it for a player. */
+    private static boolean clientSidingArrived() {
+        if (failure != null) return true;
+        clientSiding = org.mtr.mod.client.MinecraftClientData.getDashboardInstance().sidingIdMap.get(fixture.alphaSiding.getId());
+        return clientSiding != null;
     }
 
     /** A short walk-through saved as numbered frames (rec_000.png ...), one every two ticks, for a video of the Studio in motion. */
@@ -963,21 +1029,22 @@ public final class ShowcaseHarness {
     }
 
     private static void openSidingScreen() {
-        if (fixture == null || fixture.alphaSiding == null) { failure = "studio: the showcase world has no siding"; return; }
-        sidingScreen = new org.mtr.mod.screen.SidingScreen(fixture.alphaSiding, fixture.alphaSiding.getTransportMode(), null);
+        if (clientSiding == null) return;
+        sidingScreen = new org.mtr.mod.screen.SidingScreen(clientSiding, clientSiding.getTransportMode(), null);
         mc().setScreen(sidingScreen);
     }
 
     private static void clickStudioButton() {
         for (var child : mc().screen.children()) {
-            if (child instanceof net.minecraft.client.gui.components.Button b && b.getMessage().getString().equals("Studio")) {
+            // MTR's own "Selected Vehicle" button, replaced in place.
+            if (child instanceof net.minecraft.client.gui.components.Button b && b.getClass() == net.minecraft.client.gui.components.Button.class) {
                 mc().screen.mouseClicked(b.getX() + b.getWidth() / 2.0, b.getY() + b.getHeight() / 2.0, 0);
-                if (studio() == null) failure = "studio: clicking the Studio button did not open the viewer";
+                if (studio() == null) failure = "studio: clicking the siding screen's Edit button did not open the viewer";
                 else listFamilies();
                 return;
             }
         }
-        failure = "studio: MTR's siding screen has no Studio button";
+        failure = "studio: MTR's siding screen has no replaced Edit button";
     }
 
     private static void dragAndZoom() {

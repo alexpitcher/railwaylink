@@ -2,8 +2,9 @@ package io.github.alexpitcher.railwaylink.client.studio;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -17,34 +18,53 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.opengl.GL11;
-import org.mtr.core.data.TransportMode;
+import org.mtr.core.data.Siding;
+import org.mtr.core.data.VehicleCar;
 import org.mtr.mod.client.CustomResourceLoader;
 import org.mtr.mod.resource.VehicleResource;
 
 /**
- * Rolling Stock Studio: a read-only showroom for installed stock. A formation stands on a model-railway diorama (a Ponder
- * scene) under a golden-hour sky; drag to orbit, right-drag to pan, scroll to zoom, browse train families and change the
- * number of cars. It never spawns, changes or saves anything, and Esc returns to the screen it was opened from.
+ * Rolling Stock Studio: a showroom for the installed stock of one siding. The train stands on a model-railway diorama (a
+ * Ponder scene) under a golden-hour sky. Browsing changes only a draft; nothing is sent to the server until Save, which
+ * goes through MTR's own siding update.
  */
 public final class StudioScreen extends Screen {
     private static final Logger LOG = LogManager.getLogger("RailwayLinkStudio");
-    private static final int MAX_CARS = 12;
+    private static final int MAX_CARS = 24, SEARCH_ROWS = 7;
     private static final float HOME_YAW = 38, HOME_PITCH = -27;
     private static final long PAUSE_NANOS = 5_000_000_000L, ARRIVAL_NANOS = 900_000_000L;
 
-    private static final int CREAM = 0xFFFFF3DF, MUTED = 0xFFD8C2C0, AMBER = 0xFFF4B860, DOCK = 0xE61E1730, DOCK_EDGE = 0x33FFF3DF;
+    private static final int CREAM = 0xFFFFF3DF, MUTED = 0xFFD8C2C0, AMBER = 0xFFF4B860, CORAL = 0xFFFF9D8A, INK = 0xFF1E1730,
+            DOCK = 0xE61E1730, DOCK_EDGE = 0x33FFF3DF;
 
-    private record Control(int x, int y, int size, Runnable action) {
+    /** Anything clickable: a round icon button, a text button or a search result. */
+    private record Control(int x, int y, int w, int h, Runnable action) {
         boolean contains(double px, double py) {
-            return Math.hypot(px - x - size / 2.0, py - y - size / 2.0) <= size / 2.0;
+            return px >= x && px < x + w && py >= y && py < y + h;
         }
     }
 
     private final Screen previous;
+    private final Siding siding;
+    private final Runnable listPicker;
     private final List<StudioNames.Group<VehicleResource>> families = new ArrayList<>();
+    private final Map<String, VehicleResource> vehiclesById = new HashMap<>();
+    private final Map<String, Integer> familyById = new HashMap<>();
     private final StudioPaint paint = new StudioPaint();
     private final List<Control> controls = new ArrayList<>();
-    private final Map<StudioPaint.Icon, Float> hover = new EnumMap<>(StudioPaint.Icon.class);
+    private final Map<String, Float> hover = new HashMap<>();
+
+    private List<VehicleResource> draft = new ArrayList<>();
+    private List<String> saved;
+    private boolean changed, confirmingDiscard, missing;
+    private StudioSave pending;
+    private String notice = "";
+    private int noticeColour = MUTED;
+
+    private boolean searching;
+    private String query = "";
+    private final List<Integer> results = new ArrayList<>();
+    private int highlighted, firstRow;
 
     private StudioStage stage;
     private int index, cars = 3;
@@ -55,24 +75,51 @@ public final class StudioScreen extends Screen {
     private long lastNanos, pausedUntil, arrivedAt;
     private String renderError = "";
 
-    public StudioScreen(Screen previous, TransportMode mode, List<String> currentCars) {
+    /** @param listPicker opens MTR's own vehicle picker for this siding, for trains the Studio can't build car by car. */
+    public StudioScreen(Screen previous, Siding siding, Runnable listPicker) {
         super(Component.literal("Rolling Stock Studio"));
         this.previous = previous;
+        this.siding = siding;
+        this.listPicker = listPicker;
         List<VehicleResource> vehicles = new ArrayList<>();
-        CustomResourceLoader.iterateVehicles(mode, vehicles::add);
+        CustomResourceLoader.iterateVehicles(siding.getTransportMode(), vehicles::add);
         Map<String, StudioNames.Group<VehicleResource>> byName = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
-        String current = null;
         for (VehicleResource vehicle : vehicles) {
             StudioNames.Car car = StudioNames.parse(vehicle.getName().getString());
             byName.computeIfAbsent(car.family(), f -> new StudioNames.Group<>(f, car.title(), car.variant(), new EnumMap<>(StudioNames.Role.class)))
                     .cars().putIfAbsent(car.role(), vehicle);
-            if (!currentCars.isEmpty() && vehicle.getId().equals(currentCars.get(0))) current = car.family();
+            vehiclesById.put(vehicle.getId(), vehicle);
         }
         families.addAll(StudioNames.shareTrailers(new ArrayList<>(byName.values())));
-        if (current != null) {
-            cars = Math.min(MAX_CARS, currentCars.size());
-            for (int i = 0; i < families.size(); i++) if (families.get(i).family().equals(current)) index = i;
+        for (int i = 0; i < families.size(); i++) {
+            for (VehicleResource vehicle : families.get(i).cars().values()) familyById.putIfAbsent(vehicle.getId(), i);
         }
+        loadSaved();
+    }
+
+    /** Puts the siding's own train on the stage, car for car; an empty siding starts with a suggestion. */
+    private void loadSaved() {
+        saved = StudioSave.ids(siding.getVehicleCars());
+        changed = false;
+        List<VehicleResource> actual = new ArrayList<>();
+        for (String id : saved) {
+            VehicleResource vehicle = vehiclesById.get(id);
+            if (vehicle != null) actual.add(vehicle);
+        }
+        if (!actual.isEmpty()) {
+            draft = actual;
+            cars = actual.size();
+            index = familyById.getOrDefault(actual.get(0).getId(), 0);
+        } else {
+            // Nothing to show from the siding: suggest a train, no longer than the siding can take.
+            cars = 3;
+            draft = formation();
+            while (cars > 1 && !fits()) {
+                cars--;
+                draft = formation();
+            }
+        }
+        missing = actual.size() != saved.size();
     }
 
     @Override
@@ -85,8 +132,15 @@ public final class StudioScreen extends Screen {
         return false;
     }
 
+    /** Leaving with an unsaved train asks first. */
     @Override
     public void onClose() {
+        if (pending != null) return;
+        if (dirty()) {
+            confirmingDiscard = true;
+            searching = false;
+            return;
+        }
         Minecraft.getInstance().setScreen(previous);
     }
 
@@ -101,6 +155,7 @@ public final class StudioScreen extends Screen {
         long now = System.nanoTime();
         float dt = lastNanos == 0 ? 0 : Math.min(0.1F, (now - lastNanos) / 1e9F);
         lastNanos = now;
+        pollSave();
         if (autoOrbit && dragButton < 0 && now > pausedUntil) yaw += dt * 4;
         float follow = 1 - (float) Math.exp(-dt * 14);
         shownYaw += (yaw - shownYaw) * follow;
@@ -113,6 +168,7 @@ public final class StudioScreen extends Screen {
         float unit = 1F / (float) window.getGuiScale();
         int w = window.getWidth(), h = window.getHeight();
         float u = Math.max(0.72F, h / 1080F);
+        double px = mouseX / unit, py = mouseY / unit;
 
         g.pose().pushPose();
         g.pose().scale(unit, unit, 1);
@@ -125,8 +181,15 @@ public final class StudioScreen extends Screen {
 
         g.pose().pushPose();
         g.pose().scale(unit, unit, 1);
+        controls.clear();
         drawTitle(g, w, u, eased);
-        drawDock(g, w, h, u, mouseX / unit, mouseY / unit, dt);
+        drawTopButtons(g, w, u, px, py, dt);
+        if (confirmingDiscard) drawConfirm(g, w, h, u, px, py, dt);
+        else {
+            drawDock(g, w, h, u, px, py, dt);
+            drawSaveBar(g, w, h, u, px, py, dt);
+        }
+        if (searching) drawSearch(g, w, h, u, px, py);
         g.pose().popPose();
     }
 
@@ -134,13 +197,19 @@ public final class StudioScreen extends Screen {
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         double scale = Minecraft.getInstance().getWindow().getGuiScale();
         if (button == 0) {
-            for (Control control : controls) {
+            // Last drawn is on top, so look from the end.
+            for (int i = controls.size() - 1; i >= 0; i--) {
+                Control control = controls.get(i);
                 if (control.contains(mouseX * scale, mouseY * scale)) {
                     Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1));
                     control.action().run();
                     return true;
                 }
             }
+        }
+        if (searching) {
+            searching = false;
+            return true;
         }
         if (button > 1) return false;
         dragButton = button;
@@ -170,6 +239,10 @@ public final class StudioScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
+        if (searching) {
+            firstRow = Math.max(0, Math.min(results.size() - SEARCH_ROWS, firstRow - (int) Math.signum(delta)));
+            return true;
+        }
         zoom = (float) Math.max(0.5, Math.min(8, zoom * Math.pow(1.12, delta)));
         touch();
         return true;
@@ -177,6 +250,27 @@ public final class StudioScreen extends Screen {
 
     @Override
     public boolean keyPressed(int key, int scan, int modifiers) {
+        if (searching) {
+            switch (key) {
+                case GLFW.GLFW_KEY_ESCAPE -> searching = false;
+                case GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> choose();
+                case GLFW.GLFW_KEY_UP -> highlight(highlighted - 1);
+                case GLFW.GLFW_KEY_DOWN -> highlight(highlighted + 1);
+                case GLFW.GLFW_KEY_BACKSPACE -> {
+                    if (!query.isEmpty()) search(query.substring(0, query.length() - 1));
+                }
+                default -> {}
+            }
+            return true;
+        }
+        if (confirmingDiscard) {
+            if (key == GLFW.GLFW_KEY_ESCAPE) confirmingDiscard = false;
+            return true;
+        }
+        if (key == GLFW.GLFW_KEY_F && hasControlDown()) {
+            openSearch();
+            return true;
+        }
         switch (key) {
             case GLFW.GLFW_KEY_LEFT -> step(-1);
             case GLFW.GLFW_KEY_RIGHT -> step(1);
@@ -191,19 +285,29 @@ public final class StudioScreen extends Screen {
         return true;
     }
 
+    @Override
+    public boolean charTyped(char typed, int modifiers) {
+        if (searching) {
+            if (typed >= ' ' && query.length() < 40) search(query + typed);
+            return true;
+        }
+        if (typed == '/' && !confirmingDiscard) {
+            openSearch();
+            return true;
+        }
+        return super.charTyped(typed, modifiers);
+    }
+
     /** Harness hook: the train families in browsing order. */
     public List<String> familyNames() {
-        List<String> names = new ArrayList<>();
-        families.forEach(f -> names.add(f.family()));
-        return names;
+        return families.stream().map(StudioNames.Group::family).toList();
     }
 
     /** Harness hook: shows the first family whose name contains {@code text}. Returns false when none does. */
     public boolean selectMatching(String text) {
         for (int i = 0; i < families.size(); i++) {
             if (families.get(i).family().contains(text)) {
-                index = i;
-                rebuild(true);
+                select(i);
                 return true;
             }
         }
@@ -227,17 +331,123 @@ public final class StudioScreen extends Screen {
         return renderError;
     }
 
-    private void step(int delta) {
-        if (families.isEmpty()) return;
-        index = Math.floorMod(index + delta, families.size());
+    /** Harness hook: the line under the title that reports saving. */
+    public String notice() {
+        return notice;
+    }
+
+    /** Harness hook: true when the draft differs from the siding. */
+    public boolean dirty() {
+        return changed && !draft.stream().map(VehicleResource::getId).toList().equals(saved);
+    }
+
+    /** Harness hook: presses Save. */
+    public void save() {
+        if (pending != null || !dirty() || !fits()) return;
+        pending = StudioSave.send(siding, draft);
+        notice = pending == null ? "Not saved. MTR would drop some of these cars." : "Saving";
+        noticeColour = pending == null ? CORAL : MUTED;
+    }
+
+    private void pollSave() {
+        if (pending == null) return;
+        switch (pending.poll()) {
+            case SAVED -> {
+                saved = draft.stream().map(VehicleResource::getId).toList();
+                changed = false;
+                pending = null;
+                notice = "Saved";
+                noticeColour = AMBER;
+            }
+            case REFUSED -> {
+                pending = null;
+                notice = "Not saved. The server didn't accept it; you may not own this depot.";
+                noticeColour = CORAL;
+            }
+            default -> {}
+        }
+    }
+
+    private void cancel() {
+        loadSaved();
+        notice = "";
         rebuild(true);
     }
 
+    private double length() {
+        return Siding.getTotalVehicleLength(StudioSave.cars(draft));
+    }
+
+    private int carLimit() {
+        return Math.min(MAX_CARS, siding.getTransportMode().maxLength);
+    }
+
+    private boolean fits() {
+        return length() <= siding.getRailLength() && draft.size() <= siding.getTransportMode().maxLength;
+    }
+
+    private List<VehicleResource> formation() {
+        List<VehicleResource> formation = new ArrayList<>();
+        if (families.isEmpty()) return formation;
+        Map<StudioNames.Role, VehicleResource> roles = families.get(index).cars();
+        for (int i = 0; i < cars; i++) formation.add(StudioNames.pick(roles, i, cars));
+        return formation;
+    }
+
+    private void select(int family) {
+        if (pending != null) return;
+        index = family;
+        cars = Math.max(1, Math.min(carLimit(), cars));
+        edit(true);
+    }
+
+    private void step(int delta) {
+        if (!families.isEmpty()) select(Math.floorMod(index + delta, families.size()));
+    }
+
     private void setCars(int count) {
-        int next = Math.max(1, Math.min(MAX_CARS, count));
-        if (next == cars) return;
+        int next = Math.max(1, Math.min(carLimit(), count));
+        if (next == cars || pending != null) return;
         cars = next;
-        rebuild(false);
+        edit(false);
+    }
+
+    private void edit(boolean arriving) {
+        draft = formation();
+        changed = true;
+        notice = "";
+        rebuild(arriving);
+    }
+
+    private void openSearch() {
+        searching = true;
+        search("");
+    }
+
+    private void search(String text) {
+        query = text;
+        results.clear();
+        Map<Integer, Integer> rank = new HashMap<>();
+        for (int i = 0; i < families.size(); i++) {
+            int match = StudioNames.match(families.get(i).family(), query);
+            if (match >= 0) {
+                results.add(i);
+                rank.put(i, match);
+            }
+        }
+        results.sort(Comparator.comparingInt(rank::get));
+        highlighted = firstRow = 0;
+    }
+
+    private void highlight(int row) {
+        if (results.isEmpty()) return;
+        highlighted = Math.floorMod(row, results.size());
+        firstRow = Math.max(highlighted - SEARCH_ROWS + 1, Math.min(firstRow, highlighted));
+    }
+
+    private void choose() {
+        if (highlighted < results.size()) select(results.get(highlighted));
+        searching = false;
     }
 
     private void toggleOrbit() {
@@ -258,12 +468,9 @@ public final class StudioScreen extends Screen {
     }
 
     private void rebuild(boolean arriving) {
-        if (families.isEmpty() || Minecraft.getInstance().level == null) return;
-        Map<StudioNames.Role, VehicleResource> roles = families.get(index).cars();
-        List<VehicleResource> formation = new ArrayList<>();
-        for (int i = 0; i < cars; i++) formation.add(StudioNames.pick(roles, i, cars));
+        if (draft.isEmpty() || Minecraft.getInstance().level == null) return;
         try {
-            stage = new StudioStage(Collections.unmodifiableList(formation));
+            stage = new StudioStage(List.copyOf(draft), siding.getRailLength());
             renderError = "";
         } catch (RuntimeException | LinkageError e) {
             stage = null;
@@ -276,9 +483,9 @@ public final class StudioScreen extends Screen {
     private void drawStage(GuiGraphics g, float eased, float partialTick) {
         int blocks = stage.size();
         // Ponder draws 30 pixels per block; fit the whole diorama at this camera angle.
-        float fit = Math.min(width * 0.98F / (30 * (blocks * 0.79F + 4)), height * 0.60F / (30 * (blocks * 0.30F + 8)));
+        float fit = Math.min(width * 0.98F / (30 * (blocks * 0.79F + 4)), height * 0.56F / (30 * (blocks * 0.30F + 8)));
         try {
-            stage.render(g, width, height, width / 2F + panX, height * 0.53F + panY, fit * shownZoom, shownYaw, shownPitch,
+            stage.render(g, width, height, width / 2F + panX, height * 0.52F + panY, fit * shownZoom, shownYaw, shownPitch,
                     (1 - eased) * blocks * 0.7F, partialTick);
         } catch (RuntimeException | LinkageError e) {
             renderError = e.toString();
@@ -296,26 +503,57 @@ public final class StudioScreen extends Screen {
 
     private void drawTitle(GuiGraphics g, int w, float u, float eased) {
         int margin = Math.round(48 * u);
-        if (families.isEmpty()) {
+        if (draft.isEmpty()) {
             StudioPaint.text(g, font, StudioPaint.display("No stock installed"), margin, margin, 2F * u, CREAM);
             return;
         }
         var family = families.get(index);
         Component title = StudioPaint.display(family.title());
-        float scale = Math.min(2.2F * u, (w - margin * 2 - 80 * u) / Math.max(1, font.width(title)));
+        float scale = Math.min(2.2F * u, (w - margin * 2 - 290 * u) / Math.max(1, font.width(title)));
         int alpha = Math.max(8, (int) (eased * 255)) << 24;
         float rise = (1 - eased) * 14 * u;
         StudioPaint.text(g, font, title, margin, margin + rise, scale, (CREAM & 0xFFFFFF) | alpha);
-        String detail = (family.variant().isEmpty() ? "" : family.variant() + "   \u00b7   ") + cars + (cars == 1 ? " car" : " cars")
-                + (stage == null ? "" : "   \u00b7   " + Math.round(stage.formationLength()) + " m");
-        StudioPaint.text(g, font, StudioPaint.body(detail), margin + 2, margin + rise + 30 * scale, 2.6F * u, (MUTED & 0xFFFFFF) | alpha);
-        if (!renderError.isEmpty()) {
-            StudioPaint.text(g, font, StudioPaint.body("This train can't be shown: " + renderError), margin, margin + 120 * u, 1.6F * u, 0xFFFFB4A8);
-        }
+
+        double length = length(), room = siding.getRailLength();
+        String detail = (family.variant().isEmpty() ? "" : family.variant() + "   \u00b7   ") + draft.size() + (draft.size() == 1 ? " car" : " cars");
+        float y = margin + rise + 30 * scale;
+        StudioPaint.text(g, font, StudioPaint.body(detail), margin + 2, y, 2.6F * u, (MUTED & 0xFFFFFF) | alpha);
+        String fit = draft.size() > siding.getTransportMode().maxLength ? "Too many cars for this siding"
+                : length <= room ? Math.round(length) + " m on a " + Math.round(room) + " m siding"
+                : "Too long by " + (long) Math.ceil(length - room) + " m for this " + Math.round(room) + " m siding";
+        StudioPaint.text(g, font, StudioPaint.body(fit), margin + 2, y + 30 * u, 2.6F * u, ((fits() ? MUTED : CORAL) & 0xFFFFFF) | alpha);
+
+        String status = !renderError.isEmpty() ? "This train can't be shown: " + renderError : !notice.isEmpty() ? notice : editing();
+        int colour = !renderError.isEmpty() ? CORAL : !notice.isEmpty() ? noticeColour : AMBER;
+        StudioPaint.text(g, font, StudioPaint.body(status), margin + 2, y + 66 * u, 2.4F * u, colour);
+    }
+
+    /** What is on the stage: the train the siding has now, or a change that has not been saved. */
+    private String editing() {
+        String depot = siding.area == null ? "" : ", " + siding.area.getName().split("\\|\\|")[0];
+        String where = "siding " + siding.getName() + depot;
+        if (dirty()) return "Editing " + where + ". Not saved yet.";
+        String subject = where.substring(0, 1).toUpperCase(java.util.Locale.ROOT) + where.substring(1);
+        if (saved.isEmpty()) return subject + " has no train yet. This is a suggestion.";
+        if (missing) return subject + " has cars that aren't installed here. This is not its train.";
+        return "Current train on " + where;
+    }
+
+    private void drawTopButtons(GuiGraphics g, int w, float u, double mouseX, double mouseY, float dt) {
+        int size = Math.round(52 * u), edge = Math.round(32 * u);
+        paint.pill(g, w - size - edge, edge, size, size, size / 2, DOCK);
+        round(g, "close", w - size - edge, edge, size, StudioPaint.Icon.CLOSE, this::onClose, mouseX, mouseY, dt, false);
+        paint.pill(g, w - size * 2 - edge - Math.round(12 * u), edge, size, size, size / 2, DOCK);
+        round(g, "search", w - size * 2 - edge - Math.round(12 * u), edge, size, StudioPaint.Icon.SEARCH, this::openSearch, mouseX, mouseY, dt, false);
+        int listWidth = Math.round(96 * u);
+        textButton(g, "list", "List", w - size * 2 - edge - Math.round(24 * u) - listWidth, edge, listWidth, size, DOCK, CREAM, () -> {
+            // MTR's picker edits the siding itself, so it only opens with nothing unsaved here.
+            if (dirty()) confirmingDiscard = true;
+            else if (pending == null) listPicker.run();
+        }, mouseX, mouseY, dt, u);
     }
 
     private void drawDock(GuiGraphics g, int w, int h, float u, double mouseX, double mouseY, float dt) {
-        controls.clear();
         int button = Math.round(52 * u), pad = Math.round(8 * u), gap = Math.round(18 * u);
         int familyLabel = Math.round(150 * u), carLabel = Math.round(112 * u);
         int[] groups = {button * 2 + familyLabel + pad * 2, button * 2 + carLabel + pad * 2, button * 2 + pad * 3};
@@ -323,24 +561,68 @@ public final class StudioScreen extends Screen {
         int x = (w - groups[0] - groups[1] - groups[2] - gap * 2) / 2;
 
         dockGroup(g, x, y, groups[0], height);
-        control(g, x + pad, y + pad, button, StudioPaint.Icon.PREVIOUS, () -> step(-1), mouseX, mouseY, dt, false);
-        dockLabel(g, x + pad + button + familyLabel / 2, y + height / 2, families.isEmpty() ? "No trains" : (index + 1) + " of " + families.size(), u);
-        control(g, x + pad + button + familyLabel, y + pad, button, StudioPaint.Icon.NEXT, () -> step(1), mouseX, mouseY, dt, false);
+        round(g, "previous", x + pad, y + pad, button, StudioPaint.Icon.PREVIOUS, () -> step(-1), mouseX, mouseY, dt, false);
+        centred(g, families.isEmpty() ? "No trains" : (index + 1) + " of " + families.size(), x + pad + button + familyLabel / 2, y + height / 2, u, CREAM);
+        // The counter is also a way into search.
+        controls.add(new Control(x + pad + button, y, familyLabel, height, this::openSearch));
+        round(g, "next", x + pad + button + familyLabel, y + pad, button, StudioPaint.Icon.NEXT, () -> step(1), mouseX, mouseY, dt, false);
         x += groups[0] + gap;
 
         dockGroup(g, x, y, groups[1], height);
-        control(g, x + pad, y + pad, button, StudioPaint.Icon.MINUS, () -> setCars(cars - 1), mouseX, mouseY, dt, false);
-        dockLabel(g, x + pad + button + carLabel / 2, y + height / 2, cars + (cars == 1 ? " car" : " cars"), u);
-        control(g, x + pad + button + carLabel, y + pad, button, StudioPaint.Icon.PLUS, () -> setCars(cars + 1), mouseX, mouseY, dt, false);
+        round(g, "minus", x + pad, y + pad, button, StudioPaint.Icon.MINUS, () -> setCars(cars - 1), mouseX, mouseY, dt, false);
+        centred(g, draft.size() + (draft.size() == 1 ? " car" : " cars"), x + pad + button + carLabel / 2, y + height / 2, u, CREAM);
+        round(g, "plus", x + pad + button + carLabel, y + pad, button, StudioPaint.Icon.PLUS, () -> setCars(cars + 1), mouseX, mouseY, dt, false);
         x += groups[1] + gap;
 
         dockGroup(g, x, y, groups[2], height);
-        control(g, x + pad, y + pad, button, StudioPaint.Icon.ORBIT, this::toggleOrbit, mouseX, mouseY, dt, autoOrbit);
-        control(g, x + pad * 2 + button, y + pad, button, StudioPaint.Icon.RESET, this::resetView, mouseX, mouseY, dt, false);
+        round(g, "orbit", x + pad, y + pad, button, StudioPaint.Icon.ORBIT, this::toggleOrbit, mouseX, mouseY, dt, autoOrbit);
+        round(g, "reset", x + pad * 2 + button, y + pad, button, StudioPaint.Icon.RESET, this::resetView, mouseX, mouseY, dt, false);
+    }
 
-        int close = Math.round(52 * u), edge = Math.round(32 * u);
-        paint.pill(g, w - close - edge, edge, close, close, close / 2, DOCK);
-        control(g, w - close - edge, edge, close, StudioPaint.Icon.CLOSE, this::onClose, mouseX, mouseY, dt, false);
+    private void drawSaveBar(GuiGraphics g, int w, int h, float u, double mouseX, double mouseY, float dt) {
+        if (!dirty()) return;
+        int bw = Math.round(150 * u), bh = Math.round(52 * u), gap = Math.round(12 * u);
+        int y = h - bh - Math.round(120 * u), x = w / 2 - bw - gap / 2;
+        textButton(g, "cancel", "Cancel", x, y, bw, bh, DOCK, CREAM, this::cancel, mouseX, mouseY, dt, u);
+        boolean ready = pending == null && fits();
+        textButton(g, "save", "Save", x + bw + gap, y, bw, bh, ready ? AMBER : 0x99463C50, ready ? INK : MUTED, this::save, mouseX, mouseY, dt, u);
+    }
+
+    private void drawConfirm(GuiGraphics g, int w, int h, float u, double mouseX, double mouseY, float dt) {
+        int bw = Math.round(190 * u), bh = Math.round(52 * u), gap = Math.round(12 * u);
+        int y = h - bh - Math.round(44 * u), x = w / 2 - bw - gap / 2;
+        centred(g, "Discard your changes?", w / 2, y - Math.round(34 * u), u, CREAM);
+        textButton(g, "discard", "Discard", x, y, bw, bh, DOCK, CORAL, () -> Minecraft.getInstance().setScreen(previous), mouseX, mouseY, dt, u);
+        textButton(g, "keep", "Keep editing", x + bw + gap, y, bw, bh, AMBER, INK, () -> confirmingDiscard = false, mouseX, mouseY, dt, u);
+    }
+
+    private void drawSearch(GuiGraphics g, int w, int h, float u, double mouseX, double mouseY) {
+        controls.clear();
+        g.fill(0, 0, w, h, 0x99100B1C);
+        int pw = Math.min(w - Math.round(64 * u), Math.round(720 * u)), row = Math.round(46 * u);
+        int x = (w - pw) / 2, y = Math.round(h * 0.12F), ph = Math.round(76 * u) + row * SEARCH_ROWS + Math.round(14 * u);
+        paint.pill(g, x, y, pw, ph, Math.round(26 * u), 0xF51E1730);
+        // Clicks on the panel itself must not close it.
+        controls.add(new Control(x, y, pw, ph, () -> {}));
+        int pad = Math.round(26 * u);
+        paint.icon(g, StudioPaint.Icon.SEARCH, x + pad + Math.round(12 * u), y + Math.round(38 * u), Math.round(34 * u), MUTED);
+        String typed = query.isEmpty() ? "Search trains" : query + "_";
+        StudioPaint.text(g, font, StudioPaint.body(typed), x + pad + 40 * u, y + 26 * u, 2.6F * u, query.isEmpty() ? MUTED : CREAM);
+        g.fill(x + pad, y + Math.round(68 * u), x + pw - pad, y + Math.round(68 * u) + 1, DOCK_EDGE);
+        int top = y + Math.round(76 * u);
+        if (results.isEmpty()) centred(g, "No train matches \u201c" + query + "\u201d", w / 2, top + row, u, MUTED);
+        for (int i = 0; i < SEARCH_ROWS && firstRow + i < results.size(); i++) {
+            int at = firstRow + i, rowY = top + row * i;
+            Control control = new Control(x + pad / 2, rowY, pw - pad, row, () -> {
+                highlighted = at;
+                choose();
+            });
+            controls.add(control);
+            if (control.contains(mouseX, mouseY)) paint.pill(g, control.x(), rowY, control.w(), row, row / 2, 0x22FFF3DF);
+            if (at == highlighted) paint.pill(g, control.x(), rowY, control.w(), row, row / 2, 0x40F4B860);
+            String name = font.plainSubstrByWidth(families.get(results.get(at)).family(), (int) ((pw - pad * 2) / (2.3F * u)));
+            StudioPaint.text(g, font, StudioPaint.body(name), x + pad, rowY + row / 2F - 11 * u, 2.3F * u, CREAM);
+        }
     }
 
     private void dockGroup(GuiGraphics g, int x, int y, int w, int h) {
@@ -348,21 +630,36 @@ public final class StudioScreen extends Screen {
         paint.pill(g, x, y, w, h, h / 2, DOCK);
     }
 
-    private void dockLabel(GuiGraphics g, int cx, int cy, String label, float u) {
+    private void centred(GuiGraphics g, String label, int cx, int cy, float u, int colour) {
         Component text = StudioPaint.body(label);
         float scale = 2.3F * u;
-        StudioPaint.text(g, font, text, cx - font.width(text) * scale / 2, cy - 5 * scale, scale, CREAM);
+        StudioPaint.text(g, font, text, cx - font.width(text) * scale / 2, cy - 5 * scale, scale, colour);
     }
 
-    private void control(GuiGraphics g, int x, int y, int size, StudioPaint.Icon icon, Runnable action, double mouseX, double mouseY, float dt, boolean on) {
-        Control control = new Control(x, y, size, action);
+    private float hovered(String key, Control control, double mouseX, double mouseY, float dt) {
+        float amount = hover.getOrDefault(key, 0F);
+        amount += ((control.contains(mouseX, mouseY) ? 1 : 0) - amount) * (1 - (float) Math.exp(-dt * 18));
+        hover.put(key, amount);
+        return amount;
+    }
+
+    private void round(GuiGraphics g, String key, int x, int y, int size, StudioPaint.Icon icon, Runnable action, double mouseX, double mouseY,
+            float dt, boolean on) {
+        Control control = new Control(x, y, size, size, action);
         controls.add(control);
-        float target = control.contains(mouseX, mouseY) ? 1 : 0;
-        float amount = hover.getOrDefault(icon, 0F);
-        amount += (target - amount) * (1 - (float) Math.exp(-dt * 18));
-        hover.put(icon, amount);
+        float amount = hovered(key, control, mouseX, mouseY, dt);
         if (on) paint.pill(g, x, y, size, size, size / 2, AMBER);
         if (amount > 0.01F) paint.pill(g, x, y, size, size, size / 2, ((int) (amount * 60) << 24) | 0xFFF3DF);
-        paint.icon(g, icon, x + size / 2, y + size / 2, size * 3 / 5, on ? 0xFF1E1730 : CREAM);
+        paint.icon(g, icon, x + size / 2, y + size / 2, size * 3 / 5, on ? INK : CREAM);
+    }
+
+    private void textButton(GuiGraphics g, String key, String label, int x, int y, int w, int h, int fill, int ink, Runnable action,
+            double mouseX, double mouseY, float dt, float u) {
+        Control control = new Control(x, y, w, h, action);
+        controls.add(control);
+        float amount = hovered(key, control, mouseX, mouseY, dt);
+        paint.pill(g, x, y, w, h, h / 2, fill);
+        if (amount > 0.01F) paint.pill(g, x, y, w, h, h / 2, ((int) (amount * 40) << 24) | 0xFFF3DF);
+        centred(g, label, x + w / 2, y + h / 2, u, ink);
     }
 }

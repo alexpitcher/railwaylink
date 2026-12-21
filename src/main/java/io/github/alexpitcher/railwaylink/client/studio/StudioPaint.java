@@ -18,7 +18,7 @@ import net.minecraft.resources.ResourceLocation;
  * typefaces. Everything is drawn in screen pixels, so it looks the same at every GUI scale.
  */
 final class StudioPaint implements AutoCloseable {
-    enum Icon { PREVIOUS, NEXT, MINUS, PLUS, ORBIT, RESET, CLOSE }
+    enum Icon { PREVIOUS, NEXT, MINUS, PLUS, ORBIT, RESET, CLOSE, SEARCH }
 
     private static final ResourceLocation DISPLAY = new ResourceLocation("railwaylink", "studio_display");
     private static final ResourceLocation TEXT = new ResourceLocation("railwaylink", "studio_text");
@@ -71,6 +71,11 @@ final class StudioPaint implements AutoCloseable {
             case PLUS -> new double[][] {{.24, .50, .76, .50}, {.50, .24, .50, .76}};
             case CLOSE -> new double[][] {{.28, .28, .72, .72}, {.72, .28, .28, .72}};
             case ORBIT -> arc(.50, .50, .30, -20, 290, .80, .19);
+            case SEARCH -> {
+                double[][] lens = arc(.43, .43, .23, 0, 360, 0, 0);
+                lens[lens.length - 2] = lens[lens.length - 1] = new double[] {.60, .60, .80, .80};
+                yield lens;
+            }
             case RESET -> new double[][] {{.20, .38, .20, .20}, {.20, .20, .38, .20}, {.62, .20, .80, .20}, {.80, .20, .80, .38},
                     {.80, .62, .80, .80}, {.80, .80, .62, .80}, {.38, .80, .20, .80}, {.20, .80, .20, .62}};
         };

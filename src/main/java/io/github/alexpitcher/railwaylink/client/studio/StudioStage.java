@@ -49,18 +49,26 @@ final class StudioStage {
     private static final Vector3f TRAIN_FILL_LIGHT = new Vector3f(0.55F, -0.25F, 0.8F).normalize();
 
     private final List<VehicleResource> formation;
-    private final double length;
+    private final double length, siding;
+    private final double sidingStart, trainStart;
     private final int size;
     private final PonderScene scene;
     private boolean trainVisible = true;
     private float slide;
 
-    StudioStage(List<VehicleResource> formation) {
+    /** @param sidingLength the siding's usable length in blocks, or 0 when there is none to show. */
+    StudioStage(List<VehicleResource> formation, double sidingLength) {
         this.formation = formation;
         double total = 0;
         for (VehicleResource car : formation) total += spacing(car);
         length = total;
-        size = (int) Math.ceil(total) + END * 2;
+        siding = sidingLength;
+        // Room for the train, and for the end of the siding when it is close enough to matter.
+        double room = Math.max(total, Math.min(sidingLength, total + 24));
+        size = (int) Math.ceil(room) + END * 2;
+        sidingStart = END;
+        boolean fits = sidingLength <= 0 || total <= sidingLength;
+        trainStart = fits ? (size - total) / 2 : sidingStart;
         PonderLevel level = new PonderLevel(BlockPos.ZERO, Minecraft.getInstance().level);
         build(level);
         level.createBackup();
@@ -130,6 +138,8 @@ final class StudioStage {
                 BlockState ground = Math.abs(dz) <= 1 ? (noise(x, dz) % 6 == 0 ? Blocks.ANDESITE : Blocks.GRAVEL).defaultBlockState()
                         : dz < -1 ? Blocks.POLISHED_ANDESITE.defaultBlockState()
                         : Blocks.MOSS_BLOCK.defaultBlockState();
+                // Track past the end of the siding is painted red: that part of the train has nowhere to stand.
+                if (Math.abs(dz) <= 1 && pastSiding(x)) ground = Blocks.RED_CONCRETE.defaultBlockState();
                 set(level, x, 0, mid + dz, ground);
                 set(level, x, -1, mid + dz, (Math.abs(dz) == 4 || x == 0 || x == size - 1 ? Blocks.STRIPPED_DARK_OAK_WOOD : Blocks.DIRT).defaultBlockState());
             }
@@ -155,6 +165,23 @@ final class StudioStage {
                         : null;
                 if (plant != null) set(level, x, 1, mid + dz, plant);
             }
+        }
+        if (siding > 0) {
+            sidingEnd(level, (int) sidingStart - 1, mid);
+            int far = (int) Math.ceil(sidingStart + siding);
+            if (far < size) sidingEnd(level, far, mid);
+        }
+    }
+
+    private boolean pastSiding(int x) {
+        return siding > 0 && length > siding && x >= sidingStart + siding;
+    }
+
+    /** A red post either side of the track where the siding stops. */
+    private static void sidingEnd(PonderLevel level, int x, int mid) {
+        for (int dz : new int[] {-2, 2}) {
+            set(level, x, 1, mid + dz, Blocks.RED_CONCRETE.defaultBlockState());
+            set(level, x, 2, mid + dz, Blocks.RED_CONCRETE.defaultBlockState());
         }
     }
 
@@ -225,7 +252,7 @@ final class StudioStage {
         }
 
         private void drawCars(GraphicsHolder holder) {
-            double x = (size - length) / 2 + slide;
+            double x = trainStart + slide;
             for (int i = 0; i < formation.size(); i++) {
                 VehicleResource car = formation.get(i);
                 double span = spacing(car);

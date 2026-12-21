@@ -70,6 +70,17 @@ public final class StudioNames {
         return kept;
     }
 
+    /**
+     * Search rank of a family name for what the player typed: 0 when every word appears, starting with the first; 1 when
+     * every word appears somewhere; -1 when one is missing. Case does not matter.
+     */
+    public static int match(String family, String query) {
+        String name = family.toLowerCase(java.util.Locale.ROOT);
+        String[] words = query.trim().toLowerCase(java.util.Locale.ROOT).split("\\s+");
+        for (String word : words) if (!name.contains(word)) return -1;
+        return name.startsWith(words[0]) ? 0 : 1;
+    }
+
     /** Which role to use at {@code position} of a formation of {@code cars}, given the roles the family actually has. */
     public static <T> T pick(Map<Role, T> available, int position, int cars) {
         Role[] order;

@@ -4,7 +4,6 @@ import io.github.alexpitcher.railwaylink.RailwayLink;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.network.chat.Component;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ScreenEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -14,7 +13,10 @@ import org.mtr.core.data.Siding;
 import org.mtr.mod.screen.SavedRailScreenBase;
 import org.mtr.mod.screen.SidingScreen;
 
-/** Adds a "Studio" button to MTR's siding screen. MTR's own editor stays exactly as it was. */
+/**
+ * Makes MTR's "Selected Vehicle: Edit" button on the siding screen open the Studio. MTR's own picker stays reachable from
+ * the Studio's "List" button. Without Ponder the screen is left exactly as it was.
+ */
 @Mod.EventBusSubscriber(modid = RailwayLink.MOD_ID, value = Dist.CLIENT)
 public final class StudioEntry {
     private StudioEntry() {}
@@ -23,24 +25,21 @@ public final class StudioEntry {
     public static void sidingScreen(ScreenEvent.Init.Post event) {
         Screen screen = event.getScreen();
         if (!(screen instanceof SidingScreen) || !ModList.get().isLoaded("ponder")) return;
-        Siding siding = sidingOf(screen);
-        if (siding == null) return;
-        // Top edge: MTR's siding number field starts 20 pixels down.
-        Button studio = Button.builder(Component.literal("Studio"), b -> {
-                    var cars = siding.getVehicleCars().stream().map(car -> car.getVehicleId()).toList();
-                    Minecraft.getInstance().setScreen(new StudioScreen(screen, siding.getTransportMode(), cars));
-                })
-                .bounds(screen.width - 68, 0, 64, 18)
-                .build();
-        event.addListener(studio);
+        if (!(field(SavedRailScreenBase.class, "savedRailBase", screen) instanceof Siding siding)
+                || !(field(SidingScreen.class, "buttonSelectTrain", screen) instanceof net.minecraft.client.gui.components.Button edit)
+                || !event.getListenersList().contains(edit)) return;
+        event.removeListener(edit);
+        event.addListener(Button.builder(edit.getMessage(), b -> Minecraft.getInstance().setScreen(new StudioScreen(screen, siding, edit::onPress)))
+                .bounds(edit.getX(), edit.getY(), edit.getWidth(), edit.getHeight())
+                .build());
     }
 
-    /** MTR keeps the siding it edits in a protected field of its base screen; the field name is the same in MTR's own jar. */
-    private static Siding sidingOf(Screen screen) {
+    /** MTR keeps these in private fields of its screens; the field names are the same in MTR's own jar. */
+    private static Object field(Class<?> owner, String name, Object target) {
         try {
-            var field = SavedRailScreenBase.class.getDeclaredField("savedRailBase");
+            var field = owner.getDeclaredField(name);
             field.setAccessible(true);
-            return field.get(screen) instanceof Siding siding ? siding : null;
+            return field.get(target);
         } catch (ReflectiveOperationException | RuntimeException e) {
             return null;
         }

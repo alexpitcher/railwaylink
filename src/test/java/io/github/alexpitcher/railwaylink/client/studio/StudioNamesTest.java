@@ -43,6 +43,14 @@ class StudioNamesTest {
     }
 
     @Test
+    void searchNeedsEveryWordAndPrefersTheStartOfTheName() {
+        assertEquals(0, StudioNames.match("Class 378 (Black Livery)", "class black"));
+        assertEquals(1, StudioNames.match("British Rail Class 378", "378"));
+        assertEquals(-1, StudioNames.match("Class 350/1 (LNWR)", "350 black"));
+        assertEquals(0, StudioNames.match("Class 350/1 (LNWR)", "  "));
+    }
+
+    @Test
     void formationPutsCabsAtTheEndsAndFallsBackWhenTheFamilyLacksARole() {
         Map<Role, String> full = Map.of(Role.FRONT, "f", Role.TRAILER, "t", Role.REAR, "r");
         assertEquals("f", StudioNames.pick(full, 0, 3));
