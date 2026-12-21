@@ -829,7 +829,7 @@ public final class ShowcaseHarness {
                 markerResult = io.github.alexpitcher.railwaylink.client.ConsoleClient.showcaseClickMarker("select", markerKey);
                 LOG.info("console click: {} marker {} -> {}", m[1], markerKey, markerResult);
                 if (!markerResult.contains("gui px")) failure = failure == null ? "console click: the " + m[1] + " marker cannot be clicked on the real screen (" + markerResult + ")" : failure;
-                else { int w = Integer.parseInt(markerResult.substring(markerResult.indexOf(", ") + 2, markerResult.indexOf("x"))); if (w < 6) failure = failure == null ? "console click: the " + m[1] + " marker is only " + markerResult + " on the real screen" : failure; }
+                else { int from = markerResult.indexOf(", ") + 2; int w = Integer.parseInt(markerResult.substring(from, markerResult.indexOf('x', from))); if (w < 6) failure = failure == null ? "console click: the " + m[1] + " marker is only " + markerResult + " on the real screen" : failure; }
             });
             job(40, () -> {});
             job(2, () -> server(() -> {
