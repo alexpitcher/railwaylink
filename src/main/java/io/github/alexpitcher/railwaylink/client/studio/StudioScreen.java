@@ -113,6 +113,12 @@ public final class StudioScreen extends Screen {
         return true;
     }
 
+    /** The world keeps running behind the viewer; Minecraft would otherwise pause and save the single-player server. */
+    @Override
+    public boolean isPauseScreen() {
+        return false;
+    }
+
     @Override
     public void onClose() {
         Minecraft.getInstance().setScreen(previous);
