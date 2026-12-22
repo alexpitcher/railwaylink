@@ -222,7 +222,7 @@ final class StudioStage {
                 train.drawRail(holder);
                 if (trainVisible) train.drawCars(holder);
             });
-            CustomResourceLoader.OPTIMIZED_RENDERER_WRAPPER.render(false);
+            StudioShaders.withOwnShader(() -> CustomResourceLoader.OPTIMIZED_RENDERER_WRAPPER.render(false));
             buffer.endBatch();
         } finally {
             RenderSystem.setShaderColor(1, 1, 1, 1);
@@ -376,7 +376,7 @@ final class StudioStage {
                 drawRail(holder);
                 if (trainVisible) drawCars(holder);
             });
-            CustomResourceLoader.OPTIMIZED_RENDERER_WRAPPER.render(false);
+            StudioShaders.withOwnShader(() -> CustomResourceLoader.OPTIMIZED_RENDERER_WRAPPER.render(false));
             RenderSystem.setShaderFogStart(fogStart);
             RenderSystem.setShaderFogEnd(fogEnd);
             moonlight();

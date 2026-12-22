@@ -48,7 +48,9 @@ It loads two third-party packs (Class 378, Class 350) whose old `pack_format` is
 
 ## Limitations
 - Not yet tried with the Create 6.0.8 jar itself installed, only with standalone Ponder and Flywheel of the same versions.
-- Verified only with software rendering. No real-GPU or shader-pack check yet.
+- With an Oculus shader pack on, MTR would hand the train to vanilla shaders, which draws nothing on a screen (0.1.1 had
+  this fault). The Studio keeps MTR on its own shader while it draws, so the preview has no shader-pack effects.
+- Verified only with software rendering.
 - Doors stay closed. No door, light or sound preview, and no parts that MTR draws outside its optimized renderer
   (such as live destination displays).
 - No car-by-car editing.
