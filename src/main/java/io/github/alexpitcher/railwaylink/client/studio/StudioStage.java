@@ -60,6 +60,7 @@ final class StudioStage {
     private final List<VehicleResource> formation;
     private final List<Scenery> scenery = new ArrayList<>();
     private final List<float[]> lamps = new ArrayList<>();
+    private float[] axis = {0, 0, 1, 0};
     private final double length, siding;
     private final double sidingStart, trainStart;
     private final int size;
@@ -118,7 +119,7 @@ final class StudioStage {
      * how far a moving train has gone, in blocks.
      */
     void render(GuiGraphics g, int screenWidth, int screenHeight, float cx, float cy, float zoom, float yaw, float pitch, float slide,
-            float night, double travelled, boolean running, float partialTick) {
+            float night, double travelled, boolean running, float partialTick, java.util.function.Consumer<StudioEffects.View> effects) {
         this.slide = slide;
         this.night = night;
         this.travelled = travelled;
@@ -148,6 +149,10 @@ final class StudioStage {
         RenderSystem.setShaderColor(1, 1, 1, 1);
         pose.popPose();
         RenderSystem.restoreProjectionMatrix();
+        float guiScale = (float) Minecraft.getInstance().getWindow().getGuiScale();
+        // The diorama is 30 gui units to the block; the ortho projection turns that into depth-buffer units.
+        effects.accept(new StudioEffects.View(false, 30 * zoom * Math.abs(projection.m22()) / 2, 30 * zoom * guiScale,
+                axis[0] * guiScale, (screenHeight - axis[1]) * guiScale, axis[2] * guiScale, (screenHeight - axis[3]) * guiScale));
         // Leave no diorama depth behind, or the dock and titles would be hidden behind the train.
         RenderSystem.clear(org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
     }
@@ -180,7 +185,8 @@ final class StudioStage {
      * The view from inside: a perspective camera at standing height {@code along} the walkway, looking {@code yaw} degrees
      * from straight ahead. The cars, rail and passing lineside are drawn around it.
      */
-    void renderInside(GuiGraphics g, float aspect, double along, float yaw, float pitch, float night, double travelled, boolean running) {
+    void renderInside(GuiGraphics g, float aspect, double along, float yaw, float pitch, float night, double travelled, boolean running,
+            java.util.function.Consumer<StudioEffects.View> effects) {
         this.night = night;
         this.travelled = travelled;
         this.running = running;
@@ -224,6 +230,8 @@ final class StudioStage {
             });
             StudioShaders.withOwnShader(() -> CustomResourceLoader.OPTIMIZED_RENDERER_WRAPPER.render(false));
             buffer.endBatch();
+            RenderSystem.setShaderColor(1, 1, 1, 1);
+            effects.accept(new StudioEffects.View(true, 1, 1, 0, 0, 1, 0));
         } finally {
             RenderSystem.setShaderColor(1, 1, 1, 1);
             RenderSystem.setShaderFogStart(fogStart);
@@ -385,6 +393,10 @@ final class StudioStage {
         private void drawScenery(GuiGraphics g, MultiBufferSource buffer) {
             var blocks = Minecraft.getInstance().getBlockRenderer();
             PoseStack pose = g.pose();
+            // Where the train's two ends are on screen, for the depth of field.
+            Vector4f from = new Vector4f((float) trainStart, 2, size / 2 + 0.5F, 1).mul(pose.last().pose());
+            Vector4f to = new Vector4f((float) (trainStart + length), 2, size / 2 + 0.5F, 1).mul(pose.last().pose());
+            axis = new float[] {from.x, from.y, to.x, to.y};
             for (Scenery item : scenery) {
                 // The train's front faces -x, so the lineside passes towards +x and comes round again.
                 double x = (item.x() + travelled) % size;

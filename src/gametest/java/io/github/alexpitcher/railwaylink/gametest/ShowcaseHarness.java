@@ -1141,10 +1141,11 @@ public final class ShowcaseHarness {
         job(60, () -> {});
         studioLook("night", "20_night");
         job(20, () -> { if (studio() != null) emptyStage = Screenshot.takeScreenshot(mc().getMainRenderTarget()); });
-        job(10, () -> expectMotion("standing", false));
+        // Long enough for a fresh frame between the two photos, even on a software renderer running a shader pack.
+        job(30, () -> expectMotion("standing", false));
         job(2, () -> { var s = studio(); if (s != null) s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_M, 0, 0); });
         job(100, () -> { if (studio() != null) emptyStage = Screenshot.takeScreenshot(mc().getMainRenderTarget()); });
-        job(6, () -> expectMotion("moving", true));
+        job(30, () -> expectMotion("moving", true));
         shoot1("21_night_moving");
         job(2, () -> { var s = studio(); if (s != null) { s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_M, 0, 0); s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_N, 0, 0); } });
         job(80, () -> {});

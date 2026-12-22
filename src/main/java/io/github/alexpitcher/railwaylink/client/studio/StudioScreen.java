@@ -69,6 +69,7 @@ public final class StudioScreen extends Screen {
     private StudioStage stage;
     private final StudioSound sound = new StudioSound();
     private boolean night, moving, inside;
+    private final StudioEffects effects = new StudioEffects();
     private float nightAmount, speed, lookYaw, lookPitch;
     private double travelled, along;
     private final StudioBrand brand = new StudioBrand();
@@ -153,6 +154,7 @@ public final class StudioScreen extends Screen {
     public void removed() {
         sound.stop();
         paint.close();
+        effects.close();
         stage = null;
     }
 
@@ -541,7 +543,7 @@ public final class StudioScreen extends Screen {
         float fit = Math.min(width * 0.98F / (30 * (blocks * 0.79F + 4)), height * 0.56F / (30 * (blocks * 0.30F + 8)));
         try {
             stage.render(g, width, height, width / 2F + panX, height * 0.52F + panY, fit * shownZoom, shownYaw, shownPitch,
-                    (1 - eased) * blocks * 0.7F, nightAmount, travelled, speed > 0.5F, partialTick);
+                    (1 - eased) * blocks * 0.7F, nightAmount, travelled, speed > 0.5F, partialTick, this::applyEffects);
         } catch (RuntimeException | LinkageError e) {
             renderError = e.toString();
             LOG.error("Rolling Stock Studio could not draw {}", families.get(index).family(), e);
@@ -671,7 +673,7 @@ public final class StudioScreen extends Screen {
         try {
             var walkway = stage.walkway();
             along = Math.max(walkway.from(), Math.min(walkway.to(), along));
-            stage.renderInside(g, aspect, along, lookYaw, lookPitch, nightAmount, travelled, speed > 0.5F);
+            stage.renderInside(g, aspect, along, lookYaw, lookPitch, nightAmount, travelled, speed > 0.5F, this::applyEffects);
         } catch (RuntimeException | LinkageError e) {
             renderError = e.toString();
             LOG.error("Rolling Stock Studio could not draw the inside of {}", families.get(index).family(), e);
@@ -761,6 +763,10 @@ public final class StudioScreen extends Screen {
         round(g, "orbit", x + pad * 3 + button * 2, y + pad, button, StudioPaint.Icon.ORBIT, this::toggleOrbit, mouseX, mouseY, dt, autoOrbit);
         round(g, "reset", x + pad * 4 + button * 3, y + pad, button, StudioPaint.Icon.RESET, this::resetView, mouseX, mouseY, dt, false);
         round(g, "inside", x + pad * 5 + button * 4, y + pad, button, StudioPaint.Icon.INSIDE, this::toggleInside, mouseX, mouseY, dt, false);
+    }
+
+    private void applyEffects(StudioEffects.View view) {
+        effects.apply(view, nightAmount);
     }
 
     private void drawSaveBar(GuiGraphics g, int w, int h, float u, double mouseX, double mouseY, float dt) {
