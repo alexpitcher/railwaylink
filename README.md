@@ -12,6 +12,7 @@ Minecraft 1.20.1 / Forge 47.4.28 / Java 17 / MTR 4.0.5 (needed at runtime). Bord
 - **Track is shared**: no company owns track; rails never restrict who may edit them or whether a service runs (see [track authority](docs/track-authority.md)).
 - **Railway Administration block**: live map deck, and right-click opens the dashboard (scoped to what the viewer may see and do). **Control Room Workstation**: the same dashboard bound to one operator (`workstation bind`), staff only.
 - **Station Departure Board**: a wall panel showing a station's real MTR predictions (`board bind`).
+- **Rolling Stock Studio**: a full-screen 3D showroom for installed trains, outside and inside, opened from a siding's **Edit** button; search, change the number of cars and save (needs Create or Ponder; see [studio](docs/rolling-stock-studio.md)).
 - **Event stream** (`RailwayServiceEvent`, `docs/api.md`) for other mods; hold and operator state persist across restarts.
 - **Station announcements** from real service data only: confirmed cancellations, holds and late departures (with the measured delay), and "arriving" calls from MTR's own predictions, for players near a bound station board; signed with the owning company. A server administrator can switch public announcements on or off in the dashboard.
 - **Interchanges**: walking links between stations and the onward connections they allow are managed in the dashboard (station inspector); connections come from MTR's predictions.

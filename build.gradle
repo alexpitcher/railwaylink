@@ -34,6 +34,13 @@ minecraft {
             // Dev/CI screenshot harness (src/gametest/.../ShowcaseHarness): ./gradlew runClient -Pshowcase
             if (project.hasProperty("showcase")) {
                 property "railwaylink.showcase", "true"
+                if (project.property("showcase") == "studio") property "railwaylink.showcase.only", "studio"
+                if (project.property("showcase") == "sweep") {
+                    property "railwaylink.showcase.only", "sweep"
+                    // Model buffers live outside the heap and MTR never frees them, so leave them room.
+                    jvmArgs "-Xmx10G"
+                    if (project.hasProperty('sweepList')) property "railwaylink.showcase.sweepList", project.property('sweepList')
+                }
                 args "--width", "1920", "--height", "1080"
             }
         }
@@ -60,6 +67,10 @@ if (digest(mtrJar) != mtr_sha1) throw new GradleException('Cached MTR checksum m
 repositories {
     flatDir { dirs mtrJar.parentFile }
     maven { url = 'https://repo.spongepowered.org/repository/maven-public/' }
+    maven {
+        url = 'https://maven.createmod.net'
+        content { includeGroup 'net.createmod.ponder'; includeGroup 'dev.engine-room.flywheel' }
+    }
 }
 dependencies {
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
@@ -67,6 +78,15 @@ dependencies {
     compileOnly 'org.spongepowered:mixin:0.8.5'
     compileOnly fg.deobf("local:mtr:${mtr_version}")
     runtimeOnly fg.deobf("local:mtr:${mtr_version}")
+    // Rolling Stock Studio (#227) is hosted on Create's Ponder library. Optional at runtime and never bundled: a pack with
+    // Create already has these exact versions. Added to dev runs only for the Studio (-Pshowcase or -Pponder).
+    compileOnly fg.deobf("net.createmod.ponder:Ponder-Forge-1.20.1:${ponder_version}") { transitive = false }
+    compileOnly fg.deobf("dev.engine-room.flywheel:flywheel-forge-1.20.1:${flywheel_version}") { transitive = false }
+    if (project.hasProperty('showcase') || project.hasProperty('ponder')) {
+        runtimeOnly fg.deobf("net.createmod.ponder:Ponder-Forge-1.20.1:${ponder_version}") { transitive = false }
+        runtimeOnly fg.deobf("dev.engine-room.flywheel:flywheel-forge-1.20.1:${flywheel_version}") { transitive = false }
+        runtimeOnly 'io.github.llamalad7:mixinextras-forge:0.4.1'
+    }
     testImplementation files(mtrJar)
     testImplementation platform("org.junit:junit-bom:${junit_version}")
     testImplementation 'org.junit.jupiter:junit-jupiter'
@@ -113,6 +133,7 @@ tasks.named('jar', Jar) {
             'RailwayLink-Commit': buildCommit, 'RailwayLink-Dirty': buildDirty.toString(), 'RailwayLink-Run': buildRun) }
     from('LICENSE') { into 'META-INF' }
     from('NOTICE') { into 'META-INF' }
+    from('docs/third-party') { into 'META-INF/third-party' }
     finalizedBy 'reobfJar'
 }
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
@@ -121,6 +142,20 @@ tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 // previous run's fixture. Every GameTest run starts from a clean world.
 tasks.matching { it.name == 'runGameTestServer' }.configureEach {
     doFirst { delete project.file('run-gametest/world') }
+}
+
+// Optional all-stock sweep: -PsweepMods=<folder of production addon jars> puts each of them into the dev runtime
+// (deobfuscated like MTR). Never part of the shipped jar.
+if (project.hasProperty('sweepMods')) {
+    def sweepDir = layout.buildDirectory.dir('sweep-mods').get().asFile
+    sweepDir.mkdirs()
+    def names = []
+    file(project.property('sweepMods')).listFiles().findAll { it.name.endsWith('.jar') }.sort { it.name }.eachWithIndex { jar, i ->
+        java.nio.file.Files.copy(jar.toPath(), new File(sweepDir, "sweep${i}-ci.jar").toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        names << "sweep${i}"
+    }
+    repositories { flatDir { dirs sweepDir } }
+    dependencies { names.each { runtimeOnly fg.deobf("local:${it}:ci") } }
 }
 
 // Optional interop run: -PborderlinkJar=<path to a BorderLink production jar> puts the real BorderLink into the dev runtime (deobfuscated like MTR)

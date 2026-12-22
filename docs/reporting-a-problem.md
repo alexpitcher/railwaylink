@@ -5,12 +5,12 @@ Every RailwayLink jar records the exact source it was built from, so a crash rep
 ## Find the build line
 
 - **Log:** at startup the mod logs one line, for example
-  `RailwayLink 0.1.0-alpha1 commit 8b1fa9907f6e8bced1f6e4a3cf11a10d5fe3f63e, CI run 194`.
-  Search `latest.log` for `RailwayLink 0.1.0-alpha1 commit`.
+  `RailwayLink 0.1.1 commit 8b1fa9907f6e8bced1f6e4a3cf11a10d5fe3f63e, CI run 194`.
+  Search `latest.log` for `RailwayLink ` followed by the version and `commit`.
 - **Crash report:** under *System Details* there is a `RailwayLink build` entry with the same text.
 - **Jar:** `META-INF/MANIFEST.MF` has `RailwayLink-Commit`, `RailwayLink-Dirty` and `RailwayLink-Run`; the same values are in `railwaylink-build.properties` at the root of the jar.
 
-The semantic version (`0.1.0-alpha1`) does not change between builds; the commit does.
+The semantic version only changes on a release; the commit changes with every build.
 
 ## Read it
 

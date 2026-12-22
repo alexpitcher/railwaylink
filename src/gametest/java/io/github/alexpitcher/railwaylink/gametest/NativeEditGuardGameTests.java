@@ -49,6 +49,42 @@ public class NativeEditGuardGameTests {
         packet.runServer(new MinecraftServer(h.getLevel().getServer()), new ServerPlayerEntity(who));
     }
 
+    /** The request the Studio's Save (and MTR's own vehicle selector) sends: a siding carrying a new list of cars. */
+    private static UpdateDataRequest newCars(org.mtr.core.data.Siding existing, String vehicleId) {
+        var scratch = new ClientData();
+        var copy = new org.mtr.core.data.Siding(new JsonReader(Utilities.getJsonObjectFromData(existing)), scratch);
+        copy.getVehicleCars().clear();
+        copy.getVehicleCars().add(new org.mtr.core.data.VehicleCar(vehicleId, 10, 2, -3, 3, 0.5, 0.5));
+        return new UpdateDataRequest(scratch).addSiding(copy);
+    }
+
+    private static boolean carries(org.mtr.core.data.Siding siding, String vehicleId) {
+        return siding.getVehicleCars().stream().anyMatch(car -> car.getVehicleId().equals(vehicleId));
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 800_000)
+    public static void anotherOperatorCannotChangeTheTrainOnASiding(GameTestHelper h) {
+        TwoOperatorFixture.build(h, f -> {
+            var reg = ServerState.operators();
+            String op = "gs" + f.suffixDigits();
+            ServerPlayer owner = FakePlayerFactory.get(h.getLevel(), new GameProfile(UUID.nameUUIDFromBytes("rl227-owner".getBytes()), "rl227_owner"));
+            ServerPlayer outsider = FakePlayerFactory.get(h.getLevel(), new GameProfile(UUID.nameUUIDFromBytes("rl227-outsider".getBytes()), "rl227_outsider"));
+            reg.create("test", op, "Siding owner", 0);
+            reg.setMember("test", op, owner.getUUID(), Role.DISPATCHER, 0);
+            reg.assign("test", op, new AssetRef(AssetRef.Kind.DEPOT, f.sim.dimension, depotNamed(f, f.alphaDepot).getId()), 0);
+
+            send(h, outsider, new PacketUpdateData(newCars(f.alphaSiding, "rl227_outsider_car")));
+            h.runAfterDelay(40, () -> {
+                if (carries(f.alphaSiding, "rl227_outsider_car")) { h.fail("another operator's new train on the siding must be vetoed"); return; }
+                send(h, owner, new PacketUpdateData(newCars(f.alphaSiding, "rl227_owner_car")));
+                h.runAfterDelay(40, () -> {
+                    if (!carries(f.alphaSiding, "rl227_owner_car")) { h.fail("the owner's new train on the siding must be applied"); return; }
+                    h.succeed();
+                });
+            });
+        });
+    }
+
     @GameTest(template = "empty", timeoutTicks = 800_000)
     public static void nativeEditsAreVetoedAcrossOperatorsAndLegacyAssetsStayOpen(GameTestHelper h) {
         TwoOperatorFixture.build(h, f -> {

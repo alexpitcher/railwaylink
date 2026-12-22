@@ -1,0 +1,7 @@
+{
+  "providers": [
+    { "type": "ttf", "file": "railwaylink:studio_display.ttf", "shift": [0.0, 1.0], "size": 26.0, "oversample": 4.0 },
+    { "type": "reference", "id": "minecraft:include/default" },
+    { "type": "reference", "id": "minecraft:include/unifont" }
+  ]
+}
