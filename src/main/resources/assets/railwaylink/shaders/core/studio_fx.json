@@ -1,0 +1,15 @@
+{
+  "vertex": "railwaylink:studio_fx",
+  "fragment": "railwaylink:studio_fx",
+  "attributes": ["Position", "UV0"],
+  "samplers": [{"name": "Scene"}, {"name": "Depth"}, {"name": "Glow"}],
+  "uniforms": [
+    {"name": "Texel", "type": "float", "count": 2, "values": [0.001, 0.001]},
+    {"name": "Stage", "type": "int", "count": 1, "values": [0]},
+    {"name": "Night", "type": "float", "count": 1, "values": [0.0]},
+    {"name": "Perspective", "type": "float", "count": 1, "values": [0.0]},
+    {"name": "DepthPerBlock", "type": "float", "count": 1, "values": [0.001]},
+    {"name": "PixelsPerBlock", "type": "float", "count": 1, "values": [30.0]},
+    {"name": "Axis", "type": "float", "count": 4, "values": [0.0, 0.0, 1.0, 0.0]}
+  ]
+}

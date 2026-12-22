@@ -16,6 +16,8 @@ A full-screen showroom for installed rolling stock. Open a siding in MTR's dashb
   When the pack links a Wikipedia article for the train, its first lines are shown (fetched from Wikipedia).
 - **Inside** (`I`): stand in the train to judge the interior. `W`/`S` or scroll walk along it, drag to look, `Esc` steps out.
 - **Night / day** (`N`): a navy sky with stars, dimmed scenery and glowing platform lamps; only a model's self-lit parts stay bright.
+- **Effects** (`X`): soft ambient shadow, a model-railway depth of field, glow from lit windows and lamps, and a warm
+  grade. They are the Studio's own shader, so they work with or without a shader pack. Turn them off to judge textures.
 - **Moving / stationary** (`M`): the sleepers, lamp posts and planting roll past and the train's "in service" parts show,
   with its own MTR motor sound. Wheels do not turn. The sound has not been heard on a machine with audio yet.
 - Drag to orbit, right-drag to pan, scroll to zoom, `R` to reset, `Space` for auto-orbit, `Esc` to leave.
@@ -49,7 +51,8 @@ It loads two third-party packs (Class 378, Class 350) whose old `pack_format` is
 ## Limitations
 - Not yet tried with the Create 6.0.8 jar itself installed, only with standalone Ponder and Flywheel of the same versions.
 - With an Oculus shader pack on, MTR would hand the train to vanilla shaders, which draws nothing on a screen (0.1.1 had
-  this fault). The Studio keeps MTR on its own shader while it draws, so the preview has no shader-pack effects.
+  this fault). The Studio keeps MTR on its own shader while it draws. A shader pack's own effects do not reach the preview;
+  the Effects button is the Studio's.
 - Verified only with software rendering.
 - Doors stay closed. No door, light or sound preview, and no parts that MTR draws outside its optimized renderer
   (such as live destination displays).

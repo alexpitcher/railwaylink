@@ -69,6 +69,8 @@ public final class StudioScreen extends Screen {
     private StudioStage stage;
     private final StudioSound sound = new StudioSound();
     private boolean night, moving, inside;
+    private boolean effectsOn = true;
+    private final StudioEffects effects = new StudioEffects();
     private float nightAmount, speed, lookYaw, lookPitch;
     private double travelled, along;
     private final StudioBrand brand = new StudioBrand();
@@ -153,6 +155,7 @@ public final class StudioScreen extends Screen {
     public void removed() {
         sound.stop();
         paint.close();
+        effects.close();
         stage = null;
     }
 
@@ -320,6 +323,7 @@ public final class StudioScreen extends Screen {
             case GLFW.GLFW_KEY_R -> resetView();
             case GLFW.GLFW_KEY_N -> night = !night;
             case GLFW.GLFW_KEY_M -> moving = !moving;
+            case GLFW.GLFW_KEY_X -> effectsOn = !effectsOn;
             default -> {
                 return super.keyPressed(key, scan, modifiers);
             }
@@ -541,7 +545,7 @@ public final class StudioScreen extends Screen {
         float fit = Math.min(width * 0.98F / (30 * (blocks * 0.79F + 4)), height * 0.56F / (30 * (blocks * 0.30F + 8)));
         try {
             stage.render(g, width, height, width / 2F + panX, height * 0.52F + panY, fit * shownZoom, shownYaw, shownPitch,
-                    (1 - eased) * blocks * 0.7F, nightAmount, travelled, speed > 0.5F, partialTick);
+                    (1 - eased) * blocks * 0.7F, nightAmount, travelled, speed > 0.5F, partialTick, this::applyEffects);
         } catch (RuntimeException | LinkageError e) {
             renderError = e.toString();
             LOG.error("Rolling Stock Studio could not draw {}", families.get(index).family(), e);
@@ -671,7 +675,7 @@ public final class StudioScreen extends Screen {
         try {
             var walkway = stage.walkway();
             along = Math.max(walkway.from(), Math.min(walkway.to(), along));
-            stage.renderInside(g, aspect, along, lookYaw, lookPitch, nightAmount, travelled, speed > 0.5F);
+            stage.renderInside(g, aspect, along, lookYaw, lookPitch, nightAmount, travelled, speed > 0.5F, this::applyEffects);
         } catch (RuntimeException | LinkageError e) {
             renderError = e.toString();
             LOG.error("Rolling Stock Studio could not draw the inside of {}", families.get(index).family(), e);
@@ -728,7 +732,7 @@ public final class StudioScreen extends Screen {
         int button = Math.round(52 * u), pad = Math.round(8 * u), gap = Math.round(18 * u);
         int familyLabel = Math.round(150 * u), carLabel = Math.round(112 * u);
         int[] groups = {button * 2 + familyLabel + pad * 2, inside ? -gap : button * 2 + carLabel + pad * 2,
-                inside ? button * 3 + pad * 4 : button * 5 + pad * 6};
+                inside ? button * 4 + pad * 5 : button * 6 + pad * 7};
         int height = button + pad * 2, y = h - height - Math.round(32 * u);
         int x = (w - groups[0] - groups[1] - groups[2] - gap * 2) / 2;
 
@@ -745,6 +749,7 @@ public final class StudioScreen extends Screen {
             round(g, "night", x + pad, y + pad, button, night ? StudioPaint.Icon.SUN : StudioPaint.Icon.MOON, () -> night = !night, mouseX, mouseY, dt, false);
             round(g, "move", x + pad * 2 + button, y + pad, button, moving ? StudioPaint.Icon.STOP : StudioPaint.Icon.PLAY, () -> moving = !moving, mouseX, mouseY, dt, moving);
             round(g, "inside", x + pad * 3 + button * 2, y + pad, button, StudioPaint.Icon.OUTSIDE, this::toggleInside, mouseX, mouseY, dt, true);
+            effectsButton(g, x + pad * 4 + button * 3, y + pad, button, mouseX, mouseY, dt);
             return;
         }
 
@@ -761,6 +766,16 @@ public final class StudioScreen extends Screen {
         round(g, "orbit", x + pad * 3 + button * 2, y + pad, button, StudioPaint.Icon.ORBIT, this::toggleOrbit, mouseX, mouseY, dt, autoOrbit);
         round(g, "reset", x + pad * 4 + button * 3, y + pad, button, StudioPaint.Icon.RESET, this::resetView, mouseX, mouseY, dt, false);
         round(g, "inside", x + pad * 5 + button * 4, y + pad, button, StudioPaint.Icon.INSIDE, this::toggleInside, mouseX, mouseY, dt, false);
+        effectsButton(g, x + pad * 6 + button * 5, y + pad, button, mouseX, mouseY, dt);
+    }
+
+    /** Lit while the picture effects are on; off shows the textures exactly as the pack made them. */
+    private void effectsButton(GuiGraphics g, int x, int y, int size, double mouseX, double mouseY, float dt) {
+        round(g, "effects", x, y, size, StudioPaint.Icon.EFFECTS, () -> effectsOn = !effectsOn, mouseX, mouseY, dt, effectsOn && StudioEffects.available());
+    }
+
+    private void applyEffects(StudioEffects.View view) {
+        if (effectsOn) effects.apply(view, nightAmount);
     }
 
     private void drawSaveBar(GuiGraphics g, int w, int h, float u, double mouseX, double mouseY, float dt) {
