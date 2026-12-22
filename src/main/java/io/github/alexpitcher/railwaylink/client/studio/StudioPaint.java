@@ -20,7 +20,7 @@ import net.minecraft.resources.ResourceLocation;
  * typefaces. Everything is drawn in screen pixels, so it looks the same at every GUI scale.
  */
 final class StudioPaint implements AutoCloseable {
-    enum Icon { PREVIOUS, NEXT, MINUS, PLUS, ORBIT, RESET, CLOSE, SEARCH, SUN, MOON, PLAY, STOP, INSIDE, OUTSIDE, EFFECTS }
+    enum Icon { PREVIOUS, NEXT, MINUS, PLUS, ORBIT, RESET, CLOSE, SEARCH, SUN, MOON, PLAY, STOP, INSIDE, OUTSIDE }
 
     private static final ResourceLocation DISPLAY = new ResourceLocation("railwaylink", "studio_display");
     private static final ResourceLocation TEXT = new ResourceLocation("railwaylink", "studio_text");
@@ -101,10 +101,6 @@ final class StudioPaint implements AutoCloseable {
             case STOP -> new double[][] {{.32, .32, .68, .32}, {.68, .32, .68, .68}, {.68, .68, .32, .68}, {.32, .68, .32, .32}};
             // A seat, seen from the side: sit inside the train.
             case INSIDE -> new double[][] {{.30, .20, .36, .58}, {.36, .58, .68, .58}, {.68, .58, .72, .80}, {.40, .58, .36, .80}, {.34, .44, .60, .44}};
-            // Two four-pointed sparkles.
-            case EFFECTS -> new double[][] {{.42, .22, .48, .44}, {.48, .44, .70, .50}, {.70, .50, .48, .56}, {.48, .56, .42, .78},
-                    {.42, .78, .36, .56}, {.36, .56, .18, .50}, {.18, .50, .36, .44}, {.36, .44, .42, .22},
-                    {.72, .18, .72, .34}, {.64, .26, .80, .26}};
             // A carriage from outside: body, windows and wheels.
             case OUTSIDE -> new double[][] {{.18, .30, .82, .30}, {.82, .30, .82, .66}, {.82, .66, .18, .66}, {.18, .66, .18, .30},
                     {.32, .44, .44, .44}, {.56, .44, .68, .44}, {.30, .76, .34, .76}, {.66, .76, .70, .76}};

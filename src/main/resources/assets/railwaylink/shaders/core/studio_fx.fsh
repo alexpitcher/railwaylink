@@ -53,14 +53,14 @@ float blurAt() {
     vec2 away = point - from;
     float past = max(max(-dot(away, along), dot(away, along) - distance(Axis.xy, Axis.zw)), 0.0);
     float beside = abs(away.x * along.y - away.y * along.x);
-    return smoothstep(2.6, 6.5, max(beside, past * 0.8) / PixelsPerBlock);
+    return smoothstep(3.4, 8.0, max(beside, past * 0.8) / PixelsPerBlock);
 }
 
 vec3 focused(float blur) {
     vec3 sharp = texture(Scene, uv).rgb;
     if (blur <= 0.0) return sharp;
     vec3 sum = sharp;
-    float radius = blur * 9.0 / 1080.0 / Texel.y;
+    float radius = blur * 5.0 / 1080.0 / Texel.y;
     for (int i = 0; i < 24; i++) {
         float angle = float(i) * GOLDEN;
         sum += texture(Scene, uv + vec2(cos(angle), sin(angle)) * sqrt((float(i) + 0.5) / 24.0) * radius * Texel).rgb;

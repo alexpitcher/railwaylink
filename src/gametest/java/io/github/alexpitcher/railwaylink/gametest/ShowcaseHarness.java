@@ -1133,22 +1133,13 @@ public final class ShowcaseHarness {
     }
 
     /** Night, then moving: a standing train must give the same picture twice, a moving one must not. */
-    /** The same view with the picture effects off, for comparison. */
-    private static void plainShot(String name) {
-        job(2, () -> { var s = studio(); if (s != null) s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_X, 0, 0); });
-        shoot1(name);
-        job(2, () -> { var s = studio(); if (s != null) s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_X, 0, 0); });
-    }
-
     private static void nightAndMovingSteps() {
         job(2, () -> studioShow("378"));
         job(2, () -> { var s = studio(); if (s != null) { s.showCars(2); s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_R, 0, 0); } });
         studioLook("day, two cars", "19_day");
-        plainShot("19_day_plain");
         job(2, () -> { var s = studio(); if (s != null) s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_N, 0, 0); });
         job(60, () -> {});
         studioLook("night", "20_night");
-        plainShot("20_night_plain");
         job(20, () -> { if (studio() != null) emptyStage = Screenshot.takeScreenshot(mc().getMainRenderTarget()); });
         // Long enough for a fresh frame between the two photos, even on a software renderer running a shader pack.
         job(30, () -> expectMotion("standing", false));
@@ -1160,7 +1151,6 @@ public final class ShowcaseHarness {
         job(80, () -> {});
         job(2, () -> { var s = studio(); if (s != null) s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_I, 0, 0); });
         studioLook("inside, from the front", "22_inside");
-        plainShot("22_inside_plain");
         job(2, () -> { var s = studio(); if (s != null) { for (int i = 0; i < 5; i++) s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_W, 0, 0);
             double x = s.width / 2.0, y = s.height / 2.0; s.mouseClicked(x, y, 0); s.mouseDragged(x + 110, y + 10, 0, 110, 10); s.mouseReleased(x + 110, y + 10, 0); } });
         job(40, () -> {});

@@ -46,10 +46,6 @@ final class StudioEffects {
         }
     }
 
-    static boolean available() {
-        return shader != null;
-    }
-
     /** Call with the stage drawn over the sky in the main target and its depth still there. */
     void apply(View view, float night) {
         if (shader == null) return;
