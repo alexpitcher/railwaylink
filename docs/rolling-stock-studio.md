@@ -40,7 +40,7 @@ MTR's screens are unchanged. Development runs add them with `-Pponder` (or `-Psh
 
 ## Testing
 An all-stock run (81 packs and the train add-ons of the BorderLink modpack) selected all 1,268 train families and none
-reported a drawing error. It needed two sessions because of the memory limit below.
+reported a drawing error. It needed two sessions because of the memory fault fixed in 0.1.2.
 
 `./gradlew runClient -Pshowcase=studio` builds a test railway, clicks the real button on MTR's siding screen and walks the
 viewer. For each train it photographs the stage with the cars hidden and shown, and fails unless they differ.
@@ -48,14 +48,17 @@ It loads two third-party packs (Class 378, Class 350) whose old `pack_format` is
 
 ## Limitations
 - Not yet tried with the Create 6.0.8 jar itself installed, only with standalone Ponder and Flywheel of the same versions.
-- Verified only with software rendering. No real-GPU or shader-pack check yet.
+- With an Oculus shader pack on, MTR would hand the train to vanilla shaders, which draws nothing on a screen (0.1.1 had
+  this fault). The Studio keeps MTR on its own shader while it draws, so the preview has no shader-pack effects.
+- Verified only with software rendering.
 - Doors stay closed. No door, light or sound preview, and no parts that MTR draws outside its optimized renderer
   (such as live destination displays).
 - No car-by-car editing.
 - Because the owner of a single-player world is always an administrator, the "Not saved" message has not been seen in a
   client; the server's refusal is covered by `NativeEditGuardGameTests`.
-- MTR never frees a train model's graphics buffers once loaded, so memory grows with each different train viewed. In a
-  software-rendered test with 81 packs it ran out after about 760 different trains in one session. Restarting the game
-  frees it.
+- MTR 4.0.5 never frees a train model's graphics buffers, so memory grew with every different train seen, in the world as
+  well as here. RailwayLink now frees them when MTR drops a model it has not drawn for a minute. In a test, the buffer count
+  returned to its starting value after each of two batches of 120 trains. Train textures stay loaded, as all Minecraft
+  textures do.
 - Car roles are read from vehicle names. A pack with unusual names may show as several families or without cabs.
 - A zoomed-in train can pass behind the title and the dock.
