@@ -609,6 +609,11 @@ public final class ShowcaseHarness {
             int count = s.familyNames().size();
             LOG.info("sweep: {} train families", count);
             sweepLine("index\tfamily\troles\tcars\tlength\twidth\tcovers\tload_ms\theap_mb\terror", false);
+            if (System.getProperty("railwaylink.showcase.sweepList") != null) {
+                expirySteps(sweepIndices(count));
+                finish();
+                return;
+            }
             for (int i : sweepIndices(count)) {
                 final int at = i;
                 job(1, () -> {
@@ -628,6 +633,53 @@ public final class ShowcaseHarness {
             }
             finish();
         });
+    }
+
+    private static long sweepMark;
+
+    /** Live GPU objects, to show what is freed when MTR lets go of models it has not drawn for a minute (#230). */
+    private static void logGpu(String label) {
+        int buffers = 0, arrays = 0, textures = 0;
+        for (int id = 1; id < 600_000; id++) {
+            if (org.lwjgl.opengl.GL15.glIsBuffer(id)) buffers++;
+            if (org.lwjgl.opengl.GL30.glIsVertexArray(id)) arrays++;
+            if (org.lwjgl.opengl.GL11.glIsTexture(id)) textures++;
+        }
+        LOG.info("sweep: gpu {}: buffers={} vertexArrays={} textures={}", label, buffers, arrays, textures);
+    }
+
+    private static void expirySteps(int[] shown) {
+        job(20, () -> { logGpu("before any train was chosen"); });
+        for (int from = 0; from < shown.length; from += 120) {
+            int to = Math.min(shown.length, from + 120);
+            for (int n = from; n < to; n++) {
+                final int at = shown[n];
+                job(6, () -> studio().selectIndex(at));
+            }
+            final int loaded = to;
+            job(20, () -> {
+                logGpu("after loading " + loaded + " trains");
+                // A screen with no train on it, so nothing keeps a model in use.
+                mc().setScreen(null);
+                sweepMark = System.currentTimeMillis();
+            });
+            until(20, () -> System.currentTimeMillis() - sweepMark > 90_000);
+            job(20, () -> {
+                logGpu("90 s after " + loaded + " trains");
+                mc().setScreen(new StudioScreen(null, fixture.alphaSiding, () -> {}));
+            });
+        }
+        // The first trains again, after their models were dropped: they must still draw.
+        for (int n = 0; n < Math.min(5, shown.length); n++) {
+            final int at = shown[n];
+            job(25, () -> studio().selectIndex(at));
+            job(25, () -> studio().holdStill(false));
+            job(25, () -> {
+                emptyStage = Screenshot.takeScreenshot(mc().getMainRenderTarget());
+                studio().holdStill(true);
+            });
+            job(25, () -> sweepRecord(at));
+        }
     }
 
     private static long sweepStarted, sweepLoad;

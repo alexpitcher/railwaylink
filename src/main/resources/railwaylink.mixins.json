@@ -4,6 +4,6 @@
   "package": "io.github.alexpitcher.railwaylink.mixin",
   "compatibilityLevel": "JAVA_17",
   "mixins": ["SidingMixin", "SimulatorMixin", "PacketGuardMixin"],
-  "client": ["StudioShaderMixin"],
+  "client": ["StudioShaderMixin", "CachedResourceMixin", "OptimizedModelWrapperAccessor", "ModelPropertiesPartAccessor", "PartDetailsAccessor", "VertexArrayMixin"],
   "injectors": { "defaultRequire": 1 }
 }
