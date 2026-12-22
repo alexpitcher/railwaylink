@@ -1,6 +1,8 @@
 package io.github.alexpitcher.railwaylink.client.studio;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.alexpitcher.railwaylink.client.studio.StudioNames.Role;
 import java.util.Map;
@@ -48,6 +50,14 @@ class StudioNamesTest {
         assertEquals(1, StudioNames.match("British Rail Class 378", "378"));
         assertEquals(-1, StudioNames.match("Class 350/1 (LNWR)", "350 black"));
         assertEquals(0, StudioNames.match("Class 350/1 (LNWR)", "  "));
+    }
+
+    @Test
+    void anArticleAboutASisterClassIsNotShown() {
+        String about = "The British Rail Class 377 Electrostar is a train.";
+        assertFalse(StudioNames.describesSameClass("British Rail Class 378 Capitalstar", about));
+        assertTrue(StudioNames.describesSameClass("Class 377 (Southern)", about));
+        assertTrue(StudioNames.describesSameClass("London Underground 1996 Stock", about));
     }
 
     @Test

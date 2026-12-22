@@ -3,6 +3,7 @@ package io.github.alexpitcher.railwaylink.client.studio;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexSorting;
+import com.mojang.math.Axis;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
@@ -149,6 +150,111 @@ final class StudioStage {
         RenderSystem.restoreProjectionMatrix();
         // Leave no diorama depth behind, or the dock and titles would be hidden behind the train.
         RenderSystem.clear(org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+    }
+
+    /** Where a camera can stand inside the train: the stretch of floor along the track, and its height above the rail. */
+    record Walkway(double from, double to, double floor) {}
+
+    Walkway walkway() {
+        double x = trainStart, from = Double.MAX_VALUE, to = -Double.MAX_VALUE, floor = 0;
+        int boxes = 0;
+        for (int i = 0; i < formation.size(); i++) {
+            VehicleResource car = formation.get(i);
+            double span = spacing(car);
+            VehicleResourceCache cache = car.getCachedVehicleResource(i, formation.size(), true);
+            if (cache != null) {
+                for (var box : cache.floors) {
+                    from = Math.min(from, x + span / 2 + box.getMinZMapped());
+                    to = Math.max(to, x + span / 2 + box.getMaxZMapped());
+                    floor += box.getMaxYMapped();
+                    boxes++;
+                }
+            }
+            x += span;
+        }
+        // A car that declares no floor still gets a viewpoint, at the usual floor height.
+        return boxes == 0 ? new Walkway(trainStart + 1, trainStart + length - 1, 1) : new Walkway(from + 0.4, Math.max(from + 0.4, to - 0.4), floor / boxes);
+    }
+
+    /**
+     * The view from inside: a perspective camera at standing height {@code along} the walkway, looking {@code yaw} degrees
+     * from straight ahead. The cars, rail and passing lineside are drawn around it.
+     */
+    void renderInside(GuiGraphics g, float aspect, double along, float yaw, float pitch, float night, double travelled, boolean running) {
+        this.night = night;
+        this.travelled = travelled;
+        this.running = running;
+        slide = 0;
+        Minecraft minecraft = Minecraft.getInstance();
+        g.flush();
+        double eye = 1.02 + walkway().floor() + 1.62;
+        RenderSystem.backupProjectionMatrix();
+        PoseStack modelView = RenderSystem.getModelViewStack();
+        modelView.pushPose();
+        modelView.setIdentity();
+        RenderSystem.applyModelViewMatrix();
+        RenderSystem.setProjectionMatrix(new Matrix4f().perspective((float) Math.toRadians(70), aspect, 0.05F, 600F), VertexSorting.DISTANCE_TO_ORIGIN);
+        RenderSystem.clear(org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+        RenderSystem.enableDepthTest();
+        PoseStack camera = new PoseStack();
+        camera.mulPose(Axis.XP.rotationDegrees(pitch));
+        // At rest the camera looks towards the front of the train, which is -x.
+        camera.mulPose(Axis.YP.rotationDegrees(yaw - 90));
+        Vector3f up = camera.last().normal().transform(new Vector3f(0.2F, 1, 0.3F).normalize());
+        Vector3f side = camera.last().normal().transform(new Vector3f(-0.6F, 0.5F, -0.4F).normalize());
+        camera.translate(-along, -eye, -(size / 2 + 0.5));
+        MultiBufferSource.BufferSource buffer = minecraft.renderBuffers().bufferSource();
+        minecraft.gameRenderer.lightTexture().turnOnLightLayer();
+        float fogStart = RenderSystem.getShaderFogStart(), fogEnd = RenderSystem.getShaderFogEnd();
+        RenderSystem.setShaderFogStart(Float.MAX_VALUE);
+        RenderSystem.setShaderFogEnd(Float.MAX_VALUE);
+        try {
+            moonlight();
+            drawLineside(camera, buffer);
+            buffer.endBatch();
+            RenderSystem.setShaderColor(1, 1, 1, 1);
+            RenderSystem.setShaderLights(up, side);
+            Train train = new Train();
+            PoseStack pose = new PoseStack();
+            pose.mulPoseMatrix(camera.last().pose());
+            pose.last().normal().set(camera.last().normal());
+            GraphicsHolder.createInstanceSafe(pose, buffer, holder -> {
+                train.drawRail(holder);
+                if (trainVisible) train.drawCars(holder);
+            });
+            CustomResourceLoader.OPTIMIZED_RENDERER_WRAPPER.render(false);
+            buffer.endBatch();
+        } finally {
+            RenderSystem.setShaderColor(1, 1, 1, 1);
+            RenderSystem.setShaderFogStart(fogStart);
+            RenderSystem.setShaderFogEnd(fogEnd);
+            RenderSystem.clear(org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+            modelView.popPose();
+            RenderSystem.applyModelViewMatrix();
+            RenderSystem.restoreProjectionMatrix();
+        }
+    }
+
+    /** What is seen through the windows: ballast, platform, lawn, lamps and planting. */
+    private void drawLineside(PoseStack pose, MultiBufferSource buffer) {
+        var blocks = Minecraft.getInstance().getBlockRenderer();
+        int mid = size / 2;
+        for (int x = -12; x < size + 12; x++) {
+            for (int dz = -4; dz <= 4; dz++) {
+                BlockState ground = Math.abs(dz) <= 1 ? Blocks.GRAVEL.defaultBlockState()
+                        : dz < -1 ? Blocks.POLISHED_ANDESITE.defaultBlockState() : Blocks.MOSS_BLOCK.defaultBlockState();
+                pose.pushPose();
+                pose.translate(x, dz == -2 || dz == -3 ? 0.5 : 0, mid + dz);
+                blocks.renderSingleBlock(ground, pose, buffer, GraphicsHolder.getDefaultLight(), OverlayTexture.NO_OVERLAY, ModelData.EMPTY, null);
+                pose.popPose();
+            }
+        }
+        for (Scenery item : scenery) {
+            pose.pushPose();
+            pose.translate((item.x() + travelled) % size, item.y(), item.z());
+            blocks.renderSingleBlock(item.state(), pose, buffer, GraphicsHolder.getDefaultLight(), OverlayTexture.NO_OVERLAY, ModelData.EMPTY, null);
+            pose.popPose();
+        }
     }
 
     static double spacing(VehicleResource vehicle) {

@@ -5,7 +5,7 @@ import java.io.InputStream;
 import java.util.Properties;
 
 /**
- * Which source a running jar was built from (#136). The semantic mod version stays 0.1.0-alpha1; this adds the immutable commit so a crash report
+ * Which source a running jar was built from (#136). The semantic mod version only changes on a release; this adds the immutable commit so a crash report
  * or log can be traced to exact source. Written into the jar by the build as {@code railwaylink-build.properties}; a dev run has none and says so.
  * Pure, no Minecraft classes.
  */

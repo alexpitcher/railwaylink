@@ -68,9 +68,10 @@ public final class StudioScreen extends Screen {
 
     private StudioStage stage;
     private final StudioSound sound = new StudioSound();
-    private boolean night, moving;
-    private float nightAmount, speed;
-    private double travelled;
+    private boolean night, moving, inside;
+    private float nightAmount, speed, lookYaw, lookPitch;
+    private double travelled, along;
+    private final StudioBrand brand = new StudioBrand();
     private int index, cars = 3;
     private float yaw = HOME_YAW, pitch = HOME_PITCH, zoom = 1, panX, panY;
     private float shownYaw = HOME_YAW, shownPitch = HOME_PITCH, shownZoom = 1;
@@ -187,7 +188,9 @@ public final class StudioScreen extends Screen {
         g.flush();
         RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
 
-        if (stage != null && renderError.isEmpty()) {
+        if (stage != null && renderError.isEmpty() && inside) {
+            drawInside(g, (float) w / h);
+        } else if (stage != null && renderError.isEmpty()) {
             drawStage(g, eased, partialTick);
             if (nightAmount > 0.01F) {
                 g.pose().pushPose();
@@ -209,7 +212,7 @@ public final class StudioScreen extends Screen {
         if (confirmingDiscard) drawConfirm(g, w, h, u, px, py, dt);
         else {
             drawDock(g, w, h, u, px, py, dt);
-            drawSaveBar(g, w, h, u, px, py, dt);
+            if (!inside) drawSaveBar(g, w, h, u, px, py, dt);
         }
         if (searching) drawSearch(g, w, h, u, px, py);
         g.pose().popPose();
@@ -248,7 +251,10 @@ public final class StudioScreen extends Screen {
 
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-        if (dragButton == 0) {
+        if (dragButton == 0 && inside) {
+            lookYaw += (float) dragX * 0.5F;
+            lookPitch = Math.max(-75, Math.min(75, lookPitch + (float) dragY * 0.4F));
+        } else if (dragButton == 0) {
             yaw += (float) dragX * 0.45F;
             pitch = Math.max(-62, Math.min(-6, pitch - (float) dragY * 0.25F));
         } else if (dragButton == 1) {
@@ -263,6 +269,10 @@ public final class StudioScreen extends Screen {
     public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
         if (searching) {
             firstRow = Math.max(0, Math.min(results.size() - SEARCH_ROWS, firstRow - (int) Math.signum(delta)));
+            return true;
+        }
+        if (inside) {
+            walk(delta);
             return true;
         }
         zoom = (float) Math.max(0.5, Math.min(8, zoom * Math.pow(1.12, delta)));
@@ -293,7 +303,15 @@ public final class StudioScreen extends Screen {
             openSearch();
             return true;
         }
+        if (inside && key == GLFW.GLFW_KEY_ESCAPE) {
+            inside = false;
+            return true;
+        }
         switch (key) {
+            case GLFW.GLFW_KEY_I -> toggleInside();
+            // Ahead is towards where you are looking, along the train.
+            case GLFW.GLFW_KEY_W, GLFW.GLFW_KEY_UP -> walk(1);
+            case GLFW.GLFW_KEY_S, GLFW.GLFW_KEY_DOWN -> walk(-1);
             case GLFW.GLFW_KEY_LEFT -> step(-1);
             case GLFW.GLFW_KEY_RIGHT -> step(1);
             case GLFW.GLFW_KEY_MINUS, GLFW.GLFW_KEY_KP_SUBTRACT -> setCars(cars - 1);
@@ -336,6 +354,19 @@ public final class StudioScreen extends Screen {
             }
         }
         return false;
+    }
+
+    /** Harness hook: shows family number {@code i}. */
+    public void selectIndex(int i) {
+        select(i);
+    }
+
+    /** Harness hook: one tab-separated line about the train on the stage, for the all-stock sweep. */
+    public String describe() {
+        if (draft.isEmpty()) return "(no stock)";
+        var family = families.get(index);
+        return family.family() + "\t" + family.cars().keySet() + "\t" + draft.stream().map(VehicleResource::getId).toList()
+                + "\t" + String.format(java.util.Locale.ROOT, "%.1f", length()) + "\t" + draft.get(0).getWidth();
     }
 
     /** Harness hook. */
@@ -557,24 +588,109 @@ public final class StudioScreen extends Screen {
             return;
         }
         var family = families.get(index);
+        var operator = StudioOperators.of(family.family()).orElse(null);
+        if (inside) {
+            drawInsideTitle(g, family.title(), operator, u);
+            return;
+        }
+        int left = margin;
+        if (operator != null) {
+            int badge = Math.round(92 * u);
+            drawBadge(g, operator, margin, margin, badge);
+            left += badge + Math.round(22 * u);
+        }
         Component title = StudioPaint.display(family.title());
-        float scale = Math.min(2.2F * u, (w - margin * 2 - 290 * u) / Math.max(1, font.width(title)));
+        float scale = Math.min(2.2F * u, (w - left - margin - 290 * u) / Math.max(1, font.width(title)));
         int alpha = Math.max(8, (int) (eased * 255)) << 24;
         float rise = (1 - eased) * 14 * u;
-        StudioPaint.text(g, font, title, margin, margin + rise, scale, (CREAM & 0xFFFFFF) | alpha);
+        StudioPaint.text(g, font, title, left, margin + rise, scale, (CREAM & 0xFFFFFF) | alpha);
 
         double length = length(), room = siding.getRailLength();
-        String detail = (family.variant().isEmpty() ? "" : family.variant() + "   \u00b7   ") + draft.size() + (draft.size() == 1 ? " car" : " cars");
+        String detail = (operator == null ? "" : operator.name() + "   \u00b7   ") + (family.variant().isEmpty() ? "" : family.variant() + "   \u00b7   ")
+                + draft.size() + (draft.size() == 1 ? " car" : " cars");
         float y = margin + rise + 30 * scale;
-        StudioPaint.text(g, font, StudioPaint.body(detail), margin + 2, y, 2.6F * u, (MUTED & 0xFFFFFF) | alpha);
+        StudioPaint.text(g, font, StudioPaint.body(detail), left + 2, y, 2.6F * u, (MUTED & 0xFFFFFF) | alpha);
         String fit = draft.size() > siding.getTransportMode().maxLength ? "Too many cars for this siding"
                 : length <= room ? Math.round(length) + " m on a " + Math.round(room) + " m siding"
                 : "Too long by " + (long) Math.ceil(length - room) + " m for this " + Math.round(room) + " m siding";
-        StudioPaint.text(g, font, StudioPaint.body(fit), margin + 2, y + 30 * u, 2.6F * u, ((fits() ? MUTED : CORAL) & 0xFFFFFF) | alpha);
+        StudioPaint.text(g, font, StudioPaint.body(fit), left + 2, y + 30 * u, 2.6F * u, ((fits() ? MUTED : CORAL) & 0xFFFFFF) | alpha);
 
         String status = !renderError.isEmpty() ? "This train can't be shown: " + renderError : !notice.isEmpty() ? notice : editing();
         int colour = !renderError.isEmpty() ? CORAL : !notice.isEmpty() ? noticeColour : AMBER;
-        StudioPaint.text(g, font, StudioPaint.body(status), margin + 2, y + 66 * u, 2.4F * u, colour);
+        StudioPaint.text(g, font, StudioPaint.body(status), left + 2, y + 66 * u, 2.4F * u, colour);
+        drawAbout(g, w, left + 2, y + 108 * u, u);
+    }
+
+    /** Inside, only the train's name stays, on a small plate, so nothing covers what is being judged. */
+    private void drawInsideTitle(GuiGraphics g, String name, StudioOperators.Operator operator, float u) {
+        int edge = Math.round(32 * u), height = Math.round(52 * u), pad = Math.round(22 * u);
+        Component text = StudioPaint.body(operator == null ? name : name + "   \u00b7   " + operator.name());
+        float scale = 2.4F * u;
+        paint.pill(g, edge, edge, Math.round(font.width(text) * scale) + pad * 2, height, height / 2, DOCK);
+        StudioPaint.text(g, font, text, edge + pad, edge + height / 2F - 4 * scale, scale, CREAM);
+    }
+
+    /** The operator's own logo when an installed sign pack has one; otherwise its initials on the train's colour. */
+    private void drawBadge(GuiGraphics g, StudioOperators.Operator operator, int x, int y, int size) {
+        StudioBrand.Logo logo = brand.logo(operator);
+        if (logo != null) {
+            paint.pill(g, x, y, size, size, size / 5, 0xFFF7F3EA);
+            float fit = Math.min((size * 0.8F) / logo.width(), (size * 0.8F) / logo.height());
+            int lw = Math.max(1, Math.round(logo.width() * fit)), lh = Math.max(1, Math.round(logo.height() * fit));
+            RenderSystem.enableBlend();
+            g.blit(logo.texture(), x + (size - lw) / 2, y + (size - lh) / 2, lw, lh, 0, 0, logo.width(), logo.height(), logo.width(), logo.height());
+            return;
+        }
+        int colour = 0xFF000000 | draft.get(0).getColor();
+        paint.pill(g, x - 2, y - 2, size + 4, size + 4, size / 5 + 2, 0x88FFF3DF);
+        paint.pill(g, x, y, size, size, size / 5, colour);
+        StringBuilder initials = new StringBuilder();
+        for (String word : operator.name().split("[ -]+")) if (initials.length() < 4 && !word.isEmpty()) initials.append(Character.toUpperCase(word.charAt(0)));
+        Component text = StudioPaint.display(initials.toString());
+        float scale = Math.min(size * 0.72F / Math.max(1, font.width(text)), size / 40F);
+        int luminance = ((colour >> 16 & 255) * 3 + (colour >> 8 & 255) * 6 + (colour & 255)) / 10;
+        StudioPaint.text(g, font, text, x + (size - font.width(text) * scale) / 2, y + size / 2F - 13 * scale, scale, luminance > 150 ? INK : CREAM);
+    }
+
+    /** A few lines about the train, from the article MTR links for it. */
+    private void drawAbout(GuiGraphics g, int w, float x, float y, float u) {
+        String about = StudioBrand.about(draft.get(0));
+        if (about.isEmpty() || !StudioNames.describesSameClass(families.get(index).title(), about)) return;
+        float scale = 2.0F * u;
+        var lines = font.split(StudioPaint.body(about), (int) (Math.min(w * 0.36F, 560 * u) / scale));
+        for (int i = 0; i < Math.min(4, lines.size()); i++) {
+            g.pose().pushPose();
+            g.pose().translate(x, y + i * 12.5F * scale, 0);
+            g.pose().scale(scale, scale, 1);
+            g.drawString(font, lines.get(i), 0, 0, CREAM, true);
+            g.pose().popPose();
+        }
+    }
+
+    private void drawInside(GuiGraphics g, float aspect) {
+        try {
+            var walkway = stage.walkway();
+            along = Math.max(walkway.from(), Math.min(walkway.to(), along));
+            stage.renderInside(g, aspect, along, lookYaw, lookPitch, nightAmount, travelled, speed > 0.5F);
+        } catch (RuntimeException | LinkageError e) {
+            renderError = e.toString();
+            LOG.error("Rolling Stock Studio could not draw the inside of {}", families.get(index).family(), e);
+        }
+    }
+
+    private void toggleInside() {
+        if (stage == null) return;
+        inside = !inside;
+        if (inside) {
+            // Start just inside the front, looking back down the train.
+            along = stage.walkway().from() + 1;
+            lookYaw = 180;
+            lookPitch = 4;
+        }
+    }
+
+    private void walk(double steps) {
+        along -= Math.cos(Math.toRadians(lookYaw)) * steps * 1.2;
     }
 
     /** What is on the stage: the train the siding has now, or a change that has not been saved. */
@@ -589,6 +705,12 @@ public final class StudioScreen extends Screen {
     }
 
     private void drawTopButtons(GuiGraphics g, int w, float u, double mouseX, double mouseY, float dt) {
+        if (inside) {
+            int size = Math.round(52 * u), edge = Math.round(32 * u);
+            paint.pill(g, w - size - edge, edge, size, size, size / 2, DOCK);
+            round(g, "close", w - size - edge, edge, size, StudioPaint.Icon.CLOSE, this::onClose, mouseX, mouseY, dt, false);
+            return;
+        }
         int size = Math.round(52 * u), edge = Math.round(32 * u);
         paint.pill(g, w - size - edge, edge, size, size, size / 2, DOCK);
         round(g, "close", w - size - edge, edge, size, StudioPaint.Icon.CLOSE, this::onClose, mouseX, mouseY, dt, false);
@@ -605,7 +727,8 @@ public final class StudioScreen extends Screen {
     private void drawDock(GuiGraphics g, int w, int h, float u, double mouseX, double mouseY, float dt) {
         int button = Math.round(52 * u), pad = Math.round(8 * u), gap = Math.round(18 * u);
         int familyLabel = Math.round(150 * u), carLabel = Math.round(112 * u);
-        int[] groups = {button * 2 + familyLabel + pad * 2, button * 2 + carLabel + pad * 2, button * 4 + pad * 5};
+        int[] groups = {button * 2 + familyLabel + pad * 2, inside ? -gap : button * 2 + carLabel + pad * 2,
+                inside ? button * 3 + pad * 4 : button * 5 + pad * 6};
         int height = button + pad * 2, y = h - height - Math.round(32 * u);
         int x = (w - groups[0] - groups[1] - groups[2] - gap * 2) / 2;
 
@@ -616,6 +739,14 @@ public final class StudioScreen extends Screen {
         controls.add(new Control(x + pad + button, y, familyLabel, height, this::openSearch));
         round(g, "next", x + pad + button + familyLabel, y + pad, button, StudioPaint.Icon.NEXT, () -> step(1), mouseX, mouseY, dt, false);
         x += groups[0] + gap;
+
+        if (inside) {
+            dockGroup(g, x, y, groups[2], height);
+            round(g, "night", x + pad, y + pad, button, night ? StudioPaint.Icon.SUN : StudioPaint.Icon.MOON, () -> night = !night, mouseX, mouseY, dt, false);
+            round(g, "move", x + pad * 2 + button, y + pad, button, moving ? StudioPaint.Icon.STOP : StudioPaint.Icon.PLAY, () -> moving = !moving, mouseX, mouseY, dt, moving);
+            round(g, "inside", x + pad * 3 + button * 2, y + pad, button, StudioPaint.Icon.OUTSIDE, this::toggleInside, mouseX, mouseY, dt, true);
+            return;
+        }
 
         dockGroup(g, x, y, groups[1], height);
         round(g, "minus", x + pad, y + pad, button, StudioPaint.Icon.MINUS, () -> setCars(cars - 1), mouseX, mouseY, dt, false);
@@ -629,6 +760,7 @@ public final class StudioScreen extends Screen {
         round(g, "move", x + pad * 2 + button, y + pad, button, moving ? StudioPaint.Icon.STOP : StudioPaint.Icon.PLAY, () -> moving = !moving, mouseX, mouseY, dt, moving);
         round(g, "orbit", x + pad * 3 + button * 2, y + pad, button, StudioPaint.Icon.ORBIT, this::toggleOrbit, mouseX, mouseY, dt, autoOrbit);
         round(g, "reset", x + pad * 4 + button * 3, y + pad, button, StudioPaint.Icon.RESET, this::resetView, mouseX, mouseY, dt, false);
+        round(g, "inside", x + pad * 5 + button * 4, y + pad, button, StudioPaint.Icon.INSIDE, this::toggleInside, mouseX, mouseY, dt, false);
     }
 
     private void drawSaveBar(GuiGraphics g, int w, int h, float u, double mouseX, double mouseY, float dt) {

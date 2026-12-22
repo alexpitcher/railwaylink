@@ -81,6 +81,14 @@ public final class StudioNames {
         return name.startsWith(words[0]) ? 0 : 1;
     }
 
+    private static final Pattern CLASS_NUMBER = Pattern.compile("(?i)\\bclass (\\d{2,4})");
+
+    /** Packs sometimes link a sister train's article (the 378 links the 377's); false when the class number is not in it. */
+    public static boolean describesSameClass(String title, String about) {
+        var number = CLASS_NUMBER.matcher(title);
+        return !number.find() || Pattern.compile("\\b" + number.group(1) + "\\b").matcher(about).find();
+    }
+
     /** Which role to use at {@code position} of a formation of {@code cars}, given the roles the family actually has. */
     public static <T> T pick(Map<Role, T> available, int position, int cars) {
         Role[] order;

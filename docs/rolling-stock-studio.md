@@ -1,6 +1,6 @@
-# Rolling Stock Studio (#227, first deliverable)
+# Rolling Stock Studio (#227)
 
-A read-only, full-screen showroom for installed rolling stock. Open a siding in MTR's dashboard and press **Studio**.
+A full-screen showroom for installed rolling stock. Open a siding in MTR's dashboard and press **Edit**.
 
 ## What it does
 - Opens from the siding screen's own **Selected Vehicle → Edit** button, showing the siding's current train.
@@ -11,6 +11,10 @@ A read-only, full-screen showroom for installed rolling stock. Open a siding in 
 - **Save** sends the same siding update as MTR's own picker, so MTR's limits and RailwayLink's edit guard apply. Nothing
   is sent until then, and leaving with unsaved changes asks first. **Cancel** goes back to the siding's train.
 - **List** opens MTR's picker, for mixed trains the Studio can't build car by car.
+- **Operator card**: when the train's name says who runs it, its name is shown with the operator's logo, taken from an
+  installed sign pack's own logo sign. Without one, the operator's initials on the train's colour. No logo is bundled.
+  When the pack links a Wikipedia article for the train, its first lines are shown (fetched from Wikipedia).
+- **Inside** (`I`): stand in the train to judge the interior. `W`/`S` or scroll walk along it, drag to look, `Esc` steps out.
 - **Night / day** (`N`): a navy sky with stars, dimmed scenery and glowing platform lamps; only a model's self-lit parts stay bright.
 - **Moving / stationary** (`M`): the sleepers, lamp posts and planting roll past and the train's "in service" parts show,
   with its own MTR motor sound. Wheels do not turn. The sound has not been heard on a machine with audio yet.
@@ -35,6 +39,9 @@ Ponder 1.0.91 and Flywheel 1.0.5 are the versions Create 6.0.8 bundles. They are
 MTR's screens are unchanged. Development runs add them with `-Pponder` (or `-Pshowcase`).
 
 ## Testing
+An all-stock run (81 packs and the train add-ons of the BorderLink modpack) selected all 1,268 train families and none
+reported a drawing error. It needed two sessions because of the memory limit below.
+
 `./gradlew runClient -Pshowcase=studio` builds a test railway, clicks the real button on MTR's siding screen and walks the
 viewer. For each train it photographs the stage with the cars hidden and shown, and fails unless they differ.
 It loads two third-party packs (Class 378, Class 350) whose old `pack_format` is raised to 15 in the test copy only.
@@ -47,5 +54,8 @@ It loads two third-party packs (Class 378, Class 350) whose old `pack_format` is
 - No car-by-car editing.
 - Because the owner of a single-player world is always an administrator, the "Not saved" message has not been seen in a
   client; the server's refusal is covered by `NativeEditGuardGameTests`.
+- MTR never frees a train model's graphics buffers once loaded, so memory grows with each different train viewed. In a
+  software-rendered test with 81 packs it ran out after about 760 different trains in one session. Restarting the game
+  frees it.
 - Car roles are read from vehicle names. A pack with unusual names may show as several families or without cabs.
 - A zoomed-in train can pass behind the title and the dock.

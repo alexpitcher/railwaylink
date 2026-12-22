@@ -20,7 +20,7 @@ import net.minecraft.resources.ResourceLocation;
  * typefaces. Everything is drawn in screen pixels, so it looks the same at every GUI scale.
  */
 final class StudioPaint implements AutoCloseable {
-    enum Icon { PREVIOUS, NEXT, MINUS, PLUS, ORBIT, RESET, CLOSE, SEARCH, SUN, MOON, PLAY, STOP }
+    enum Icon { PREVIOUS, NEXT, MINUS, PLUS, ORBIT, RESET, CLOSE, SEARCH, SUN, MOON, PLAY, STOP, INSIDE, OUTSIDE }
 
     private static final ResourceLocation DISPLAY = new ResourceLocation("railwaylink", "studio_display");
     private static final ResourceLocation TEXT = new ResourceLocation("railwaylink", "studio_text");
@@ -99,6 +99,11 @@ final class StudioPaint implements AutoCloseable {
             }
             case PLAY -> new double[][] {{.36, .26, .72, .50}, {.72, .50, .36, .74}, {.36, .74, .36, .26}};
             case STOP -> new double[][] {{.32, .32, .68, .32}, {.68, .32, .68, .68}, {.68, .68, .32, .68}, {.32, .68, .32, .32}};
+            // A seat, seen from the side: sit inside the train.
+            case INSIDE -> new double[][] {{.30, .20, .36, .58}, {.36, .58, .68, .58}, {.68, .58, .72, .80}, {.40, .58, .36, .80}, {.34, .44, .60, .44}};
+            // A carriage from outside: body, windows and wheels.
+            case OUTSIDE -> new double[][] {{.18, .30, .82, .30}, {.82, .30, .82, .66}, {.82, .66, .18, .66}, {.18, .66, .18, .30},
+                    {.32, .44, .44, .44}, {.56, .44, .68, .44}, {.30, .76, .34, .76}, {.66, .76, .70, .76}};
         };
         double half = Math.max(1.0, size * 0.045);
         ResourceLocation texture = texture("icon_" + icon + size, size, size, (px, py) -> {

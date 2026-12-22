@@ -596,7 +596,91 @@ public final class ShowcaseHarness {
         LOG.info("staff rows: {}", sc.showcaseStaffRows());
     }
 
+    /**
+     * Every installed train family, drawn one by one. Nothing stops the run: each family gets a line in sweep.tsv (roles,
+     * cars, length, share of the view the train covers, load time, memory, error) and a picture.
+     */
+    private static void sweepSteps() {
+        // A heavy train can take longer to draw than several ticks; a listed re-check waits long enough for fresh frames.
+        int settle = System.getProperty("railwaylink.showcase.sweepList") == null ? 3 : 25;
+        job(2, () -> {
+            mc().setScreen(new StudioScreen(null, fixture.alphaSiding, () -> {}));
+            var s = studio();
+            int count = s.familyNames().size();
+            LOG.info("sweep: {} train families", count);
+            sweepLine("index\tfamily\troles\tcars\tlength\twidth\tcovers\tload_ms\theap_mb\terror", false);
+            for (int i : sweepIndices(count)) {
+                final int at = i;
+                job(1, () -> {
+                    LOG.info("sweep: {} of {}", at + 1, count);
+                    long from = System.currentTimeMillis();
+                    studio().selectIndex(at);
+                    sweepStarted = from;
+                });
+                // The stage for a new train is only built when it is first drawn, so hide the train after that.
+                job(settle, () -> studio().holdStill(false));
+                job(settle, () -> {
+                    sweepLoad = System.currentTimeMillis() - sweepStarted;
+                    emptyStage = Screenshot.takeScreenshot(mc().getMainRenderTarget());
+                    studio().holdStill(true);
+                });
+                job(settle, () -> sweepRecord(at));
+            }
+            finish();
+        });
+    }
+
+    private static long sweepStarted, sweepLoad;
+
+    /** All families, or the ones listed (one index per line) in the file named by railwaylink.showcase.sweepList. */
+    private static int[] sweepIndices(int count) {
+        String list = System.getProperty("railwaylink.showcase.sweepList");
+        if (list == null) return java.util.stream.IntStream.range(0, count).toArray();
+        try {
+            return java.nio.file.Files.readAllLines(java.nio.file.Path.of(list)).stream().map(String::trim)
+                    .filter(line -> !line.isEmpty()).mapToInt(Integer::parseInt).filter(i -> i < count).toArray();
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    private static void sweepRecord(int at) {
+        var s = studio();
+        try (var image = Screenshot.takeScreenshot(mc().getMainRenderTarget()); var before = emptyStage) {
+            int changed = 0, total = 0;
+            for (int y = image.getHeight() / 5; y < image.getHeight() * 4 / 5; y += 2) {
+                for (int x = 0; x < image.getWidth(); x += 2) {
+                    total++;
+                    if (differs(image.getPixelRGBA(x, y), before.getPixelRGBA(x, y))) changed++;
+                }
+            }
+            emptyStage = null;
+            var runtime = Runtime.getRuntime();
+            sweepLine(at + "\t" + s.describe() + "\t" + changed * 1000 / Math.max(1, total) + "\t" + sweepLoad + "\t"
+                    + (runtime.totalMemory() - runtime.freeMemory()) / 1048576 + "\t" + s.renderError().replace('\n', ' '), true);
+            image.writeToFile(mc().gameDirectory.toPath().resolve(String.format("screenshots/sweep_%04d.png", at)));
+        } catch (java.io.IOException e) {
+            LOG.warn("sweep: could not keep picture {}", at, e);
+        }
+    }
+
+    private static void sweepLine(String line, boolean append) {
+        try {
+            var file = mc().gameDirectory.toPath().resolve("screenshots/sweep.tsv");
+            java.nio.file.Files.createDirectories(file.getParent());
+            if (append) java.nio.file.Files.writeString(file, line + "\n", java.nio.file.StandardOpenOption.APPEND);
+            else java.nio.file.Files.writeString(file, line + "\n");
+        } catch (java.io.IOException e) { LOG.warn("sweep: could not write the report", e); }
+    }
+
     private static void script() {
+        if ("sweep".equals(System.getProperty("railwaylink.showcase.only"))) {
+            job(60, () -> { mc().options.pauseOnLostFocus = false; server(() -> TwoOperatorFixture.build(stage(), f -> fixture = f)); });
+            until(20, () -> fixture != null || failure != null);
+            job(100, () -> {});
+            sweepSteps();
+            return;
+        }
         if ("studio".equals(System.getProperty("railwaylink.showcase.only"))) {
             // Short loop for Studio work: build the railway, then only the Studio steps.
             job(60, () -> { mc().options.pauseOnLostFocus = false; server(() -> TwoOperatorFixture.build(stage(), f -> fixture = f)); });
@@ -1012,6 +1096,17 @@ public final class ShowcaseHarness {
         shoot1("21_night_moving");
         job(2, () -> { var s = studio(); if (s != null) { s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_M, 0, 0); s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_N, 0, 0); } });
         job(80, () -> {});
+        job(2, () -> { var s = studio(); if (s != null) s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_I, 0, 0); });
+        studioLook("inside, from the front", "22_inside");
+        job(2, () -> { var s = studio(); if (s != null) { for (int i = 0; i < 5; i++) s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_W, 0, 0);
+            double x = s.width / 2.0, y = s.height / 2.0; s.mouseClicked(x, y, 0); s.mouseDragged(x + 110, y + 10, 0, 110, 10); s.mouseReleased(x + 110, y + 10, 0); } });
+        job(40, () -> {});
+        shoot1("23_inside_walked_and_looked");
+        job(2, () -> { var s = studio(); if (s != null) s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_N, 0, 0); });
+        job(60, () -> {});
+        shoot1("24_inside_night");
+        job(2, () -> { var s = studio(); if (s != null) { s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_N, 0, 0); s.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE, 0, 0); } });
+        job(20, () -> { if (failure == null && studio() == null) failure = "studio: Esc inside the train closed the viewer instead of stepping out"; });
     }
 
     /** More than the faint flicker Minecraft gives lamp light. */
