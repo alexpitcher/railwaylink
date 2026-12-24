@@ -1,0 +1,18 @@
+name: Hosted runner smoke
+on:
+  push:
+    branches: [ci/hosted-runner-smoke-20261224]
+permissions:
+  contents: read
+jobs:
+  runner-smoke:
+    name: Hosted runner starts
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Runner environment
+        run: |
+          echo "Hosted runner executing steps"
+          uname -a
+          command -v java
+          command -v sdkmanager || true
