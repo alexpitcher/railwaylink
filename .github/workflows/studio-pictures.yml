@@ -1,0 +1,89 @@
+name: Studio pictures
+# The README pictures of the Rolling Stock Studio, taken from the real client (`-Pshowcase=studio`, docs/rolling-stock-studio.md).
+# Runs when this file changes, or by hand. On a branch it commits the pictures to that branch; on main it only uploads them.
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['.github/workflows/studio-pictures.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: studio-pictures-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  pictures:
+    name: Studio pictures (real client, software GL)
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install virtual display and Mesa software rendering
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libgl1-mesa-dri libglx-mesa0 libglu1-mesa libopenal1 libxxf86vm1 libxrandr2 libxcursor1 libxi6
+      # Third-party trains for the Rolling Stock Studio (#227): pinned by SHA-1, never committed.
+      - name: Fetch the pinned third-party test trains
+        run: |
+          mkdir -p run/resourcepacks
+          fetch() { curl -sSfL -o "run/resourcepacks/$1" "$2" && echo "$3  run/resourcepacks/$1" | sha1sum -c -; }
+          fetch class_378.zip "https://cdn.modrinth.com/data/AH6n8rNt/versions/BJ1Fx8cB/class_378.zip" ef58ebf2a64790ebb84eec6fd60e6ba1294b6bba
+          fetch BR_Class_350.zip "https://cdn.modrinth.com/data/AKnLk2t2/versions/AwIijljB/BR_Class_350.zip" c960eb5e7f53e64858b6f5cda8148c7c51d5d1ef
+          # Both packs declare older pack formats (6 and 13), which 1.20.1 drops from the options as incompatible. For this test
+          # only, the CI copy's pack_format is set to 1.20.1's (15); no model, texture or other file is changed.
+          python3 - <<'PY'
+          import json, os, zipfile
+          for name in ["class_378.zip", "BR_Class_350.zip"]:
+              path = f"run/resourcepacks/{name}"
+              tmp = path + ".tmp"
+              with zipfile.ZipFile(path) as src, zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as dst:
+                  for info in src.infolist():
+                      data = src.read(info.filename)
+                      if info.filename == "pack.mcmeta":
+                          meta = json.loads(data.decode("utf-8-sig"))
+                          meta["pack"]["pack_format"] = 15
+                          data = json.dumps(meta, indent=2).encode()
+                      dst.writestr(info.filename, data)
+              os.replace(tmp, path)
+          PY
+      - name: Run the Studio showcase
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          MESA_GL_VERSION_OVERRIDE: '4.5'
+          MESA_GLSL_VERSION_OVERRIDE: '450'
+        run: |
+          mkdir -p run/screenshots
+          printf 'onboardAccessibility:false\nskipMultiplayerWarning:true\ntutorialStep:none\nresourcePacks:["vanilla","file/class_378.zip","file/BR_Class_350.zip"]\n' > run/options.txt
+          xvfb-run -a -s "-screen 0 1920x1080x24" timeout 1500 ./gradlew runClient -Pshowcase=studio --stacktrace
+          test "$(cat run/screenshots/DONE.txt)" = "ok"
+      - name: Pick the pictures
+        run: |
+          mkdir -p docs/images/studio
+          pick() { cp "run/screenshots/$1.png" "docs/images/studio/$2.png"; }
+          pick 12_siding_screen_with_studio_button siding-screen
+          pick 16_ready_to_save formation
+          pick 13d_studio_class_350_six_cars car-count
+          pick 22_inside inside
+      - name: Upload pictures and log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: studio-pictures
+          path: |
+            docs/images/studio
+            run/screenshots/DONE.txt
+            run/logs/latest.log
+            run/crash-reports
+          if-no-files-found: warn
+      - name: Commit the pictures to this branch
+        if: github.ref_name != github.event.repository.default_branch
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add docs/images/studio
+          git diff --cached --quiet && exit 0
+          git commit -m "Studio pictures from ${GITHUB_SHA::7} (CI run $GITHUB_RUN_ID)"
+          git push origin "HEAD:$GITHUB_REF_NAME"
