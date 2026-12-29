@@ -19,6 +19,21 @@ Minecraft 1.20.1 / Forge 47.4.28 / Java 17 / MTR 4.0.5 (needed at runtime). Bord
 
 Docs: [architecture](docs/architecture.md), [operations](docs/operations.md), [station authority](docs/station-authority.md), [track authority](docs/track-authority.md), [native edit authorization](docs/native-edit-authorization.md), [dashboard](docs/dashboard.md), [station board](docs/station-board.md), [interchanges](docs/interchanges.md), [API](docs/api.md).
 
+## Rolling Stock Studio
+![A two-car Class 378 on a model-railway base, with buttons to change train and number of cars](docs/images/studio/formation.png)
+*A complete formation on its siding, ready to save (RailwayLink 0.1.3).*
+
+![A six-car Class 350 with the track past the end of the siding painted red](docs/images/studio/car-count.png)
+*Six cars chosen for a 40 m siding. The Studio says it is 80 m too long and won't save it (0.1.3).*
+
+![The inside of a Class 378 car, looking down the aisle](docs/images/studio/inside.png)
+*Inside one car (0.1.3).*
+
+![MTR's siding settings screen with an Edit button beside Selected Vehicle](docs/images/studio/siding-screen.png)
+*MTR's own siding screen. **Edit** opens the Studio (0.1.3).*
+
+Taken from the real client by [studio-pictures.yml](.github/workflows/studio-pictures.yml). The Class 378 and Class 350 are third-party packs and don't come with RailwayLink.
+
 ## Try it
 `./gradlew build` produces `build/libs/railwaylink-*.jar`; put it in `mods/` next to MTR 4.0.5 on Forge 1.20.1. `./gradlew runClient`, then `/give @s railwaylink:railway_admin`, place it and right-click. Create an operator with `/railwaylink operator create`, add members, assign depots and stations.
 
